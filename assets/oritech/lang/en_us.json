@@ -27,6 +27,8 @@
   "block.oritech.nickel_plating_block": "Nickel Reinforced Plating",
   "block.oritech.powered_furnace_block": "Powered Furnace",
   "block.oritech.pulverizer_block": "Pulverizer",
+  "block.oritech.refinery_block": "Refinery",
+  "block.oritech.refinery_module_block": "Refinery Chamber Module",
   "item.oritech.adamant_ingot": "Adamant Ingot",
   "item.oritech.carbon_fibre_strands": "Carbon Fibre Strands",
   "item.oritech.coal_dust": "Coal Dust",

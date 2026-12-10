@@ -63,6 +63,10 @@ CARRIED = [
     "assets/oritech/textures/block/models/atomic_forge_block.png",
     "assets/oritech/models/item/silicon_wafer.json",
     "assets/oritech/textures/item/silicon_wafer.png",
+    # Slice 13: the Refinery and its chamber module: the same GeckoLib
+    # placeholder blockstate and base textures as the other machines.
+    "assets/oritech/textures/block/models/refinery_block.png",
+    "assets/oritech/textures/block/models/refinery_module_block.png",
 ]
 
 # The pulverizer recipes whose input and output both exist in this slice are the
@@ -145,6 +149,14 @@ REWRITTEN_RECIPES = [
     # blocked refinery/oil chain; the wafer is carried as the machine's proof
     # and no use is invented (notes.md → *Slice 12*).
     "data/oritech/recipe/atomicforge/wafer.json",
+    # Slice 13: the one refinery file whose input and outputs all resolve in
+    # this package — 1000 mB of lava (the bucket default) -> 4000
+    # still_steam + 100 still_sulfuric_acid + 200 still_sheol_fire in 80
+    # ticks. The other 31 refinery files stay uncarried (notes.md): they take
+    # the mod's own still_* fluids as *inputs* from other producers, name
+    # `#c:` fluid tags no fluid here declares, or emit clump items this
+    # package does not have.
+    "data/oritech/recipe/refinery/lava.json",
 ]
 
 # The seven machine cores are plain vanilla models in the jar (a `cube_all` of
@@ -413,6 +425,18 @@ BLOCKS = {
     "atomic_forge_block": {
         "name": "Atomic Forge",
         "texture": "oritech:block/models/atomic_forge_block",
+    },
+    # Slice 13: the Refinery (jar lang `block.oritech.refinery_block`) and its
+    # chamber module (`block.oritech.refinery_module_block`): the same
+    # GeckoLib placeholder blockstate, so the cube model and item model are
+    # authored here; the base textures are carried.
+    "refinery_block": {
+        "name": "Refinery",
+        "texture": "oritech:block/models/refinery_block",
+    },
+    "refinery_module_block": {
+        "name": "Refinery Chamber Module",
+        "texture": "oritech:block/models/refinery_module_block",
     },
 }
 CORE_NAMES = [

@@ -116,8 +116,11 @@ lang `Foundry`, machines tab and tool tags.
 every ingredient resolve here — `foundry/alloy/{steel,electrum,adamant,netherite}.json` — and the
 block's own `crafting/foundry.json` (cauldron + motor + 3 `c:ingots/copper` + 2 `c:ingots/electrum`).
 The other 25 alloys are refused one reason per family in `notes.md` → *Slice 10* → *The recipe sweep*.
-The **whole refinery** (22 files) is measured and `blocked(fluid-whitelist: #c:naphtha)`: 4 are tag
-inputs the pin cannot match and 18 take or make the mod's own `oritech:still_*` fluids.
+The **refinery** (22 jar files) is carried since 0.2.21 for its one resolvable file,
+`refinery/lava.json` (1000 mB lava → 4000 `still_steam` + 100 `still_sulfuric_acid` + 200
+`still_sheol_fire`, time 80); the other 21 take or make `oritech:still_*` fluids / `#c:`-tag
+inputs this package cannot supply, or name another mod's items (compat) — see `notes.md` →
+*Slice — the Refinery's fluid-output side (0.2.21)*.
 
 ## The jar's pulverizer, chiller and lava generator recipes (10 files)
 
@@ -142,7 +145,7 @@ the one recorded widening — see `notes.md`, 0.2.19). 0.2.20 adds `sheolfire.js
 `oritech:still_sheol_fire` for 800 ticks, the jar's second lavagen file.
 
 The other 117 pulverizer files (the coal one is slice 9's), and the other 60 assembler / the 91 of 93
-centrifuge / 25 of 29 foundry / all 22 refinery recipes, name Oritech dusts, clumps, gems and fluids
+centrifuge / 25 of 29 foundry / 21 of 22 refinery recipes, name Oritech dusts, clumps, gems and fluids
 that are not carried here; they are a later slice (see `notes.md`, gaps).
 
 ## Authored by `tools/carry_content.py` (154 of the 288 files)

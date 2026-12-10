@@ -33,13 +33,16 @@ use crate::runtime::{
     Grinder, GrinderInstall, GrinderRecipe, LAVA_CAPACITY, LAVA_CORE_OFFSET, LAVA_ENERGY_PER_TICK,
     LAVA_MAX_EXTRACT, LAVA_TANK, LavaGenRecipe, LavaGenerator, MACHINE_ENERGY_PER_TICK,
     PULVERIZER_CAPACITY, PULVERIZER_MAX_INSERT, Pulverizer, PulverizerRecipe, REDSTONE_ADDON,
-    RecipeResult, SmeltingRecipe, Step, TankAfter, Work, addon_names, addon_settings, addon_slots,
-    after_consuming, after_draining, atomic_forge_charge, can_output, centrifuge_can_run_where,
-    centrifuge_install_where, centrifuge_output_fits, clamp_energy, cooler_output_fits,
-    core_quality, craft_plan, efficiency_multiplier, energy_usage, generator_burn_ticks,
-    generator_output, grinder_install, grinder_output_fits, insert_slot, is_fuel,
-    lava_output_targets, output_fits, processing_ticks, redstone_disables, speed_multiplier,
-    tank_matches_where,
+    REFINERY_CAPACITY, REFINERY_CORE_OFFSETS, REFINERY_ENERGY_PER_TICK, REFINERY_MAX_INSERT,
+    REFINERY_MODULE_CORE_OFFSETS, REFINERY_SLOTS, REFINERY_TANK_CAPACITIES, RecipeResult, Refinery,
+    RefineryRecipe, SmeltingRecipe, Step, TankAfter, Work, addon_names, addon_settings,
+    addon_slots, after_consuming, after_draining, atomic_forge_charge, can_output,
+    centrifuge_can_run_where, centrifuge_install_where, centrifuge_output_fits, clamp_energy,
+    cooler_output_fits, core_quality, craft_plan, efficiency_multiplier, energy_usage,
+    generator_burn_ticks, generator_output, grinder_install, grinder_output_fits, insert_slot,
+    is_fuel, lava_output_targets, output_fits, processing_ticks, redstone_disables,
+    refinery_add_outputs, refinery_can_output, refinery_item_multiplier, refinery_outputs,
+    speed_multiplier, tank_matches_where,
 };
 
 use crate::json::Value;
@@ -64,7 +67,27 @@ pub(crate) const STILL_SHEOL_FIRE: &str = "oritech:still_sheol_fire";
 /// The fluid paths `Hooks::register` declares for this package, as the paths
 /// `declare_fluid` takes.
 pub(crate) fn declared_fluids() -> &'static [&'static str] {
-    &["still_sheol_fire", "still_steam"]
+    // All seventeen of the jar's `still_*` fluids (`FluidContent`): the two
+    // the cooler/lavagen consume (0.2.20) and the fifteen the refinery makes.
+    &[
+        "still_biofuel",
+        "still_diesel",
+        "still_fuel",
+        "still_heavy_oil",
+        "still_mineral_slurry",
+        "still_molten_adamant",
+        "still_molten_biosteel",
+        "still_molten_duratium",
+        "still_molten_energite",
+        "still_molten_fluxite",
+        "still_naphtha",
+        "still_oil",
+        "still_sheol_fire",
+        "still_silicon_wash",
+        "still_steam",
+        "still_strange_matter",
+        "still_sulfuric_acid",
+    ]
 }
 /// The Lava Generator (`BlockContent.LAVA_GENERATOR_BLOCK`) — slice 4.
 pub(crate) const LAVA: &str = "oritech:lava_generator_block";
@@ -122,6 +145,67 @@ pub(crate) const ATOMIC: &str = "oritech:atomic_forge_block";
 pub(crate) const ATOMIC_RECIPE: &str = "oritech:atomic_forge";
 /// `BlockEntitiesContent.ATOMIC_FORGE_ENTITY` (the block entity type).
 pub(crate) const ATOMIC_TYPE: &str = "atomic_forge";
+/// The Refinery (`BlockContent.REFINERY_BLOCK`) — slice 13. Its two chamber
+/// modules (`BlockContent.REFINERY_MODULE_BLOCK`) are plain blocks here: the
+/// refinery derives their assembly from their cores each tick.
+pub(crate) const REFINERY: &str = "oritech:refinery_block";
+/// The Refinery Chamber Module block.
+pub(crate) const REFINERY_MODULE: &str = "oritech:refinery_module_block";
+/// The recipe type the jar's `data/oritech/recipe/refinery/**` files name.
+pub(crate) const REFINERY_RECIPE: &str = "oritech:refinery";
+/// `BlockEntitiesContent.REFINERY_ENTITY` (the block entity type).
+pub(crate) const REFINERY_TYPE: &str = "refinery";
+
+/// The refinery's four tanks from its saved `fluids` list: entry `i` is tank
+/// `i`, clamped to that tank's capacity, `None` when empty or absent. This is
+/// the shape `native_fluids.rs` reads and writes, so a pipe's insert into
+/// tank 0 and this tick's output writes land in the same list.
+pub(crate) fn tanks_state(nbt: &Compound) -> [Option<(String, i32)>; 4] {
+    let entries: &[Tag] = match nbt.get(&"fluids".into()) {
+        Some(Tag::List(entries)) => entries,
+        _ => &[],
+    };
+    std::array::from_fn(|index| {
+        let Tag::Compound(entry) = entries.get(index)? else {
+            return None;
+        };
+        let fluid = match entry.get(&"Fluid".into()) {
+            Some(Tag::String(fluid)) if fluid.to_string_lossy() != "minecraft:empty" => {
+                fluid.to_string_lossy()
+            }
+            _ => return None,
+        };
+        let amount = match entry.get(&"Amount".into()) {
+            Some(Tag::Int(amount)) => *amount,
+            _ => 0,
+        }
+        .clamp(0, REFINERY_TANK_CAPACITIES[index]);
+        (amount > 0).then_some((fluid, amount))
+    })
+}
+
+/// Write the refinery's four tanks back in the game's shape, keeping every
+/// tank's numbered entry (an empty tank as `minecraft:empty` with 0).
+pub(crate) fn store_tanks(nbt: &mut Compound, tanks: &[Option<(String, i32)>; 4]) {
+    let entries = tanks
+        .iter()
+        .enumerate()
+        .map(|(index, tank)| {
+            let (fluid, amount) = match tank {
+                Some((fluid, amount)) if *amount > 0 => (
+                    fluid.as_str(),
+                    (*amount).clamp(0, REFINERY_TANK_CAPACITIES[index]),
+                ),
+                _ => ("minecraft:empty", 0),
+            };
+            Tag::compound([
+                ("Fluid", Tag::String(fluid.into())),
+                ("Amount", Tag::Int(amount)),
+            ])
+        })
+        .collect();
+    nbt.insert("fluids".into(), Tag::List(entries));
+}
 
 /// Upstream slot order: the generator's fuel, the pulverizer's input and its
 /// two outputs, the furnace's input and its one output, the cooler's one output
@@ -305,6 +389,8 @@ pub(crate) fn container(block: &str) -> Option<ModContainer> {
             (0..ATOMIC_INPUTS).collect(),
             vec![ATOMIC_OUTPUT],
         ),
+        // `InventorySlotAssignment(0, 1, 1, 1)`: one input, one output.
+        REFINERY => (REFINERY_SLOTS, vec![INPUT_SLOT], vec![OUTPUT_ONE]),
         _ => return None,
     };
     Some(ModContainer {
@@ -339,6 +425,8 @@ pub(crate) fn battery(block: &str) -> Option<ModEnergyBuffer> {
         // package declares that active capacity. The 1,024 default is kept as a
         // constant and tested — a 5,119 prime must not fire the wafer.
         ATOMIC => (ATOMIC_ACTIVE_CHARGE, ATOMIC_MAX_INSERT, 0),
+        // `refineryData`: 50,000 / 512 (`64 * 8`) / 0.
+        REFINERY => (REFINERY_CAPACITY, REFINERY_MAX_INSERT, 0),
         _ => return None,
     };
     Some(ModEnergyBuffer {
@@ -350,12 +438,14 @@ pub(crate) fn battery(block: &str) -> Option<ModEnergyBuffer> {
     })
 }
 
-/// The capacity of the one tank a block declares, in millibuckets.
+/// The capacity of the one tank a block declares, in millibuckets. For the
+/// refinery this is its *input* tank (tank 0, the one `/oritech fluid` fills).
 pub(crate) fn tank_capacity(block: &str) -> Option<i32> {
     match block {
         COOLER => Some(COOLER_TANK),
         LAVA => Some(LAVA_TANK),
         CENTRIFUGE => Some(CENTRIFUGE_TANK),
+        REFINERY => Some(REFINERY_TANK_CAPACITIES[0]),
         _ => None,
     }
 }
@@ -367,6 +457,18 @@ pub(crate) fn tank_capacity(block: &str) -> Option<i32> {
 /// in the entity's saved `fluids` list, in the shape the game reads (`Fluid` +
 /// `Amount`, millibuckets).
 pub(crate) fn fluids(block: &str) -> Option<ModFluidTanks> {
+    // The refinery is the port's first machine with an output side: tank 0 is
+    // filled from outside, tanks 1..3 (its own output and the two module
+    // nodes) are drainable by pipes and filled only by the machine itself.
+    if block == REFINERY {
+        let all: Vec<usize> = (0..REFINERY_TANK_CAPACITIES.len()).collect();
+        let mut tanks = ModFluidTanks::default();
+        tanks.tanks = REFINERY_TANK_CAPACITIES.to_vec();
+        tanks.faces = std::array::from_fn(|_| all.clone());
+        tanks.inputs = vec![0];
+        tanks.outputs = vec![1, 2, 3];
+        return Some(tanks);
+    }
     let capacity = tank_capacity(block)?;
     let all = vec![0usize];
     // `ModFluidTanks` is `#[non_exhaustive]`: it is built from its default and
@@ -1076,6 +1178,52 @@ pub(crate) struct CentrifugeView<'a> {
     pub(crate) outputs: [Option<(&'a str, u32)>; 2],
 }
 
+/// The Refinery saved in a block entity's compound: the machine's three values,
+/// the multiblock facts (nine cores) and its four tanks.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct RefinerySaved {
+    /// The buffer, progress and recipe the pure state machine keeps.
+    pub(crate) machine: Refinery,
+    /// The assembly: assembled flag, the cores' offsets, their average quality.
+    pub(crate) assembly: Assembly,
+    /// The four tanks: input, own output, and the two module nodes.
+    pub(crate) tanks: [Option<(String, i32)>; 4],
+}
+
+/// The refinery saved in a block entity's compound; a fresh one is empty.
+pub(crate) fn refinery_state(nbt: &Compound, capacity: i32) -> RefinerySaved {
+    RefinerySaved {
+        machine: Refinery {
+            energy: clamp_energy(read_int(nbt, KEY_ENERGY), capacity),
+            progress: read_int(nbt, KEY_PROGRESS).max(0) as u32,
+            recipe: read_string(nbt, KEY_RECIPE),
+        },
+        assembly: multiblock_state(nbt),
+        tanks: tanks_state(nbt),
+    }
+}
+
+/// Write the refinery's tick result back: the same keys every machine uses, and
+/// the four tanks in the game's `fluids` shape.
+pub(crate) fn store_refinery(nbt: &mut Compound, saved: &RefinerySaved) {
+    write_int(nbt, KEY_ENERGY, saved.machine.energy);
+    write_int(nbt, KEY_PROGRESS, saved.machine.progress as i32);
+    write_string(nbt, KEY_RECIPE, &saved.machine.recipe);
+    store_multiblock(nbt, &saved.assembly);
+    store_tanks(nbt, &saved.tanks);
+}
+
+/// What the readout prints about a refinery: its saved state, its cores, its
+/// module count, its one input and its one output slot (the tanks are in the
+/// saved state).
+pub(crate) struct RefineryView<'a> {
+    pub(crate) saved: &'a RefinerySaved,
+    pub(crate) core: Option<(&'a str, i32)>,
+    pub(crate) modules: usize,
+    pub(crate) input: Option<(&'a str, u32)>,
+    pub(crate) output: Option<(&'a str, u32)>,
+}
+
 // ---------------------------------------------------------------------------
 // The machine ticks
 // ---------------------------------------------------------------------------
@@ -1253,6 +1401,14 @@ const FOUNDRY_PROFILE: MachineProfile = MachineProfile {
 /// `fragmentForgeData`: 256 FE a tick, no speed multiplier and no divisor.
 const GRINDER_PROFILE: MachineProfile = MachineProfile {
     base_energy: GRINDER_ENERGY_PER_TICK,
+    base_speed: 1.0,
+    divisor: 1.0,
+};
+/// `refineryData`: 64 FE a tick, no speed multiplier and no divisor. The
+/// refinery has no addon slots upstream (`getAddonSlots` is empty), so the
+/// addon side of its tick always gathers nothing.
+const REFINERY_PROFILE: MachineProfile = MachineProfile {
+    base_energy: REFINERY_ENERGY_PER_TICK,
     base_speed: 1.0,
     divisor: 1.0,
 };
@@ -2006,6 +2162,9 @@ static ATOMIC_RECIPES: Mutex<Option<Vec<MultiResolved<AtomicForgeRecipe>>>> = Mu
 /// ingredient" test, not only the tick's first match).
 static CENTRIFUGE_RECIPES: Mutex<Option<Vec<Resolved<CentrifugeRecipe>>>> = Mutex::new(None);
 static CENTRIFUGE_FLUID_RECIPES: Mutex<Option<Vec<Resolved<CentrifugeRecipe>>>> = Mutex::new(None);
+/// The refinery's table: each recipe keeps its (zero or one) resolved item
+/// ingredients, like the foundry's two.
+static REFINERY_RECIPES: Mutex<Option<Vec<MultiResolved<RefineryRecipe>>>> = Mutex::new(None);
 static RECIPE_TICKS: AtomicU64 = AtomicU64::new(0);
 
 /// One parsed recipe with several item ingredients, and every ingredient the
@@ -2864,6 +3023,215 @@ fn apply_grinder_install(items: &mut [Option<ItemStack>], install: GrinderInstal
     true
 }
 
+// Slice 13: the Refinery (`oritech:refinery_block`, recipe type
+// `oritech:refinery`). A nine-core multiblock with four tanks — one input,
+// its own output, and the two module nodes — whose finished craft drains the
+// input tank and *fills the output tanks from its own tick*, writing the
+// saved `fluids` list exactly as the chiller drains its tank. Module count
+// scales the outputs (`calculateOutputFluids`); a module is a
+// `refinery_module_block` two or three blocks above with its five cores in
+// place, counted consecutively as upstream's `refreshModules` counts them.
+
+/// The refinery's loaded table, parsed and engine-resolved, refreshed on the
+/// shared recipe-cache cadence.
+fn with_refinery_recipes<R>(
+    host: &dyn Host,
+    look: impl FnOnce(&[MultiResolved<RefineryRecipe>]) -> R,
+) -> R {
+    let due = RECIPE_TICKS
+        .fetch_add(1, Ordering::Relaxed)
+        .is_multiple_of(RECIPE_CACHE_TICKS);
+    let mut cache = REFINERY_RECIPES
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    if cache.is_none() || due {
+        let table = multi_table(host, REFINERY_RECIPE, |id, json| {
+            RefineryRecipe::parse(id, json).ok().map(|recipe| {
+                let ingredients = recipe.ingredients.clone();
+                (recipe, ingredients)
+            })
+        });
+        *cache = Some(table);
+    }
+    look(cache.as_deref().unwrap_or(&[]))
+}
+
+/// How many chamber modules stand assembled on this refinery: a
+/// `refinery_module_block` at +2 (then +3), each with its five cores present.
+/// Upstream refreshes this every 25 ticks and stops at the first gap; here it
+/// is read from the world each tick, which is the same count without the lag.
+fn refinery_module_count(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> usize {
+    let mut count = 0;
+    for dy in [2, 3] {
+        let module = [pos[0], pos[1] + dy, pos[2]];
+        let assembled = block_at(host, level, module).is_some_and(|id| id == REFINERY_MODULE)
+            && REFINERY_MODULE_CORE_OFFSETS.iter().all(|offset| {
+                block_at(host, level, offset_pos(module, *offset))
+                    .is_some_and(|id| core_quality(&id).is_some())
+            });
+        if !assembled {
+            break;
+        }
+        count += 1;
+    }
+    count
+}
+
+/// The refinery recipe this tank and input slot start: the first whose fluid
+/// the input tank holds (`recipeInputMatchesTank`) and whose ingredients the
+/// one input slot pays for — an empty ingredient list (the lava file) matches
+/// whatever the slot holds, as the recipe manager answers it.
+fn refinery_plan(
+    host: &dyn Host,
+    items: &[Option<ItemStack>],
+    tank0: Option<&(String, i32)>,
+) -> Option<(RefineryRecipe, Vec<usize>)> {
+    let input = items.get(INPUT_SLOT).cloned().flatten();
+    with_refinery_recipes(host, |recipes| {
+        recipes.iter().find_map(|resolved| {
+            let recipe = &resolved.recipe;
+            if !tank_matches_where(
+                tank0.map(|(fluid, amount)| (fluid.as_str(), *amount)),
+                &recipe.fluid_in,
+                |fluid, tag| host.fluid_in_tag(fluid, tag) == Some(true),
+            ) {
+                return None;
+            }
+            let pays = resolved.ingredients.iter().all(|ingredient| {
+                input
+                    .as_ref()
+                    .is_some_and(|stack| ingredient.test(host, stack))
+            });
+            pays.then_some((recipe.clone(), vec![INPUT_SLOT; resolved.ingredients.len()]))
+        })
+    })
+}
+
+/// Whether any loaded refinery recipe names `stack`: the click's "is this an
+/// ingredient of this machine" test.
+fn refinery_accepts(host: &dyn Host, stack: &ItemStack) -> bool {
+    with_refinery_recipes(host, |recipes| {
+        recipes.iter().any(|resolved| {
+            resolved
+                .ingredients
+                .iter()
+                .any(|ingredient| ingredient.test(host, stack))
+        })
+    })
+}
+
+/// One server tick of the Refinery: the nine-core assembly gate, then one
+/// `oritech:refinery` craft — fluid in tank 0 and the input slot, fluids out
+/// into tanks 1.. and the first item result (scaled) into the output slot.
+pub(crate) fn tick_refinery(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    nbt: &mut Compound,
+    items: &mut Vec<Option<ItemStack>>,
+) -> bool {
+    let resized = items.len() != REFINERY_SLOTS;
+    if resized {
+        items.resize(REFINERY_SLOTS, None);
+    }
+    let (addons, speed, cost, mut burst) =
+        addon_tick(&*host, level, REFINERY, pos, nbt, REFINERY_PROFILE);
+    let (disabled, flag_moved) = redstone_gate(&*host, level, REFINERY, pos, nbt);
+    let capacity = addons.capacity(REFINERY_CAPACITY);
+    let before = refinery_state(nbt, capacity);
+    let before_burst = burst;
+    let mut saved = before.clone();
+    recheck_cores(&*host, level, pos, &mut saved.assembly);
+    let modules = refinery_module_count(&*host, level, pos);
+    let mut step = Step::Idle;
+    if saved.assembly.assembled && !disabled {
+        let candidate = refinery_plan(&*host, items, saved.tanks[0].as_ref());
+        let work = candidate.as_ref().and_then(|(recipe, _)| {
+            let outputs = refinery_outputs(&recipe.fluid_outs, modules);
+            let result_fits = match recipe.results.first() {
+                None => true,
+                Some(first) => {
+                    let scaled = RecipeResult {
+                        item: first.item.clone(),
+                        count: first
+                            .count
+                            .saturating_mul(refinery_item_multiplier(&recipe.fluid_outs, modules)),
+                    };
+                    let output = items
+                        .get(OUTPUT_ONE)
+                        .and_then(Option::as_ref)
+                        .map(|stack| (stack.item().id(&*host), count_of(stack)));
+                    output_fits(
+                        output.as_ref().map(|(id, count)| (id.as_str(), *count)),
+                        &scaled,
+                        max_stack(&*host, &scaled.item),
+                    )
+                }
+            };
+            (refinery_can_output(&outputs, &saved.tanks) && result_fits).then_some(Work {
+                id: &recipe.id,
+                time: processing_ticks(recipe.time, speed),
+            })
+        });
+        step = saved.machine.tick_with(work, cost);
+        if step == Step::Finished
+            && let Some((recipe, plan)) = candidate.as_ref()
+        {
+            finish_refinery(&*host, &mut saved, items, plan, recipe, modules);
+        }
+    }
+    if matches!(step, Step::Working | Step::Finished) {
+        burst.spend(addons.burst_ticks);
+    }
+    burst.recharge(addons.burst_ticks);
+    store_refinery(nbt, &saved);
+    store_burst(nbt, burst);
+    resized || flag_moved || step != Step::Idle || saved != before || burst != before_burst
+}
+
+/// `RefineryBlockEntity.craftItem` + `craftFluids`: the input item leaves,
+/// the input tank drains by the recipe's amount, the scaled outputs fill
+/// tanks 1.., and the first item result (scaled by the module rule) is
+/// granted. The fluid re-check is the same rule the pick used.
+fn finish_refinery(
+    host: &dyn Host,
+    saved: &mut RefinerySaved,
+    items: &mut [Option<ItemStack>],
+    plan: &[usize],
+    recipe: &RefineryRecipe,
+    modules: usize,
+) {
+    let Some((fluid, amount)) = saved.tanks[0].clone() else {
+        return;
+    };
+    if !tank_matches_where(
+        Some((fluid.as_str(), amount)),
+        &recipe.fluid_in,
+        |fluid, tag| host.fluid_in_tag(fluid, tag) == Some(true),
+    ) {
+        return;
+    }
+    for slot in plan {
+        if !consume_one(items, *slot) {
+            return;
+        }
+    }
+    saved.tanks[0] = after_draining(amount, recipe.fluid_in.amount).map(|left| (fluid, left));
+    refinery_add_outputs(
+        &mut saved.tanks,
+        &refinery_outputs(&recipe.fluid_outs, modules),
+    );
+    if let Some(first) = recipe.results.first() {
+        let scaled = RecipeResult {
+            item: first.item.clone(),
+            count: first
+                .count
+                .saturating_mul(refinery_item_multiplier(&recipe.fluid_outs, modules)),
+        };
+        grow_output(host, items, OUTPUT_ONE, &scaled);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The generator's energy push
 // ---------------------------------------------------------------------------
@@ -3199,6 +3567,49 @@ pub(crate) fn right_click(host: HostSide<'_>, event: &mut RightClickBlockEvent<'
         insert_held(server, level, pos, click.player, click.hand, &held, slot);
         return Flow::Cancel;
     }
+    if name == REFINERY {
+        // The refinery's input is its tank: a held fluid container goes
+        // through the engine's own `FluidUtil` interaction into tank 0 (the
+        // only fillable tank it declares); anything else must be an
+        // ingredient of a loaded refinery recipe, which the one input slot
+        // takes (`findLowestMatchingSlot` over one slot).
+        let held_id = held.item().id(&*server);
+        let moved = match server.player(click.player) {
+            Some(player) => {
+                let side = direction(click.hit.face);
+                fluid_util::interact_with_fluid_handler(
+                    &mut *server,
+                    player,
+                    click.hand,
+                    level,
+                    pos,
+                    side,
+                )
+            }
+            None => false,
+        };
+        if moved {
+            if let Some(line) = info_line(server, pos) {
+                say(server, click.player, &line);
+            }
+            return Flow::Cancel;
+        }
+        if !refinery_accepts(&*server, &held) {
+            let message = format!("{held_id} is not an ingredient of a refining recipe");
+            say(server, click.player, &message);
+            return Flow::Cancel;
+        }
+        insert_held(
+            server,
+            level,
+            pos,
+            click.player,
+            click.hand,
+            &held,
+            INPUT_SLOT,
+        );
+        return Flow::Cancel;
+    }
     if name == GENERATOR {
         if !is_fuel(burn_time(&*server, &held)) {
             let message = format!("{} is not a fuel", held.item().id(&*server));
@@ -3233,6 +3644,7 @@ fn core_offsets_for(block: &str) -> Option<&'static [[i32; 3]]> {
         FOUNDRY => Some(&FOUNDRY_CORE_OFFSETS),
         GRINDER => Some(&GRINDER_CORE_OFFSETS),
         ATOMIC => Some(&ATOMIC_CORE_OFFSETS),
+        REFINERY => Some(&REFINERY_CORE_OFFSETS),
         _ => None,
     }
 }
@@ -3724,6 +4136,25 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                 time,
             ))
         }
+        REFINERY => {
+            let saved = refinery_state(&nbt, REFINERY_CAPACITY);
+            let core = core_view(&*host, level, pos, &saved.assembly);
+            let input = slot(INPUT_SLOT);
+            let output = slot(OUTPUT_ONE);
+            Some(refinery_line(
+                pos,
+                &RefineryView {
+                    saved: &saved,
+                    core: core.as_ref().map(|(id, quality)| (id.as_str(), *quality)),
+                    modules: refinery_module_count(&*host, level, pos),
+                    input: input.as_ref().map(|(id, count)| (id.as_str(), *count)),
+                    output: output.as_ref().map(|(id, count)| (id.as_str(), *count)),
+                },
+                REFINERY_CAPACITY,
+                &AddonView::of(&[], Burst::default(), 0, false),
+                time,
+            ))
+        }
         other => Some(format!("{pos:?} is a {other}, not an Oritech machine.")),
     }
 }
@@ -3749,6 +4180,7 @@ pub(crate) fn set_energy(host: &mut dyn ServerHost, pos: [i32; 3], amount: i32) 
         FOUNDRY => addons.capacity(FOUNDRY_CAPACITY),
         GRINDER => addons.capacity(GRINDER_CAPACITY),
         ATOMIC => ATOMIC_ACTIVE_CHARGE,
+        REFINERY => REFINERY_CAPACITY,
         _ => return None,
     };
     let entity = host.block_entity(level, pos)?;
@@ -3894,6 +4326,9 @@ pub(crate) fn reset_world_state() {
         .lock()
         .unwrap_or_else(|poison| poison.into_inner()) = None;
     *CENTRIFUGE_FLUID_RECIPES
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner()) = None;
+    *REFINERY_RECIPES
         .lock()
         .unwrap_or_else(|poison| poison.into_inner()) = None;
     RECIPE_TICKS.store(0, Ordering::Relaxed);
@@ -4064,6 +4499,56 @@ pub(crate) fn foundry_line(
         slot_text(in0),
         slot_text(in1),
         slot_text(view.output),
+        addons.text(),
+    )
+}
+
+/// One tank as the readout prints it: `fluid amount` in millibuckets, or
+/// `empty`.
+fn refinery_tank_text(tank: &Option<(String, i32)>) -> String {
+    match tank {
+        Some((fluid, amount)) => format!("{fluid} {amount}"),
+        None => "empty".to_owned(),
+    }
+}
+
+/// The refinery's line: the assembly and module count first, then the craft,
+/// the two item slots and the four tanks (input, own output, module nodes).
+pub(crate) fn refinery_line(
+    pos: [i32; 3],
+    view: &RefineryView<'_>,
+    capacity: i32,
+    addons: &AddonView,
+    t: i64,
+) -> String {
+    let saved = view.saved;
+    let (core, quality) = view
+        .core
+        .map_or(("empty", 0), |(id, quality)| (id, quality));
+    let recipe = if saved.machine.recipe.is_empty() {
+        "none"
+    } else {
+        saved.machine.recipe.as_str()
+    };
+    format!(
+        "Refinery at {pos:?}: {}/{} FE, assembled {} core {core} quality {quality}, \
+         modules {}, progress {} recipe {recipe}, in0 {}, out0 {}, \
+         tank-in {}, tank-out {}, tank-a {}, tank-b {}, {}, t={t}",
+        saved.machine.energy,
+        capacity,
+        if saved.assembly.assembled {
+            "yes"
+        } else {
+            "no"
+        },
+        view.modules,
+        saved.machine.progress,
+        slot_text(view.input),
+        slot_text(view.output),
+        refinery_tank_text(&saved.tanks[0]),
+        refinery_tank_text(&saved.tanks[1]),
+        refinery_tank_text(&saved.tanks[2]),
+        refinery_tank_text(&saved.tanks[3]),
         addons.text(),
     )
 }
@@ -5872,13 +6357,74 @@ mod tests {
     }
 
     #[test]
-    fn the_package_declares_the_two_still_fluids_its_recipes_name() {
+    fn the_package_declares_the_still_fluids_its_recipes_name() {
         // 0.2.20: `declare_fluid` in `Hooks::register` must name exactly the
         // fluids the carried snow/sheolfire recipes consume, or the engine
         // refuses them at the tank (`accepted 0`, phases U/Y1 before).
-        assert_eq!(declared_fluids(), &["still_sheol_fire", "still_steam"]);
+        // Slice 13 adds the other fifteen: the refinery *makes* them, and a
+        // tank can only hold (and a pipe only drain) a declared fluid.
+        assert_eq!(
+            declared_fluids(),
+            &[
+                "still_biofuel",
+                "still_diesel",
+                "still_fuel",
+                "still_heavy_oil",
+                "still_mineral_slurry",
+                "still_molten_adamant",
+                "still_molten_biosteel",
+                "still_molten_duratium",
+                "still_molten_energite",
+                "still_molten_fluxite",
+                "still_naphtha",
+                "still_oil",
+                "still_sheol_fire",
+                "still_silicon_wash",
+                "still_steam",
+                "still_strange_matter",
+                "still_sulfuric_acid",
+            ]
+        );
         assert_eq!(STILL_STEAM, "oritech:still_steam");
         assert_eq!(STILL_SHEOL_FIRE, "oritech:still_sheol_fire");
+    }
+
+    #[test]
+    fn the_refinery_declares_four_tanks_with_their_direction() {
+        // Slice 13: tank 0 is filled from outside, tanks 1..3 are outputs the
+        // refinery itself fills (`ModFluidTanks.inputs` / `.outputs`).
+        let tanks = fluids(REFINERY).expect("the refinery declares tanks");
+        assert_eq!(tanks.tanks, vec![8_000, 8_000, 4_000, 4_000]);
+        assert_eq!(tanks.inputs, vec![0]);
+        assert_eq!(tanks.outputs, vec![1, 2, 3]);
+        assert_eq!(fluids(REFINERY_MODULE), None, "the module has no own tank");
+        let container = container(REFINERY).expect("the refinery has slots");
+        assert_eq!(container.slots, 2);
+        assert_eq!(container.inputs, vec![0]);
+        assert_eq!(container.outputs, vec![1]);
+        let battery = battery(REFINERY).expect("the refinery has a buffer");
+        assert_eq!(
+            (battery.capacity, battery.max_insert, battery.max_extract),
+            (50_000, 512, 0)
+        );
+    }
+
+    #[test]
+    fn the_refinery_tanks_round_trip_through_the_saved_fluids_list() {
+        let mut nbt = Compound::new();
+        let tanks: [Option<(String, i32)>; 4] = [
+            None,
+            Some(("oritech:still_steam".to_owned(), 4000)),
+            Some(("oritech:still_sulfuric_acid".to_owned(), 100)),
+            Some(("oritech:still_sheol_fire".to_owned(), 200)),
+        ];
+        store_tanks(&mut nbt, &tanks);
+        assert_eq!(tanks_state(&nbt), tanks);
+        assert_eq!(
+            tanks_state(&Compound::new()),
+            [None, None, None, None],
+            "a fresh refinery's tanks are empty"
+        );
     }
 
     #[test]
@@ -5916,6 +6462,106 @@ mod tests {
         );
         assert_eq!(sheol["time"], 800);
         assert!(sheol["results"].as_array().is_some_and(|r| r.is_empty()));
+    }
+
+    #[test]
+    fn the_carried_refinery_lava_recipe_is_the_jars_lava() {
+        // The jar's `refinery/lava.json`: 1000 mB of lava (no amount named)
+        // -> 4000 still_steam + 100 still_sulfuric_acid + 200
+        // still_sheol_fire, no item in or out, 80 ticks.
+        let recipes = carried_recipes();
+        let lava = recipes
+            .iter()
+            .find(|(path, _)| path == "refinery/lava.json")
+            .expect("the jar's lava file is carried")
+            .1
+            .clone();
+        assert_eq!(lava["type"], REFINERY_RECIPE);
+        assert_eq!(lava["fluidInput"], json(r#"{"fluid": "minecraft:lava"}"#));
+        assert_eq!(
+            lava["fluidOutputs"],
+            json(
+                r#"[{"amount": 4000, "fluid": "oritech:still_steam"},
+                    {"amount": 100, "fluid": "oritech:still_sulfuric_acid"},
+                    {"amount": 200, "fluid": "oritech:still_sheol_fire"}]"#
+            )
+        );
+        assert_eq!(lava["time"], 80);
+        assert!(lava["ingredients"].as_array().is_some_and(|r| r.is_empty()));
+        assert!(lava["results"].as_array().is_some_and(|r| r.is_empty()));
+    }
+
+    #[test]
+    fn the_refinery_line_prints_its_cores_modules_slots_and_tanks() {
+        let saved = RefinerySaved {
+            machine: Refinery {
+                energy: 4_880,
+                progress: 0,
+                recipe: "oritech:refinery/lava".to_owned(),
+            },
+            assembly: Assembly {
+                assembled: true,
+                cores: REFINERY_CORE_OFFSETS.to_vec(),
+                quality: 2.0,
+            },
+            tanks: [
+                None,
+                Some(("oritech:still_steam".to_owned(), 4000)),
+                Some(("oritech:still_sulfuric_acid".to_owned(), 100)),
+                Some(("oritech:still_sheol_fire".to_owned(), 200)),
+            ],
+        };
+        assert_eq!(
+            refinery_line(
+                [44, 100, 16],
+                &RefineryView {
+                    saved: &saved,
+                    core: Some(("oritech:machine_core_2", 2)),
+                    modules: 2,
+                    input: None,
+                    output: None,
+                },
+                REFINERY_CAPACITY,
+                &AddonView::none(),
+                42,
+            ),
+            "Refinery at [44, 100, 16]: 4880/50000 FE, assembled yes core \
+             oritech:machine_core_2 quality 2, modules 2, progress 0 recipe \
+             oritech:refinery/lava, in0 empty, out0 empty, \
+             tank-in empty, tank-out oritech:still_steam 4000, \
+             tank-a oritech:still_sulfuric_acid 100, \
+             tank-b oritech:still_sheol_fire 200, addons none, t=42"
+        );
+    }
+
+    #[test]
+    fn the_refinery_s_state_reads_back_from_the_compound_it_wrote() {
+        let mut nbt = Compound::new();
+        assert_eq!(
+            refinery_state(&nbt, REFINERY_CAPACITY),
+            RefinerySaved::default(),
+            "a fresh refinery is empty, unassembled and its tanks are empty"
+        );
+        let saved = RefinerySaved {
+            machine: Refinery {
+                energy: 5_120,
+                progress: 7,
+                recipe: "oritech:refinery/lava".to_owned(),
+            },
+            assembly: Assembly {
+                assembled: true,
+                cores: REFINERY_CORE_OFFSETS.to_vec(),
+                quality: 1.0,
+            },
+            tanks: [
+                Some(("minecraft:lava".to_owned(), 1000)),
+                None,
+                Some(("oritech:still_sulfuric_acid".to_owned(), 100)),
+                None,
+            ],
+        };
+        store_refinery(&mut nbt, &saved);
+        assert_eq!(refinery_state(&nbt, REFINERY_CAPACITY), saved);
     }
 
     #[test]
@@ -6209,6 +6855,7 @@ mod tests {
             FOUNDRY_RECIPE,
             GRINDER_RECIPE,
             ATOMIC_RECIPE,
+            REFINERY_RECIPE,
         ];
         for (path, recipe) in carried_recipes() {
             let kind = recipe["type"].as_str().unwrap_or_default();
@@ -6237,6 +6884,7 @@ mod tests {
             "FOUNDRY_RECIPE",
             "GRINDER_RECIPE",
             "ATOMIC_RECIPE",
+            "REFINERY_RECIPE",
         ];
         for constant in constants {
             let call = format!("register_recipe_type(support::{constant})");

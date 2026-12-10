@@ -49,6 +49,11 @@ FIELDS = (
     "TANK_FLUID",
     "TANK_AMOUNT",
     "TANK_CAP",
+    "MODULES",
+    "TANK_IN",
+    "TANK_OUT",
+    "TANK_A",
+    "TANK_B",
     "ASKED",
     "ACCEPTED",
     "SLOT",
@@ -173,6 +178,20 @@ ATOMIC = re.compile(
 )
 
 
+# Slice 13: the Refinery's line carries the assembly, its module count, its
+# two item slots and its four tanks by name (`tank-in`, `tank-out`, `tank-a`,
+# `tank-b`), each `fluid amount` or `empty`.
+REFINERY = re.compile(
+    r"^Refinery at \[(?P<POS>[^\]]+)\]: "
+    r"(?P<ENERGY>\d+)/(?P<CAPACITY>\d+) FE, "
+    r"assembled (?P<ASSEMBLED>yes|no) core (?P<CORE>.+?) quality (?P<QUALITY>-?\d+), "
+    r"modules (?P<MODULES>\d+), "
+    r"progress (?P<PROGRESS>\d+) recipe (?P<RECIPE>.+?), "
+    r"in0 (?P<IN0>.+?), out0 (?P<OUT0>.+?), "
+    r"tank-in (?P<TANK_IN>.+?), tank-out (?P<TANK_OUT>.+?), "
+    r"tank-a (?P<TANK_A>.+?), tank-b (?P<TANK_B>.+?), " + ADDON_FIELD
+)
+
 FOUNDRY = re.compile(
     r"^Foundry at \[(?P<POS>[^\]]+)\]: "
     r"(?P<ENERGY>\d+)/(?P<CAPACITY>\d+) FE, "
@@ -196,6 +215,7 @@ def main(argv: list[str]) -> int:
         ("foundry", FOUNDRY),
         ("grinder", GRINDER),
         ("atomic", ATOMIC),
+        ("refinery", REFINERY),
         ("fluid", FLUID),
         ("slot", SLOT),
     ):
@@ -208,7 +228,7 @@ def main(argv: list[str]) -> int:
         )
         if kind == "generator":
             out.setdefault("INPUT", out["FUEL"])
-        if kind in ("assembler", "foundry", "atomic"):
+        if kind in ("assembler", "foundry", "atomic", "refinery"):
             # The four input slots are one field each; `INPUT` is the first one,
             # so `machine_holds` can look at the machine like the others.
             out.setdefault("INPUT", out["IN0"])

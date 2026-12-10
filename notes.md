@@ -3724,3 +3724,195 @@ tank makes nothing. If it does not, record `blocked(no-fluid-output-insert)`
 per missing symbol and take the **augment/research-station surface
 re-check** (still `blocked(no-augment-insertion-surface)` at the last
 check) before the deep drill / ores.
+
+## Slice — the Refinery's fluid-output side (0.2.21, SDK 11cd443)
+
+**The family:** the 0.2.20 slice's `## Next slice` above, taken in its
+stated order — surface first. Pin
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins `e59da909…`, class
+`content`, tier `deep`, machines shape (a block entity, a declared
+container and FE buffer, four tanks, one custom recipe type, a tick, a
+nine-core multiblock with two chamber modules). Full surface measurement:
+`../_shared/evidence/oritech/refinery-surface-check.md` (re-measured in
+this respawn: `surface.json` counts `fluid_in_tag` 6, `ModFluidTanks`
+12, `block_fluids` 3, `declare_fluid` 2, `augment` 0).
+
+### The surface verdict: present (no `blocked(no-fluid-output-insert)`)
+
+- Tank direction exists: `ModFluidTanks` (`horizon-mod-vocab/src/item/
+  containers.rs:224-232`) — `inputs` ("the tanks a fill may reach"),
+  `outputs` ("the tanks a drain may take from"); declared through
+  `Registrar::block_fluids`.
+- The game's backend honours it: `fluid_tank_insert`
+  (`horizon-client/src/game/blocks/machines/native_fluids.rs:350`, refuses
+  unless the tank is in `inputs`) and `fluid_tank_extract` (`:412`,
+  refuses unless in `outputs`).
+- During a block entity's **own tick** the capability refuses its own
+  position (`native_fluid_at`, `native_fluids.rs:184-196`: "The block
+  entity is out of the world while it ticks"). The own-tick write surface
+  is therefore the tick payload: the tank list lives in the saved
+  compound under `fluids`, and this port already drains tank 0 that way
+  (chiller/lava-generator/centrifuge, proven in game). Writing output
+  entries into tanks 1–3 is the same write with the amount added; pipes
+  and `/oritech fluid` then read them through the capability.
+- Augment fallback, measured anyway: `grep -ri augment` over the pin SDK
+  crates → **0 matches**; `surface.json` "augment" count 0. So
+  `blocked(no-augment-insertion-surface)` stands unchanged (not needed:
+  the refinery path was taken).
+
+### The jar's numbers (upstream `Rearth/Oritech` v1.2.13, commit `4069b6d`)
+
+| Value | Upstream file | This port |
+|---|---|---|
+| capacity 50,000 FE, insert 512 (`64*8`), extract 0 | `OritechConfig.refineryData` (`init/OritechConfig.java:364`) | `REFINERY_CAPACITY` / `REFINERY_MAX_INSERT` |
+| 64 FE a working tick | same config `.energyPerTick`; `calculateEnergyUsage` | `refinery_energy_usage()` |
+| 1 input / 1 output item slot | `RefineryBlockEntity.getSlotAssignments` → `(0,1,1,1)` (`:259`) | `REFINERY_SLOTS` = 2 |
+| input tank 8 buckets; output tank 8; module nodes 4 each | `ownStorage` (`:53`), `nodeA`/`nodeB` (`:55-57`) | `REFINERY_TANK_CAPACITIES` `[8000,8000,4000,4000]` |
+| nine cores at (0,1,0),(0,0,-1),(0,1,-1),(1,0,-1),(1,1,-1),(1,0,0),(1,1,0),(2,0,-1),(2,1,-1) | `getCorePositions` (`:289-300`) | `REFINERY_CORE_OFFSETS` |
+| module cores (five per chamber module) | `RefineryModuleBlockEntity.getCorePositions` | `REFINERY_MODULE_CORE_OFFSETS` |
+| module scaling: 0 modules → first output doubled only; 1 → second doubled; 2 → all as written; item result ×2 only in the 0-module multi-output case | `calculateOutputFluids` (`:164-182`), `getItemOutputMultiplier` (`:184-187`) | `refinery_outputs` / `refinery_item_multiplier`, unit-pinned |
+| lava: 1000 mB `minecraft:lava` (no amount → bucket default) → 4000 `still_steam` + 100 `still_sulfuric_acid` + 200 `still_sheol_fire`, `time` 80 | jar `data/oritech/recipe/refinery/lava.json` (read from the jar) | carried; 80 × 64 = **5,120 FE** |
+
+### What was added
+
+- `src/runtime.rs`: `REFINERY_*`, `refinery_energy_usage`, `refinery_ticks`,
+  `refinery_outputs`/`refinery_item_multiplier` (the module scaling),
+  `refinery_can_output`/`refinery_add_outputs` (whole-fluid fit, tank
+  `i+1` per output), `RefineryRecipe`/`RefineryError` (one fluid input,
+  up to three fluid outputs, ≤1 item ingredient, item results, positive
+  time) and `Refinery` on the shared `advance` step. Five new tests.
+- `src/support.rs`: the remaining **15 `still_*` fluids** declared
+  tank-only (`declared_fluids()` now lists all 17), `REFINERY`/
+  `REFINERY_MODULE`/`REFINERY_RECIPE`/`REFINERY_TYPE`, the four-tank
+  declaration (`inputs=[0]`, `outputs=[1,2,3]` — the readout and pipes
+  drain the outputs, nothing external fills them), `tanks_state`/
+  `store_tanks` over the saved `fluids` list, `RefinerySaved`,
+  `tick_refinery` (nine-core assembly gate, module count from assembled
+  chamber modules, whole-output fit before any drain, drain-then-fill),
+  the recipe cache/plan/click arms and `refinery_line`. Five new tests.
+- `src/lib.rs`: `RefineryPart`, the `oritech:refinery` recipe type + raw
+  serializer, the block (`oritech:refinery_block`) and chamber module
+  block (`oritech:refinery_module_block`) with their declarations.
+- Content (via `tools/carry_content.py`, `--check` → **346 files, 0
+  differ**): both blocks (blockstates, models, textures, item
+  definitions, block declarations, loot, lang, machines tab, tool tags)
+  and `data/oritech/recipe/refinery/lava.json` — the jar's file with only
+  the empty-ingredient bare form rewritten.
+- `tools/e2e.sh`: phases RA–RD and `SELFTEST_REFINERY=1`;
+  `tools/parse_info.py` parses the `Refinery` line (`tank-in`/`tank-out`/
+  `tank-a`/`tank-b`, `modules`). Version 0.2.20 → **0.2.21**.
+
+### Deviations (slice 13)
+
+1. **The fluid-output write is the tick-payload route, not a capability
+   insert.** Measured above: during its own tick a block entity's tanks
+   are unreachable through the capability (`native_fluids.rs:191`), so
+   the craft drains tank 0 and fills tanks 1–3 by rewriting the saved
+   `fluids` list — the same write the chiller already uses to drain.
+   Externally the tanks behave as declared (tank 0 fillable, tanks 1–3
+   drainable) because the game reads that same list.
+2. **Tank-only fluids, as in 0.2.20:** the 15 newly declared `still_*`
+   fluids have no world block, flowing form or bucket here. The jar's
+   world forms are not carried (no consumer in this package).
+3. **Chamber modules are plain blocks whose assembly the refinery reads
+   each tick** (a module block at +2, then +3, with its five cores
+   present), scaled exactly as upstream's `calculateOutputFluids`. The
+   module block entity's own state and the tainted refinery are not
+   carried.
+4. **Only `refinery/lava.json` is carried.** The jar's other 21 refinery
+   files name still_*-input or `#c:`-tag inputs this package cannot
+   supply (`#c:naphtha`, `#c:oil`, `#c:biofuel`, still-oil chains) or
+   another mod's items (compat) — recorded as not ported, not shipped
+   inert.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| red: new bodies stubbed / files absent | **171 passed, 8 failed** (`refinery-test-red.log`) | evidence |
+| green | **182 passed**, 0 failed (`refinery-test.log`; re-run fresh in this respawn, `refinery-test-fresh.log`) | evidence |
+
+### Ladder (pin 11cd443, via `ports/tools/build-slot.sh`)
+
+| Step | Result |
+|---|---|
+| `cargo test --offline` | 182 passed (`refinery-test.log`, `refinery-test-fresh.log` EXIT:0) |
+| `cargo fmt --check` + clippy `-D warnings` | exit 0 (`refinery-clippy.log`, `refinery-lint-fresh.log` EXIT:0) |
+| `cargo horizon-mod build` ×2 (fresh build identical) | `302346 B`, sha256 `6eb0f9753ded191b550bc63ca75c7d6af3f2d4e53235a82946933781536c65d1` (`refinery-package.log`, `refinery-package-fresh.log`) |
+| `cargo horizon-mod check` / `fits --build 11cd443` (scoped local pair, `HORIZON_SDK_BASE=…/sdk/11cd443/channel`; every slot-routed step left `BUILD_LOCAL` unset) | exit 0: `oritech 0.2.21 … 11cd443 made for` (`refinery-check.log`, `refinery-check-fresh.log`) |
+| `tools/carry_content.py --check` | 346 files, 0 differ, EXIT:0 |
+
+Package: `ports/oritech/oritech.hmod`, **302,346 B**, SHA-256
+`6eb0f9753ded191b550bc63ca75c7d6af3f2d4e53235a82946933781536c65d1`
+(unchanged by this respawn's fresh rebuild; no `Cargo.lock` packed).
+
+### In-game verdicts (0.2.21 bytes)
+
+```
+== RA: an unassembled refinery with 10,000 FE and no cores makes nothing ==
+  unassembled, with 10,000 FE: progress 0, recipe none, 10000 FE kept, every tank empty
+== RB: nine cores and two chamber modules assemble it; an empty tank makes nothing ==
+  assembled with an empty input tank: 100 ticks made nothing and spent nothing
+== RC: 1000 mB of lava -> exactly 4000/100/200 mB in the three output tanks ==
+  one lava craft: input tank drained, still_steam 4000 + still_sulfuric_acid 100 + still_sheol_fire 200 mB, exactly 5120 FE spent
+== RD: a second craft fills the tanks; a third is refused whole ==
+  second craft: tanks at 8000/200/400 mB, exactly 5120 FE spent again
+  third craft refused whole (the steam tank is full): lava kept, no FE spent, tanks unchanged
+PASS: …                                      (evidence/oritech/refinery-e2e-default.log,
+                                            copy: repin-11cd443/e2e-refinery-default.log)
+EXIT:0
+SELFTEST_REFINERY=1 → FAIL: ENERGY is '4880', expected '4881' → EXIT:1
+                                            (evidence/oritech/refinery-e2e-selftest.log,
+                                            copy: repin-11cd443/e2e-refinery-selftest.log)
+```
+
+The craft leg is fail-capable four ways: the unassembled gate (RA), the
+empty-tank differential (RB — same cores, same FE, no fluid, nothing
+made), the exact parsed amounts 4000/100/200 with exactly 5,120 FE (RC),
+the whole-craft refusal when the steam tank cannot take a second 4,000
+(RD), and `SELFTEST_REFINERY=1`. The still/fluid-tag legs of 0.2.19/0.2.20
+stay green in the same default run (U2 still_steam snow, Y1 still_sheol_fire
+burn, Y tag-form lava, Z2 water control).
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `oritech:refinery/lava` | tested (RC/RD) | `input tank drained, still_steam 4000 + still_sulfuric_acid 100 + still_sheol_fire 200 mB, exactly 5120 FE spent`; second craft 8000/200/400; third refused whole |
+| `oritech:refinery_block` | tested (RA–RD) | unassembled gate, nine-core assembly, empty-tank differential, loot phase W |
+| `oritech:refinery_module_block` | tested (RB) | `modules 2` in the readout; assembly requires its five cores |
+| the 15 remaining `oritech:still_*` fluids | declared tank-only; made by RC (`still_steam`, `still_sulfuric_acid`, `still_sheol_fire`) | `declared_fluids()` unit test; the other 12 have no carried consumer yet |
+| `recipe:oritech:refinery` (other 21 files) | not ported | still_*-input / `#c:`-tag / compat reasons above |
+| augment/research stations | `blocked(no-augment-insertion-surface)` (re-measured, unchanged) | 0 `augment` hits in the pin SDK `surface.json` and crates |
+
+`## Upstream defects fixed` (0.2.21): none found.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review
+
+## Changelog (0.2.21)
+
+> The Refinery, the mod's fluid-output machine: a controller plus nine
+> cores and two chamber modules, one input tank and three output tanks,
+> that turns 1000 mB of lava into 4000 mB of still_steam, 100 mB of
+> still_sulfuric_acid and 200 mB of still_sheol_fire in 80 ticks for
+> exactly 5,120 FE — with all seventeen of the jar's `still_*` fluids now
+> declared tank-only. An empty tank makes nothing, and a craft whose
+> outputs cannot fit whole is refused with the lava kept. Package
+> 302,346 B, sha256
+> `6eb0f9753ded191b550bc63ca75c7d6af3f2d4e53235a82946933781536c65d1`.
+
+## Next slice
+
+**The augment/research-station re-check, then the deep drill / ores —
+decide by surface, in that order.** Gap lines:
+`augment stations blocked(no-augment-insertion-surface)` (re-measured at
+this pin: 0 `augment` hits in `surface.json` and the SDK crates) and the
+ore worldgen `blocked(configured-feature-not-registered)`. First grep
+the pin for an augment/player-attribute-modifier insertion surface; if
+present, implement the station's assertion from notes (an insert that
+changes a parsed readout by the jar's declared amount, with the
+unaugmented machine as control). If still absent, take the deep
+drill/resource-node or ore surface re-check at this pin and assert in
+game that a placed node/ore yields its jar-declared output — the
+configured-feature registration question is the load-bearing symbol to
+name either way.

@@ -2611,6 +2611,288 @@ impl AtomicForge {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Slice 13: the Refinery (`oritech:refinery_block`)
+// ---------------------------------------------------------------------------
+
+/// `OritechConfig.processingMachines.refineryData.energyCapacity`.
+pub const REFINERY_CAPACITY: i32 = 50_000;
+/// ...`.maxEnergyInsertion` (`64 * 8`): the most one insert moves.
+pub const REFINERY_MAX_INSERT: i32 = 512;
+/// ...`.energyPerTick`: FE one working tick spends.
+pub const REFINERY_ENERGY_PER_TICK: i32 = 64;
+/// `RefineryBlockEntity.getSlotAssignments`'s `InventorySlotAssignment(0, 1, 1, 1)`:
+/// one input slot and one output slot.
+pub const REFINERY_INPUTS: usize = 1;
+/// The one item output slot; `getInventorySize` is 2.
+pub const REFINERY_OUTPUTS: usize = 1;
+pub const REFINERY_SLOTS: usize = REFINERY_INPUTS + REFINERY_OUTPUTS;
+/// `RefineryBlockEntity`'s four tanks, in tank order: its own
+/// `SimpleInOutFluidStorage(8 buckets)` input and output, then the two
+/// module nodes (`SimpleFluidStorage(4 buckets)` each).
+pub const REFINERY_TANK_CAPACITIES: [i32; 4] = [8_000, 8_000, 4_000, 4_000];
+/// `RefineryBlockEntity.getCorePositions`: nine cores, in the machine's own
+/// frame (world offsets here, as every machine in this port).
+pub const REFINERY_CORE_OFFSETS: [[i32; 3]; 9] = [
+    [0, 1, 0],
+    [0, 0, -1],
+    [0, 1, -1],
+    [1, 0, -1],
+    [1, 1, -1],
+    [1, 0, 0],
+    [1, 1, 0],
+    [2, 0, -1],
+    [2, 1, -1],
+];
+/// `RefineryModuleBlockEntity.getCorePositions`: five cores.
+pub const REFINERY_MODULE_CORE_OFFSETS: [[i32; 3]; 5] =
+    [[0, 0, -1], [1, 0, -1], [1, 0, 0], [2, 0, -1], [2, 0, 0]];
+
+/// `MachineBlockEntity.calculateEnergyUsage` for the refinery: 64 FE a tick.
+#[must_use]
+pub fn refinery_energy_usage() -> i32 {
+    energy_usage(REFINERY_ENERGY_PER_TICK, 1.0, 1.0, 1.0)
+}
+
+/// The ticks one refinery craft of `time` takes: `time * speed` (speed 1).
+#[must_use]
+pub fn refinery_ticks(time: u32) -> u32 {
+    processing_ticks(time, 1.0)
+}
+
+/// `RefineryBlockEntity.calculateOutputFluids`: no modules doubles the first
+/// output only, one module doubles the second only, two modules output all as
+/// written; a recipe with at most one fluid output always outputs it as-is.
+#[must_use]
+pub fn refinery_outputs(fluid_outputs: &[FluidInput], module_count: usize) -> Vec<FluidInput> {
+    if fluid_outputs.len() <= 1 {
+        return fluid_outputs.to_vec();
+    }
+    let doubled = |index: usize| {
+        let mut out = fluid_outputs[index].clone();
+        out.amount = out.amount.saturating_mul(2);
+        out
+    };
+    match module_count {
+        0 => vec![doubled(0)],
+        1 => vec![fluid_outputs[0].clone(), doubled(1)],
+        _ => fluid_outputs.to_vec(),
+    }
+}
+
+/// `RefineryBlockEntity.getItemOutputMultiplier`: with more than one fluid
+/// output and no module, the item result doubles; otherwise once.
+#[must_use]
+pub fn refinery_item_multiplier(fluid_outputs: &[FluidInput], module_count: usize) -> i32 {
+    if fluid_outputs.len() <= 1 || module_count > 0 {
+        1
+    } else {
+        2
+    }
+}
+
+/// `RefineryBlockEntity.canOutputRecipe` over the tanks: output `i` goes to
+/// tank `i + 1` (beside the input tank 0), and must fit whole — empty tank, or
+/// the same fluid with room to spare.
+#[must_use]
+pub fn refinery_can_output(outputs: &[FluidInput], tanks: &[Option<(String, i32)>]) -> bool {
+    outputs.iter().enumerate().all(|(index, out)| {
+        let Some(capacity) = REFINERY_TANK_CAPACITIES.get(index + 1) else {
+            return false;
+        };
+        if out.amount <= 0 || out.fluid.is_empty() {
+            return false;
+        }
+        match tanks.get(index + 1) {
+            None => false,
+            Some(None) => true,
+            Some(Some((fluid, amount))) => {
+                fluid == &out.fluid && (*amount).max(0).saturating_add(out.amount) <= *capacity
+            }
+        }
+    })
+}
+
+/// Put the craft's outputs into tanks 1..: the same fluid merges, a tank the
+/// recipe cannot use is left alone. The caller has checked
+/// [`refinery_can_output`], so every amount fits; anything that does not fit
+/// is left out rather than half-written.
+pub fn refinery_add_outputs(tanks: &mut [Option<(String, i32)>], outputs: &[FluidInput]) {
+    for (index, out) in outputs.iter().enumerate() {
+        let Some(tank) = tanks.get_mut(index + 1) else {
+            continue;
+        };
+        let capacity = REFINERY_TANK_CAPACITIES[index + 1];
+        match tank {
+            None => {
+                if out.amount <= capacity {
+                    *tank = Some((out.fluid.clone(), out.amount));
+                }
+            }
+            Some((fluid, amount)) if *fluid == out.fluid => {
+                let total = (*amount).max(0).saturating_add(out.amount);
+                if total <= capacity {
+                    *amount = total;
+                }
+            }
+            Some(_) => {}
+        }
+    }
+}
+
+/// Why an `oritech:refinery` recipe's JSON was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefineryError {
+    /// The JSON did not parse or has no `type`.
+    Unreadable,
+    /// No `fluidInput`, or a `fluidOutputs` entry with no fluid id or a bad amount.
+    BadFluid,
+    /// More `fluidOutputs` than the three tanks (own output + two modules).
+    TooManyFluidOutputs,
+    /// More ingredients than the one input slot.
+    WrongInputCount,
+    /// A result without an item id or with a count outside 1..=99.
+    BadResult,
+    /// No positive `time`.
+    BadTime,
+}
+
+impl std::fmt::Display for RefineryError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Unreadable => "unreadable JSON",
+            Self::BadFluid => "no fluid input or a bad fluid output",
+            Self::TooManyFluidOutputs => "more than three fluid outputs",
+            Self::WrongInputCount => "more than one ingredient",
+            Self::BadResult => "a result without an item id or with a bad count",
+            Self::BadTime => "no positive time",
+        })
+    }
+}
+
+impl std::error::Error for RefineryError {}
+
+/// One `oritech:refinery` recipe: a fluid in, up to three fluids out in tank
+/// order, the item ingredients and results, and `time` in ticks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefineryRecipe {
+    /// The recipe id.
+    pub id: String,
+    /// The fluid it takes from tank 0.
+    pub fluid_in: FluidInput,
+    /// Its fluid outputs, in file order (tank 1, then the module nodes).
+    pub fluid_outs: Vec<FluidInput>,
+    /// Its ingredients, as the pin's `native_recipe_ingredient` reads them.
+    pub ingredients: Vec<Value>,
+    /// Its item results, in file order (upstream grants the first, scaled).
+    pub results: Vec<RecipeResult>,
+    /// `time`, in ticks.
+    pub time: u32,
+}
+
+impl RefineryRecipe {
+    /// Parse one recipe file: `{type, fluidInput, fluidOutputs?, ingredients,
+    /// results, time}` — the jar's `refinery/lava.json` shape.
+    pub fn parse(id: &str, json: &str) -> Result<Self, RefineryError> {
+        let value = Value::parse(json).ok_or(RefineryError::Unreadable)?;
+        if value.get("type").and_then(Value::as_str).is_none() {
+            return Err(RefineryError::Unreadable);
+        }
+        let fluid_in = parse_fluid_input(value.get("fluidInput").unwrap_or(&Value::Null))
+            .ok_or(RefineryError::BadFluid)?;
+        // The jar's files name up to three outputs (own output + two module
+        // nodes); a fourth would have no tank to go into.
+        let mut fluid_outs = Vec::new();
+        if let Some(outputs) = value.get("fluidOutputs") {
+            let outputs = outputs.as_array().ok_or(RefineryError::BadFluid)?;
+            if outputs.len() > 3 {
+                return Err(RefineryError::TooManyFluidOutputs);
+            }
+            for entry in outputs {
+                fluid_outs.push(parse_fluid_input(entry).ok_or(RefineryError::BadFluid)?);
+            }
+        }
+        // One input slot: zero ingredients (the lava file) or one.
+        let ingredients = value
+            .get("ingredients")
+            .and_then(Value::as_array)
+            .ok_or(RefineryError::WrongInputCount)?;
+        if ingredients.len() > REFINERY_INPUTS {
+            return Err(RefineryError::WrongInputCount);
+        }
+        let results = value
+            .get("results")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let mut parsed = Vec::with_capacity(results.len());
+        for entry in &results {
+            let item = entry
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|item| !item.is_empty())
+                .ok_or(RefineryError::BadResult)?;
+            let count = entry.get("count").and_then(Value::as_i64).unwrap_or(1);
+            if !(1..=99).contains(&count) {
+                return Err(RefineryError::BadResult);
+            }
+            parsed.push(RecipeResult {
+                item: item.to_owned(),
+                count: i32::try_from(count).unwrap_or(1),
+            });
+        }
+        let time = value
+            .get("time")
+            .and_then(Value::as_u64)
+            .filter(|time| *time > 0)
+            .ok_or(RefineryError::BadTime)?;
+        Ok(Self {
+            id: id.to_owned(),
+            fluid_in,
+            fluid_outs,
+            ingredients: ingredients.iter().map(ingredient_json).collect(),
+            results: parsed,
+            time: u32::try_from(time).unwrap_or(u32::MAX),
+        })
+    }
+}
+
+/// The Refinery's state: the buffer, the progress toward the current craft and
+/// the recipe it belongs to — the same three values every processing machine
+/// keeps, advanced by the one shared [`advance`] step.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Refinery {
+    /// Stored FE.
+    pub energy: i32,
+    /// Ticks done toward the current craft.
+    pub progress: u32,
+    /// The recipe being worked on; empty when none.
+    pub recipe: String,
+}
+
+impl Refinery {
+    /// An empty refinery.
+    #[must_use]
+    #[allow(
+        dead_code,
+        reason = "pure API: the glue builds the state from NBT, the tests use the empty one"
+    )]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// One server tick at the machine's per-tick cost.
+    pub fn tick_with(&mut self, work: Option<Work<'_>>, cost: i32) -> Step {
+        advance(
+            &mut self.energy,
+            &mut self.progress,
+            &mut self.recipe,
+            work,
+            cost,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5280,6 +5562,179 @@ mod tests {
         assert_eq!(
             AtomicForgeRecipe::parse("bad", no_time).unwrap_err(),
             AtomicError::BadTime
+        );
+    }
+
+    const LAVA_REFINERY: &str = r#"{"type":"oritech:refinery",
+        "fluidInput":{"fluid":"minecraft:lava"},
+        "fluidOutputs":[
+            {"amount":4000,"fluid":"oritech:still_steam"},
+            {"amount":100,"fluid":"oritech:still_sulfuric_acid"},
+            {"amount":200,"fluid":"oritech:still_sheol_fire"}],
+        "ingredients":[],"results":[],"time":80}"#;
+
+    #[test]
+    fn the_jars_lava_refinery_recipe_parses_with_its_three_outputs() {
+        let recipe = RefineryRecipe::parse("oritech:refinery/lava", LAVA_REFINERY)
+            .expect("the jar's lava file");
+        assert_eq!(recipe.time, 80);
+        assert_eq!(
+            recipe.fluid_in,
+            FluidInput {
+                fluid: "minecraft:lava".to_owned(),
+                amount: 1000,
+            },
+            "the jar's file names no amount: the bucket default"
+        );
+        assert_eq!(
+            recipe.fluid_outs,
+            vec![
+                FluidInput {
+                    fluid: "oritech:still_steam".to_owned(),
+                    amount: 4000,
+                },
+                FluidInput {
+                    fluid: "oritech:still_sulfuric_acid".to_owned(),
+                    amount: 100,
+                },
+                FluidInput {
+                    fluid: "oritech:still_sheol_fire".to_owned(),
+                    amount: 200,
+                },
+            ]
+        );
+        assert!(recipe.ingredients.is_empty());
+        assert!(recipe.results.is_empty());
+    }
+
+    #[test]
+    fn refinery_outputs_scale_by_module_count() {
+        let recipe = RefineryRecipe::parse("oritech:refinery/lava", LAVA_REFINERY).unwrap();
+        let amounts = |count: usize| {
+            refinery_outputs(&recipe.fluid_outs, count)
+                .iter()
+                .map(|out| (out.fluid.clone(), out.amount))
+                .collect::<Vec<_>>()
+        };
+        let steam = "oritech:still_steam".to_owned();
+        let acid = "oritech:still_sulfuric_acid".to_owned();
+        let sheol = "oritech:still_sheol_fire".to_owned();
+        // No module: twice the first output only (`calculateOutputFluids`).
+        assert_eq!(amounts(0), vec![(steam.clone(), 8000)]);
+        // One module: the second output doubles, the third is not made.
+        assert_eq!(amounts(1), vec![(steam.clone(), 4000), (acid.clone(), 200)]);
+        // Two modules: every output as written.
+        assert_eq!(amounts(2), vec![(steam, 4000), (acid, 100), (sheol, 200)]);
+        // At most one fluid output: always as-is.
+        let one = vec![FluidInput {
+            fluid: "minecraft:lava".to_owned(),
+            amount: 100,
+        }];
+        assert_eq!(refinery_outputs(&one, 0), one);
+        assert_eq!(refinery_item_multiplier(&recipe.fluid_outs, 0), 2);
+        assert_eq!(refinery_item_multiplier(&recipe.fluid_outs, 1), 1);
+        assert_eq!(refinery_item_multiplier(&one, 0), 1);
+    }
+
+    #[test]
+    fn refinery_output_tanks_must_fit_each_fluid_whole() {
+        let recipe = RefineryRecipe::parse("oritech:refinery/lava", LAVA_REFINERY).unwrap();
+        let outputs = refinery_outputs(&recipe.fluid_outs, 2);
+        let empty: [Option<(String, i32)>; 4] = [None, None, None, None];
+        assert!(refinery_can_output(&outputs, &empty));
+        // A different fluid in the second tank refuses the whole craft.
+        let blocked = [None, None, Some(("minecraft:water".to_owned(), 1)), None];
+        assert!(!refinery_can_output(&outputs, &blocked));
+        // One millibucket short in the steam tank refuses it too.
+        let short = [
+            None,
+            Some(("oritech:still_steam".to_owned(), 1)),
+            None,
+            None,
+        ];
+        assert!(REFINERY_TANK_CAPACITIES[1] > 4001);
+        assert!(!refinery_can_output(
+            &outputs,
+            &[
+                None,
+                Some(("oritech:still_steam".to_owned(), 4001)),
+                None,
+                None,
+            ]
+        ));
+        let _ = short;
+        // And the outputs land merged in tanks 1.. when they fit.
+        let mut tanks: [Option<(String, i32)>; 4] = [
+            Some(("minecraft:lava".to_owned(), 0)),
+            Some(("oritech:still_steam".to_owned(), 0)),
+            None,
+            None,
+        ];
+        tanks[0] = None;
+        tanks[1] = None;
+        refinery_add_outputs(&mut tanks, &outputs);
+        assert_eq!(tanks[0], None, "the input tank is not an output");
+        assert_eq!(tanks[1], Some(("oritech:still_steam".to_owned(), 4000)));
+        assert_eq!(
+            tanks[2],
+            Some(("oritech:still_sulfuric_acid".to_owned(), 100))
+        );
+        assert_eq!(tanks[3], Some(("oritech:still_sheol_fire".to_owned(), 200)));
+    }
+
+    #[test]
+    fn the_refinery_spends_64_fe_a_tick_for_exactly_its_time() {
+        assert_eq!(REFINERY_CAPACITY, 50_000);
+        assert_eq!(REFINERY_MAX_INSERT, 512);
+        assert_eq!(refinery_energy_usage(), 64);
+        assert_eq!(refinery_ticks(80), 80);
+        assert_eq!(REFINERY_SLOTS, 2);
+        assert_eq!(REFINERY_TANK_CAPACITIES, [8_000, 8_000, 4_000, 4_000]);
+        assert_eq!(REFINERY_CORE_OFFSETS.len(), 9);
+        assert_eq!(REFINERY_CORE_OFFSETS[0], [0, 1, 0]);
+        assert_eq!(REFINERY_CORE_OFFSETS[8], [2, 1, -1]);
+        assert_eq!(REFINERY_MODULE_CORE_OFFSETS.len(), 5);
+        let mut machine = Refinery {
+            energy: 64 * 80,
+            progress: 0,
+            recipe: String::new(),
+        };
+        let mut step = Step::Idle;
+        for _ in 0..80 {
+            step = machine.tick_with(work("oritech:refinery/lava", 80), 64);
+        }
+        assert_eq!(step, Step::Finished);
+        assert_eq!(machine.energy, 0, "80 ticks at 64 FE spend exactly 5120");
+        // One FE short never finishes.
+        let mut short = Refinery {
+            energy: 64 * 80 - 1,
+            progress: 0,
+            recipe: String::new(),
+        };
+        for _ in 0..80 {
+            step = short.tick_with(work("oritech:refinery/lava", 80), 64);
+        }
+        assert_ne!(step, Step::Finished);
+    }
+
+    #[test]
+    fn a_refinery_recipe_without_fluid_input_or_time_is_refused() {
+        let no_fluid = r#"{"type":"oritech:refinery","fluidOutputs":[],"ingredients":[],"results":[],"time":80}"#;
+        assert_eq!(
+            RefineryRecipe::parse("bad", no_fluid).unwrap_err(),
+            RefineryError::BadFluid
+        );
+        let no_time = r#"{"type":"oritech:refinery","fluidInput":{"fluid":"minecraft:lava"},"ingredients":[],"results":[]}"#;
+        assert_eq!(
+            RefineryRecipe::parse("bad", no_time).unwrap_err(),
+            RefineryError::BadTime
+        );
+        let four = r#"{"type":"oritech:refinery","fluidInput":{"fluid":"minecraft:lava"},
+            "fluidOutputs":[{"fluid":"a:b"},{"fluid":"a:c"},{"fluid":"a:d"},{"fluid":"a:e"}],
+            "ingredients":[],"results":[],"time":80}"#;
+        assert_eq!(
+            RefineryRecipe::parse("bad", four).unwrap_err(),
+            RefineryError::TooManyFluidOutputs
         );
     }
 }
