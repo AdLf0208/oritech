@@ -591,6 +591,22 @@ def bare_ingredients(raw: bytes) -> bytes:
         recipe["ingredients"] = [bare(entry) for entry in recipe["ingredients"]]
     if "ingredient" in recipe:
         recipe["ingredient"] = bare(recipe["ingredient"])
+    # 0.2.19: the lava generator's one carried recipe takes the *tag* form
+    # `#minecraft:lava` instead of the jar's bare fluid id. Upstream's
+    # `FluidIngredient` codec accepts a tag (that is how its refinery files
+    # name `#c:naphtha`), and at pin 11cd443 the glue resolves a tag through
+    # the pin's merged fluid-tag query (`TagsHost::fluid_in_tag`) — the
+    # in-game proof of that resolution needs a carried recipe in tag form.
+    # The semantic difference is recorded in notes.md: vanilla's
+    # `minecraft:lava` tag also holds `minecraft:flowing_lava`, which the id
+    # form would refuse in the tank.
+    fluid_input = recipe.get("fluidInput")
+    if (
+        recipe.get("type") == "oritech:lava_generator"
+        and isinstance(fluid_input, dict)
+        and fluid_input.get("fluid") == "minecraft:lava"
+    ):
+        fluid_input["fluid"] = "#minecraft:lava"
     return (json.dumps(recipe, indent=2, sort_keys=True) + "\n").encode()
 
 

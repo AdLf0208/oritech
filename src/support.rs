@@ -38,7 +38,7 @@ use crate::runtime::{
     centrifuge_install, centrifuge_output_fits, clamp_energy, cooler_output_fits, core_quality,
     craft_plan, efficiency_multiplier, energy_usage, generator_burn_ticks, generator_output,
     grinder_install, grinder_output_fits, insert_slot, is_fuel, lava_output_targets, output_fits,
-    processing_ticks, redstone_disables, speed_multiplier, tank_matches,
+    processing_ticks, redstone_disables, speed_multiplier, tank_matches_where,
 };
 
 use crate::json::Value;
@@ -1433,7 +1433,11 @@ pub(crate) fn tick_cooler(
                 let Some((fluid, amount)) = saved.tank.clone() else {
                     break;
                 };
-                if !tank_matches(Some((fluid.as_str(), amount)), &recipe.fluid) {
+                if !tank_matches_where(
+                    Some((fluid.as_str(), amount)),
+                    &recipe.fluid,
+                    |fluid, tag| host.fluid_in_tag(fluid, tag) == Some(true),
+                ) {
                     break;
                 }
                 let output = items
@@ -1468,11 +1472,15 @@ fn finish_cooler(
     recipe: &CoolerRecipe,
 ) {
     // The recipe was chosen because the tank holds it, so this is a re-check of
-    // the same rule, not a second one.
+    // the same rule, not a second one — through the same tag service.
     let Some((fluid, amount)) = saved.tank.clone() else {
         return;
     };
-    if !tank_matches(Some((fluid.as_str(), amount)), &recipe.fluid) {
+    if !tank_matches_where(
+        Some((fluid.as_str(), amount)),
+        &recipe.fluid,
+        |fluid, tag| host.fluid_in_tag(fluid, tag) == Some(true),
+    ) {
         return;
     }
     grow_output(host, items, COOLER_OUTPUT, &recipe.result);
@@ -1516,7 +1524,7 @@ pub(crate) fn tick_lava_generator(
             if let Some(recipe) = recipe {
                 let ticks = generator_burn_ticks(recipe.time, speed, efficiency);
                 if saved.machine.load_recipe_for(ticks, &recipe.id, output) {
-                    drain_tank(&mut saved.tank, &recipe.fluid);
+                    drain_tank(&*host, &mut saved.tank, &recipe.fluid);
                 }
             } else {
                 // `currentRecipe = OritechRecipe.DUMMY`: with no matching
@@ -1545,11 +1553,13 @@ pub(crate) fn tick_lava_generator(
 /// millibuckets leave the tank when the burn starts, `minecraft:empty` when the
 /// last of it goes. The recipe was chosen because the tank holds it, so the
 /// match is a re-check of the same rule, not a second one.
-fn drain_tank(tank: &mut Option<(String, i32)>, input: &FluidInput) {
+fn drain_tank(host: &dyn Host, tank: &mut Option<(String, i32)>, input: &FluidInput) {
     let Some((fluid, amount)) = tank.clone() else {
         return;
     };
-    if !tank_matches(Some((fluid.as_str(), amount)), input) {
+    if !tank_matches_where(Some((fluid.as_str(), amount)), input, |fluid, tag| {
+        host.fluid_in_tag(fluid, tag) == Some(true)
+    }) {
         return;
     }
     *tank = after_draining(amount, input.amount).map(|left| (fluid, left));
@@ -2113,7 +2123,11 @@ fn find_cooler(host: &dyn Host, fluid: &str, amount: i32) -> Option<CoolerRecipe
     let recipes = cache.as_ref()?;
     recipes
         .iter()
-        .find(|recipe| tank_matches(Some((fluid, amount)), &recipe.fluid))
+        .find(|recipe| {
+            tank_matches_where(Some((fluid, amount)), &recipe.fluid, |fluid, tag| {
+                host.fluid_in_tag(fluid, tag) == Some(true)
+            })
+        })
         .cloned()
 }
 
@@ -2138,7 +2152,11 @@ fn find_lavagen(host: &dyn Host, fluid: &str, amount: i32) -> Option<LavaGenReci
     let recipes = cache.as_ref()?;
     recipes
         .iter()
-        .find(|recipe| tank_matches(Some((fluid, amount)), &recipe.fluid))
+        .find(|recipe| {
+            tank_matches_where(Some((fluid, amount)), &recipe.fluid, |fluid, tag| {
+                host.fluid_in_tag(fluid, tag) == Some(true)
+            })
+        })
         .cloned()
 }
 

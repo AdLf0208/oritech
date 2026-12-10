@@ -1,7 +1,7 @@
 {
   "fluidInput": {
     "amount": 100,
-    "fluid": "minecraft:lava"
+    "fluid": "#minecraft:lava"
   },
   "ingredients": [],
   "results": [],

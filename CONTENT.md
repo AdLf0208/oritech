@@ -135,7 +135,9 @@ The third, `snow.json`, takes `oritech:still_steam` — a fluid this package doe
 not carried (`notes.md`, gap).
 
 `data/oritech/recipe/lavagen/lava.json` (slice 4) is the lava generator's one recipe this package can
-run: 100 mB of `minecraft:lava` for 120 ticks, with no item input and no item result. Its
+run: 100 mB of `minecraft:lava` for 120 ticks, with no item input and no item result. Since 0.2.19
+its `fluidInput.fluid` is the tag form `#minecraft:lava` (the carry script rewrites it; the tag
+also holds `minecraft:flowing_lava` — the one recorded widening — see `notes.md`, 0.2.19). Its
 `sheolfire.json` takes `oritech:still_sheol_fire` — another fluid this package does not declare — so
 it is not carried (the same recorded gap as `snow.json`).
 

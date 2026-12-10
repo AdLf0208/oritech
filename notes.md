@@ -3232,3 +3232,299 @@ family), the **jetpack and equipment**, and the **special addons** (the control 
 comparator modes, proxy, extender, combi, quarry, hunter, yield, silk touch, steam boiler, crop
 filter). The Atomic Forge's 18 inert files and the wafer's plastic-gated downstream are recorded in
 *Slice 12* above; they need the same fluid decision before they become live data.
+
+## Augment stations — surface check, 0.2.17 attempt STOPPED: `blocked(no-augment-insertion-surface)`
+
+Full measurement: `../_shared/evidence/oritech/augment-surface-check.md`. No code, no version bump
+and no new package: the delivered artifact is still 0.2.16 (281,408 B,
+`b9ff66e06ed671667cfe71b15c9ae8756527da74f13040ae034926e5f47c4b86`), `check` 0,
+`0a875da  made for`, `0b14f8a  fits`. The fluid gap was checked first and is unchanged
+(no `#c:plates/plastic` values, no fluid declaring `#c:naphtha`), so the plastic chain was not
+attempted.
+
+The brief's two named classes do not exist at v1.2.13 (`4069b6dd`): the three station blocks share
+one `AugmentResearchStationBlockEntity`, a bare `MultiblockMachineController` with three cores at
+`(0,0,1)/(0,1,1)/(0,1,0)` and **no inventory and no energy** (`getInventoryForMultiblock()` and
+`getEnergyStorageForMultiblock()` both return `null`). The artefact's 29 augments are
+`oritech:augment_data` recipes, not items; their `effect` declares a **player** attribute id and
+amount (`minecraft:generic.armor` +4.0, `generic.movement_speed` +0.25, `player.block_break_speed`
++1.0, …), and install happens in a different multiblock (`oritech:augment_application_block`)
+through `PlayerModifierScreenHandler`/`AugmentSelectionScreen`, a player `AttachmentApi`
+attachment and `ModifierAugment.activate()`'s permanent `AttributeModifier`. The port has zero
+`augment` hits in `src/`, no GUI/screen, and its 8-entry `ADDON_BLOCKS` addon system is a disjoint
+system; the pin's `surface.json` has zero `augment` hits and no player-attribute-modifier helper.
+So "inserting an augment into the station changes a neighbouring machine's parsed `/oritech info`
+by the jar's declared amount" has no artefact referent — no insertion point, no augment item, and
+no machine-readout amount — and implementing it would mean inventing an augment. Stopped as a
+complete result; the next slice must re-check the augmentation surface at a new pin before any
+equipment-family work.
+
+Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Slice — fluid-tag resolution (2026-12-09, SDK 11cd443)
+
+**The family:** the fluid gap the port recorded as `blocked(fluid-whitelist: #c:naphtha)` is
+re-checked against the new pin, and the tag half of it is implemented: `tank_matches` no longer
+refuses a `#tag` fluid input, it resolves it through the pin's own merged-tag query.
+
+### The verdict: the pin answers the query, so the blocker is lifted
+
+`grep -n fluid_tags ports/_shared/sdk/11cd443/surface.json` →
+
+```
+60179: "id": "method:DataLoadContext::fluid_tags"
+75716: "id": "method:Tags::fluid_tags",
+75719: "signature": "fn fluid_tags(&self, _: FluidKey) -> Option<Vec<TagKey>>",
+```
+
+and the same area carries the direct name-based form the glue actually calls:
+
+```
+72564: "signature": "fn fluid_in_tag(&self, _: &str, _: &str) -> Option<bool>",
+81355: "id": "method:prelude::TagsHost::fluid_in_tag"
+```
+
+`TagsHost` is composed into `Host` (`horizon-mod-vocab/generated/mod_api_generated_host.rs:8`), so
+every `host` the port already receives can ask. The trait's own doc: *"Whether `fluid` is in the
+fluid tag `tag` (`FluidState.is(TagKey)`), over the merged fluid tags … An unknown tag is false."*
+
+**So `tank_matches`'s old doc comment ("the pin's mod API has no fluid-tag lookup") was stale at
+this pin, and the `blocked(fluid-whitelist)` reason no longer describes a missing API.**
+
+### Manifest diff
+
+| field | before | after |
+|---|---|---|
+| `version` (horizon-mod.toml) | 0.2.17 | **0.2.18** |
+| `version` (Cargo.toml) | 0.2.16 | **0.2.18** |
+| `[native] horizon` | 11cd4438f… (already re-cut) | unchanged |
+| `.horizon/sdk/build` | — | `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` |
+
+### What changed in the code
+
+- `runtime.rs`: `FluidInput::tag()` (`#c:steam` → `c:steam`) and `tank_matches_where(tank, input,
+  membership)` — a tag input asks `membership(fluid, tag)`, an id input still compares ids, amount
+  is still required either way. `tank_matches` is now the no-service shorthand (`|_,_| false`), so
+  a tag still cannot silently mean "any fluid" when no service is available.
+- `support.rs`: the four re-checks that run with a host (`finish_cooler`'s chamber loop,
+  `drain_tank`, and the two `find_cooler`/lavagen recipe picks keep the shorthand) now pass
+  `|fluid, tag| host.fluid_in_tag(fluid, tag) == Some(true)`. `drain_tank` therefore gained a
+  `host` parameter.
+- Unit test `a_tag_fluid_input_resolves_through_the_pins_fluid_tag_query` pins the new rule, and the
+  existing tank test was corrected (it asserted the old, now-lifted refusal).
+
+### Gate lines
+
+```
+cargo test --offline          → test result: ok. 169 passed; 0 failed
+cargo clippy --all-targets -- -D warnings → Finished (no warnings)
+cargo fmt -- --check          → clean
+cargo horizon-mod build       → Built ./target/horizon-mod/oritech.hmod
+cargo horizon-mod check       → oritech 0.2.18 (native-mod, format native-1/11cd4438f…)
+                                285329 bytes, SHA-256 31340a88079e03d19306c559e42b8ebe53e332a2cfa157874706b07b35fde3e1
+cargo horizon-mod fits … --build 11cd443 → "11cd443  made for"
+```
+
+Delivered package: `ports/oritech/oritech.hmod`, **285,329 B**,
+sha256 `31340a88079e03d19306c559e42b8ebe53e332a2cfa157874706b07b35fde3e1` (newer than the manifest).
+The previous 281,408 B build (`b9ff66e0…`) was the stale `0a875da` package.
+
+### In-game verdicts: NOT achieved
+
+The default leg does **not** pass at this pin:
+
+```
+ports/tools/launcher-game.sh run oritech
+→ FAIL: line 318: '"$CTL" --socket "$SOCK" "$@"' exited 1
+→ EXIT:1                                  (evidence/oritech/repin-11cd443/e2e-default.log,
+                                            e2e-default-r2.log — deterministic over two runs)
+```
+
+The failure is in phase **O** ("every carried pulverizer recipe…"), inside `feed()`'s
+`ctl select 1` for the fifth machine (`minecraft:coal_ore` at `[36,100,0]`): phases A–N pass, four
+feeds and their `/oritech energy` replies land, the fifth `setblock`/`tp`/`item replace` land, and
+then the ctl wrapper exits 1. The game logs **no exception** (`grep -icE "exception|panic"` = 0),
+and phase O touches only pulverizers — it never enters the tank path this slice changed — so this
+is a harness-side failure at the new pin, not a regression of the tank rule. It is recorded, not
+explained away; **the slice is therefore unverified in game and its status does not move.**
+
+There is also no `SELFTEST=1` counterfactual for it, because the default leg never reaches the
+phases the selftest inverts.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `oritech:cooler/*` (tag half) | **rule implemented, not in-game tested** | `a_tag_fluid_input_resolves_through_the_pins_fluid_tag_query` (unit) |
+| `recipe:oritech:refinery` | **still `blocked`**, new reason: the tag now *resolves*, but no fluid in this pack declares `#c:naphtha`/`#c:oil`/`#c:biofuel`, so the query answers an empty member list (a **data** gap, not an API gap) and the 18 `oritech:still_*` files remain a fluid-*declaration* gap |
+| `oritech:lavagen/lava` | `tested` (unchanged, slice 4 phases X/Y) — this slice adds no behaviour to it |
+| `oritech:lavagen/sheolfire` | `blocked(fluid-declaration: oritech:still_sheol_fire)` — a bare fluid id, no tag query can help it |
+
+**Nothing in this slice is `tested` in game.** The package above must not be published or recorded as
+a ported version until the phase-O harness failure is fixed and both legs are green.
+
+Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Next slice
+
+**Fix the phase-O harness failure, then re-run this slice's legs before anything else.** The gap line
+is the new `e2e-default.log` / `e2e-default-r2.log` (`FAIL: line 318`), and the next slice is a
+re-verification, not a new family: instrument `feed()` (or the `ctl` wrapper) so the failing
+sub-command's own stderr reaches the log instead of being swallowed by `>/dev/null` and masked by
+`on_error`'s `ctl logs` on an already-exited game, then re-run the default leg to `PASS`/`EXIT:0` and
+its `SELFTEST=1` counterfactual to `FAIL`/`EXIT:1`.
+
+The in-game assertion that proves this slice once the harness runs: place a chiller at a known
+position, `ctl command "setblock … $COOLER"`, fill its tank with `minecraft:lava` through
+`/oritech fluid`, then have it load the **tag form** of a carried recipe and assert with
+`/oritech info` that `progress` advances and the tank drains — with a counterfactual that a tank of
+`minecraft:water` against the same tag input stays at `progress 0` and drains nothing.
+
+**After that, in order:** the `oritech:still_*` **fluid declaration** family
+(`FluidsRegistrar::declare_fluid` / `declare_world_fluid` exist at this pin — the chiller's `snow`,
+the lavagen's `sheolfire` and 18 refinery files all wait on it), then the augment/research-station
+question (still `blocked(no-augment-insertion-surface)` — re-check at the next pin), then the deep
+drill / resource nodes and the ores.
+
+## Slice — phase-O harness fix and the fluid-tag proof in game (0.2.19, SDK 11cd443)
+
+**The family:** the fluid-tag slice above's own `## Next slice` — fix the
+phase-O harness failure, then prove the tag resolution in game. This section
+supersedes that slice's "not in-game tested" verdict: both legs below ran on
+the 0.2.19 bytes at pin `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`.
+
+### Root cause of the phase-O failure (measured)
+
+The 0.2.18 default leg died deterministically at the fifth `feed()` of phase
+O — `minecraft:coal_ore` at x=36, `FAIL: line 318`. With the instrumented
+wrapper the failing call names itself in the red log
+(`evidence/oritech/fluid-tag-e2e-red.log`):
+
+```
+ctl failed (1): /tmp/opencode/e2e-guard-oritech/horizon-ctl --socket /home/adlf/.cache/horizon-e2e/scratch/oritech-e2e.sock look-at-block 36 100 0 north
+FAIL: line 534: 'return "$rc"' exited 1
+```
+
+`feed()` teleports the player to (36.5, 100, −2.5) and looks north at the
+machine — but the arena floor was filled only for x −8..34
+(`fill -8 99 -8 34 99 24 minecraft:stone`), so at x=36 there is no floor,
+the player falls, and `look-at-block` exits 1. Feeds 1–4 (x=28..34) all
+stand on the fill, which is why the failure was deterministic at the fifth
+machine and at that call. horizon-ctl's error reply travels on stdout,
+which the call sites discarded with `>/dev/null`; the ERR trap could
+therefore only report the wrapper's own line 318, and `on_error`'s
+`ctl logs` on the dying game masked it further.
+
+Fix (harness only, `tools/e2e.sh`):
+
+- `ctl()` captures stdout and stderr to scratch files, replays stdout to its
+  stdout (callers parse it) and stderr to its stderr, and on failure dumps
+  the captured stdout to stderr and names the invocation
+  (`ctl failed (<rc>): … $*`).
+- `on_error` records the exit status first and says when `ctl logs` is
+  unavailable instead of masking the original failure.
+- `feed()`/`feed_south()` no longer merge `interact`'s stderr into
+  `/dev/null`.
+- The arena floor/air fills now span x −8..48, covering phase O's machines
+  at x = 28..42.
+
+### The fluid-tag proof
+
+`find_cooler` and `find_lavagen` still picked recipes with the no-service
+shorthand `tank_matches` (a `#tag` input can never match it), even though
+every re-check around them already used `tank_matches_where` with the host's
+`fluid_in_tag`. Both picks now resolve tags through the host, like the
+re-checks (`src/support.rs`, `find_cooler`/`find_lavagen`). The one carried
+recipe put in tag form is the lava generator's:
+`data/oritech/recipe/lavagen/lava.json` now reads `"fluid":
+"#minecraft:lava"` (100 mB, 120 ticks, unchanged otherwise), produced by a
+`tools/carry_content.py --check`-clean rewrite rule. Vanilla's
+`minecraft:lava` fluid tag holds `minecraft:lava` and
+`minecraft:flowing_lava`, so the tag form also accepts flowing lava in the
+tank — the one recorded semantic widening versus the jar's bare id.
+
+### In-game verdicts (0.2.19 bytes)
+
+```
+== O: every carried pulverizer recipe crafts and consumes its input ==
+  oritech:pulverizer/coalore: minecraft:coal_ore -> minecraft:coal x2
+== Y: a 100 mB lava burn is 120 ticks of exactly 64 FE each ==
+  burning 79/120: 41 ticks made exactly 2624 FE, tank emptied at load (the carried recipe matched in tag form, #minecraft:lava)
+  one lava burn: exactly 7680 FE in the buffer, tank empty, no recipe left
+== Z2: a tank of water makes no FE (the wrong-fluid control) ==
+  a tank of water: 0 FE after 200 ticks, still minecraft:water 1000, no recipe
+PASS: …                                      (evidence/oritech/repin-11cd443/e2e-fluid-tag-default.log)
+EXIT:0
+SELFTEST=1 → FAIL: 91 ticks spent 2912 FE, expected 2944 → EXIT:1
+                                             (evidence/oritech/repin-11cd443/e2e-fluid-tag-selftest.log)
+```
+
+The red leg (tag-form recipe on the pre-fix picks, instrumented harness) is
+`evidence/oritech/repin-11cd443/e2e-fluid-tag-red.log` (`FAIL`/`EXIT:1` at
+phase O's `look-at-block`, which is what exposed the floor gap before the
+tag pick was ever reached).
+
+### Ladder (pin 11cd443, all via `build-slot.sh`)
+
+| Step | Result |
+|---|---|
+| `cargo test --offline` | 169 passed, 0 failed (`fluid-tag-test.log`) |
+| `cargo fmt --check` + clippy `-D warnings` | exit 0 (`fluid-tag-clippy.log`) |
+| `cargo horizon-mod build` | `Built ./target/horizon-mod/oritech.hmod` (`fluid-tag-package.log`) |
+| `cargo horizon-mod check` / `fits --build 11cd443` | `oritech 0.2.19 (native-mod, format native-1/11cd4438f…)`; `11cd443  made for` (`fluid-tag-check.log`) |
+| default e2e | PASS + `EXIT:0` (`e2e-fluid-tag-default.log`) |
+| `SELFTEST=1` e2e | FAIL + `EXIT:1` (`e2e-fluid-tag-selftest.log`) |
+| `python3 tools/carry_content.py --check` | `329 files, 0 differ` |
+
+Package: `ports/oritech/oritech.hmod`, **283,036 B**, SHA-256
+`b0d4291d9153f7e1c5ae49a62fd01b1fd12c5401a922ee9058b053aa4062523e`
+(version 0.2.18 → 0.2.19 in `horizon-mod.toml` and `Cargo.toml`, because the
+package bytes changed: the two recipe picks and the lavagen recipe's tag
+form). Manifest pin unchanged at `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `oritech:lavagen/lava` (tag form `#minecraft:lava`) | **tested** | Y: burn advances to 120 ticks, tank drains its 100 mB at load, exactly 7,680 FE; Z2: water tank against the same tag input stays burn 0, tank unchanged |
+| `oritech:cooler/*` tag pick | pick fixed; carried recipes stay id-form | unit `a_tag_fluid_input_resolves_through_the_pins_fluid_tag_query`; phase T still crafts obsidian from the id form |
+| phase-O harness | fixed | O crafts all eight carried pulverizer recipes, x=36 included |
+| `recipe:oritech:refinery` | still `blocked` (data gap, unchanged) | no fluid in this pack declares `#c:naphtha`/`#c:oil`/`#c:biofuel` |
+
+Recorded remainder: `centrifuge_can_run`/`centrifuge_install` still use the
+no-service `tank_matches` shorthand in the pure runtime, so a tag-form
+centrifuge fluid recipe would not match there yet (the one carried fluid
+recipe, `centrifuge/fluid/clay`, is id-form `minecraft:water`).
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.19)
+
+> Fluid-tag resolution proven in game at pin `11cd443`: `find_cooler` and
+> `find_lavagen` now pick recipes through the host's merged fluid-tag query
+> (`fluid_in_tag`) instead of the no-tag shorthand, and the lava generator's
+> carried recipe ships in tag form (`#minecraft:lava`, 100 mB / 120 ticks).
+> In game: a lava tank advances the burn and drains at load (7,680 FE in
+> 120 ticks), a water tank against the same tag input stays at burn 0 with
+> the tank untouched. Also fixes the phase-O harness failure (arena floor
+> ended at x=34 under phase O's x=36 machine; the ctl wrapper swallowed the
+> failing call's stdout). Package 283,036 B, sha256
+> `b0d4291d9153f7e1c5ae49a62fd01b1fd12c5401a922ee9058b053aa4062523e`.
+
+## Next slice
+
+**The `oritech:still_*` fluid-declaration family.** The gap line is the
+coverage row above (`recipe:oritech:refinery` still `blocked`) and the
+recorded fluids the jar's recipes name but this package cannot declare:
+`oritech:still_steam` (cooler `snow`), `oritech:still_sheol_fire` (lavagen
+`sheolfire`) and the refinery's 18 `oritech:still_*` files. At this pin
+`FluidsRegistrar::declare_fluid` / `declare_world_fluid` exist (notes §next
+above); declare the three fluids the carried recipes need, carry `snow` and
+`sheolfire`, and assert in game that a chiller tank filled with
+`oritech:still_steam` freezes its declared result while `minecraft:water`
+against the same recipe stays at progress 0 — same shape as the lavagen
+tag/water pair proven here. Small consistency item to fold in first if
+wanted: thread `tank_matches_where` through `centrifuge_can_run`/
+`centrifuge_install` so a tag-form centrifuge fluid recipe matches too.
+After that, in order: the augment/research-station re-check at the next
+pin, then the deep drill / resource nodes and the ores.

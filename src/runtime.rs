@@ -602,27 +602,59 @@ impl FluidInput {
     pub fn is_tag(&self) -> bool {
         self.fluid.starts_with('#')
     }
+
+    /// The tag name without its leading `#`, when the file named a tag.
+    ///
+    /// `FluidIngredient`'s `#tag` form is flattened to a bare name the tag
+    /// service takes (`c:naphtha`, `minecraft:water`).
+    #[must_use]
+    pub fn tag(&self) -> Option<&str> {
+        self.fluid.strip_prefix('#').filter(|tag| !tag.is_empty())
+    }
 }
 
 /// `CentrifugeBlockEntity.recipeInputMatchesTank`, the test the cooler reuses: a
 /// recipe that needs no fluid always matches; otherwise the tank must hold that
 /// fluid and at least the amount.
 ///
-/// A tag input cannot be resolved here: the pin's mod API has no fluid-tag
-/// lookup, so such a recipe never matches and is recorded as a gap rather than
-/// silently treated as "any fluid".
+/// A `#tag` input is resolved through `membership`, which the glue answers from
+/// the pin's own fluid-tag query (`TagsHost::fluid_in_tag`, the merged tags
+/// `FluidState.is(TagKey)` reads). This is the rule the pin could not express
+/// before `11cd443`; see [`tank_matches`] for the id-only shorthand.
 #[must_use]
-pub fn tank_matches(tank: Option<(&str, i32)>, input: &FluidInput) -> bool {
+pub fn tank_matches_where(
+    tank: Option<(&str, i32)>,
+    input: &FluidInput,
+    membership: impl Fn(&str, &str) -> bool,
+) -> bool {
     if input.amount <= 0 {
         return true;
     }
-    if input.is_tag() || input.fluid.is_empty() {
+    if input.fluid.is_empty() {
         return false;
     }
     let Some((fluid, amount)) = tank else {
         return false;
     };
-    fluid == input.fluid && amount >= input.amount
+    if amount < input.amount {
+        return false;
+    }
+    match input.tag() {
+        // A tag input: the tank's fluid must be a member of that tag.
+        Some(tag) => membership(fluid, tag),
+        None => fluid == input.fluid,
+    }
+}
+
+/// [`tank_matches_where`] for a caller with no tag service: an id input matches,
+/// a `#tag` input does not, because nothing here can expand it.
+///
+/// The machines all call [`tank_matches_where`] with the host's own query; this
+/// shorthand exists for the pure rules that only ever see ids, and it is what
+/// keeps a tag from silently matching "any fluid" when no service is available.
+#[must_use]
+pub fn tank_matches(tank: Option<(&str, i32)>, input: &FluidInput) -> bool {
+    tank_matches_where(tank, input, |_, _| false)
 }
 
 /// `CoolerBlockEntity.processCraftInstance`: the whole result must fit the one
@@ -3219,9 +3251,34 @@ mod tests {
             amount: 32,
         };
         assert!(steam.is_tag());
+        assert_eq!(
+            steam.tag(),
+            Some("c:steam"),
+            "the `#` is the marker, not part of the name"
+        );
         assert!(
-            !tank_matches(Some(("#c:steam", 4_000)), &steam),
-            "a fluid tag cannot be resolved at this pin, so it must not match"
+            !tank_matches(Some(("minecraft:water", 4_000)), &steam),
+            "with no tag service a tag still cannot match — it never means 'any fluid'"
+        );
+        // The pin's `fluid_in_tag`: a merged-tag membership query. A tank holding
+        // a member matches, a non-member does not, and amount is still checked.
+        let in_tag = |fluid: &str, tag: &str| fluid == "minecraft:lava" && tag == "c:steam";
+        assert!(tank_matches_where(
+            Some(("minecraft:lava", 32)),
+            &steam,
+            in_tag
+        ));
+        assert!(
+            !tank_matches_where(Some(("minecraft:water", 4_000)), &steam, in_tag),
+            "a fluid outside the tag does not match, however full the tank is"
+        );
+        assert!(
+            !tank_matches_where(Some(("minecraft:lava", 31)), &steam, in_tag),
+            "tag membership does not excuse a short tank"
+        );
+        assert!(
+            !tank_matches_where(None, &steam, in_tag),
+            "an empty tank holds no member of any tag"
         );
         assert!(
             tank_matches(
@@ -3455,6 +3512,54 @@ mod tests {
     }
 
     #[test]
+    fn a_tag_fluid_input_resolves_through_the_pins_fluid_tag_query() {
+        // The gap `blocked(fluid-whitelist: #c:naphtha)` recorded: `11cd443`
+        // exposes `TagsHost::fluid_in_tag(fluid, tag)` ("Whether `fluid` is in
+        // the fluid tag `tag` … over the merged fluid tags … An unknown tag is
+        // false"). `tank_matches_where` is the rule that consumes it.
+        let tag_input = FluidInput {
+            fluid: "#minecraft:lava".to_owned(),
+            amount: 100,
+        };
+        assert_eq!(tag_input.tag(), Some("minecraft:lava"));
+        // A stand-in for the game's merged tags: lava is in `minecraft:lava`,
+        // water is not.
+        let lava_tag =
+            |fluid: &str, tag: &str| fluid == "minecraft:lava" && tag == "minecraft:lava";
+        assert!(
+            tank_matches_where(Some(("minecraft:lava", 100)), &tag_input, lava_tag),
+            "a tank of the tag's member satisfies the tag input"
+        );
+        assert!(
+            !tank_matches_where(Some(("minecraft:water", 100)), &tag_input, lava_tag),
+            "a fluid outside the tag never satisfies it"
+        );
+        // An unknown tag is false, not "any fluid" — the safety property the
+        // old refusal was protecting.
+        let unknown = |_: &str, _: &str| false;
+        assert!(!tank_matches_where(
+            Some(("minecraft:lava", 4_000)),
+            &tag_input,
+            unknown
+        ));
+        // A bare id still matches only itself, through the same function.
+        let lava = FluidInput {
+            fluid: "minecraft:lava".to_owned(),
+            amount: 100,
+        };
+        assert!(tank_matches_where(
+            Some(("minecraft:lava", 100)),
+            &lava,
+            unknown
+        ));
+        assert!(!tank_matches_where(
+            Some(("minecraft:water", 100)),
+            &lava,
+            unknown
+        ));
+    }
+
+    #[test]
     fn a_full_buffer_pauses_the_burn_and_keeps_the_rest() {
         // canFitEnergy: capacity >= amount + produced, so a buffer with 32 FE of
         // room cannot take a 64 FE tick and the burn waits for a drain.
@@ -3523,6 +3628,11 @@ mod tests {
         // same measured gap as the chiller's snow.json — the fluid is the mod's
         // own `oritech:still_sheol_fire`, which this package does not declare, so
         // the file is not carried and the recipe can never match here.
+        //
+        // This is a *declaration* gap, not the tag gap `11cd443` closed: the
+        // input is a bare fluid id (`oritech:still_sheol_fire`), so no tag query
+        // helps it. A fluid this package does not register is simply unknown to
+        // the game, and a tank can never hold it.
         let json = r#"{
   "type": "oritech:lava_generator",
   "fluidInput": {

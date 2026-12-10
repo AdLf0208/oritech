@@ -315,10 +315,46 @@ export HORIZON_NO_AUDIO=1
 mkdir -p "${E2E_TMP:-/tmp/opencode}" "$(dirname "$SOCK")" "$XDG_CONFIG_HOME"
 rm -f "$SOCK"
 
-ctl() { "$CTL" --socket "$SOCK" "$@"; }
+# The ctl wrapper must never swallow a failing sub-command's own output: the
+# phase-O failure (2026-12-09) lost exactly that — `>/dev/null` at the call
+# site plus this wrapper passing both streams through unrecorded meant the
+# ERR trap could only report the wrapper's own line, and horizon-ctl's error
+# reply travels on stdout, not stderr. Capture both streams to scratch files,
+# replay stdout to our stdout (callers parse it) and stderr to our stderr,
+# and on failure also dump the captured stdout to stderr and name the
+# invocation.
+ctl() {
+    local out err rc=0
+    out=$(mktemp "${E2E_TMP:-/tmp/opencode}/oritech-ctl-stdout.XXXXXX") || out=""
+    err=$(mktemp "${E2E_TMP:-/tmp/opencode}/oritech-ctl-stderr.XXXXXX") || err=""
+    if [ -n "$out" ] && [ -n "$err" ]; then
+        "$CTL" --socket "$SOCK" "$@" >"$out" 2>"$err" || rc=$?
+        cat "$out"
+        if [ -s "$err" ]; then cat "$err" >&2; fi
+    else
+        "$CTL" --socket "$SOCK" "$@" || rc=$?
+    fi
+    if [ "$rc" -ne 0 ]; then
+        echo "ctl failed ($rc): $CTL --socket $SOCK $*" >&2
+        if [ -n "$out" ] && [ -s "$out" ]; then
+            echo "ctl stdout was:" >&2
+            cat "$out" >&2
+        fi
+    fi
+    [ -n "$out" ] && rm -f "$out"
+    [ -n "$err" ] && rm -f "$err"
+    return "$rc"
+}
 say() { ctl chat "/$1" >/dev/null; }
-fail() { echo "FAIL: $*" >&2; ctl logs --lines 80 >&2 || true; exit 1; }
-on_error() { echo "FAIL: line $1: '$2' exited $?" >&2; ctl logs --lines 40 >&2 || true; }
+# The game-log dump comes *before* the verdict line: `check-slice.py` reads
+# the verdict from the log's last lines, and a dump after `FAIL:` pushed the
+# verdict out of reach (measured on the 0.2.19 selftest leg).
+fail() { ctl logs --lines 80 >&2 || true; echo "FAIL: $*" >&2; exit 1; }
+on_error() {
+    local rc=$?
+    ctl logs --lines 40 >&2 || echo "ctl logs unavailable after the failure (the game may be gone)" >&2
+    echo "FAIL: line $1: '$2' exited $rc" >&2
+}
 trap 'on_error "$LINENO" "$BASH_COMMAND"' ERR
 
 cleanup() {
@@ -422,8 +458,13 @@ drain() { # drain X Y Z
 arena() {
     ctl tp 0.5 101 4.5 >/dev/null
     ctl wait 20
-    ctl command "fill -8 99 -8 34 99 24 minecraft:stone" >/dev/null
-    ctl command "fill -8 100 -8 34 110 24 minecraft:air" >/dev/null
+    # The floor must cover every placement below, phase O's included: its
+    # eight pulverizers sit at x = 28, 30, ..., 42, and at x = 36 the player
+    # teleported by `feed` fell through where the old x <= 34 fill ended, so
+    # `look-at-block` failed deterministically at the fifth feed (the
+    # phase-O harness failure of 2026-12-09).
+    ctl command "fill -8 99 -8 48 99 24 minecraft:stone" >/dev/null
+    ctl command "fill -8 100 -8 48 110 24 minecraft:air" >/dev/null
     ctl command "kill @e[type=!player]" >/dev/null
     ctl tp 0.5 100 4.5 >/dev/null
     ctl wait 20
@@ -510,7 +551,7 @@ feed() { # feed X Y Z ITEM
     ctl wait 3
     ctl look-at-block "$1" "$2" "$3" north >/dev/null
     ctl wait 2
-    ctl interact "$1" "$2" "$3" >/dev/null 2>&1 || true
+    ctl interact "$1" "$2" "$3" >/dev/null || true
     ctl wait 4
 }
 
@@ -526,7 +567,7 @@ feed_south() { # feed_south X Y Z ITEM
     ctl wait 3
     ctl look-at-block "$1" "$2" "$3" south >/dev/null
     ctl wait 2
-    ctl interact "$1" "$2" "$3" >/dev/null 2>&1 || true
+    ctl interact "$1" "$2" "$3" >/dev/null || true
     ctl wait 4
 }
 
@@ -1322,7 +1363,7 @@ expect TANK_AMOUNT 0
 BURNED=$((LAVA_TICKS - BURN))
 [ "$ENERGY" -eq "$((LAVA_RATE * BURNED))" ] \
     || fail "$BURNED burning ticks hold $ENERGY FE, expected exactly $((LAVA_RATE * BURNED))"
-echo "  burning $BURN/$MAXBURN: $BURNED ticks made exactly $ENERGY FE, tank emptied at load"
+echo "  burning $BURN/$MAXBURN: $BURNED ticks made exactly $ENERGY FE, tank emptied at load (the carried recipe matched in tag form, #minecraft:lava)"
 ctl wait 150
 line=$(info 0 100 6)
 read_info "$line"
