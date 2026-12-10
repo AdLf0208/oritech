@@ -2,7 +2,7 @@
 # Cargo's package name and version are not the mod's.
 id = "oritech"
 name = "Oritech"
-version = "0.2.19"
+version = "0.2.20"
 description = """A port of Oritech 1.2.13 for Horizon, slices 1 to 10: the Basic Generator, the Pulverizer, the Powered
 Furnace multiblock, the Industrial Chiller, the Lava Generator, the machine addon system, the Control
 Unit Addon, the material and component chain, the Assembler, the Centrifuge and the Foundry. The generator burns any fuel the game's fuel table knows for 32 FE a tick into a 50,000 FE
@@ -45,9 +45,10 @@ while 5,119 FE makes and spends nothing. Its 18 other jar files are inert here (
 duratium, Mekanism compat, and the plastic-gated computing chain), so they are recorded, not carried.
 Every buffer is a real block energy capability another mod's cable can read, every tank a real block
 fluid handler another mod's pipe can fill, and a fuelled generator pushes its FE to the machines beside
-it. Not yet ported: the GUI, GeckoLib models, the energy network, the ore-processing chain, the refinery
-and the oil chain (blocked: `#c:naphtha` is a conventional tag no mod in this pack declares and the pin
-has no fluid-tag query), the special
+it. Two of the mod's own fluids are declared (tank-only) since 0.2.20: a bucket of `still_steam`
+freezes into three snow blocks in the chiller, and 100 mB of `still_sheol_fire` burns 800 ticks in
+the lava generator. Not yet ported: the GUI, GeckoLib models, the energy network, the ore-processing chain, the refinery
+and the oil chain (blocked: the refinery's other `still_*` fluids are undeclared and no tank here has a fluid-output side), the special
 addons (the control unit's four comparator modes, proxy, extender), the other multiblock
 machines, and the ores themselves — at this nightly a content package's configured features cannot
 generate, so the grinder is the survival route to nickel; platinum and the other ores are still

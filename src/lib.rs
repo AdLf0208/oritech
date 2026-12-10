@@ -91,6 +91,17 @@ impl Hooks for Mod {
         // load (the foundry's startup crash, recorded in the notes).
         registrar.register_recipe_type(support::ATOMIC_RECIPE);
         registrar.register_raw_recipe_serializer(support::ATOMIC_RECIPE, support::ATOMIC_RECIPE);
+        // 0.2.20: the mod's own tank fluids the carried recipes consume —
+        // `oritech:still_steam` (cooler `snow`) and `oritech:still_sheol_fire`
+        // (lavagen `sheolfire`). Tank-only declarations: a declared key is
+        // what lets the engine's fluid handler name what a tank holds and
+        // accept it (`accepted 0` before). The jar's world forms (liquid
+        // blocks, buckets, `flowing_steam`) are not carried — no carried
+        // recipe needs them; the refinery that makes these fluids is a later
+        // slice.
+        for fluid in support::declared_fluids() {
+            let _ = registrar.declare_fluid(fluid);
+        }
         for block in [
             support::GENERATOR,
             support::PULVERIZER,

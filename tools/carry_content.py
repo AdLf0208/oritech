@@ -80,17 +80,19 @@ REWRITTEN_RECIPES = [
     "data/oritech/recipe/pulverizer/coalore.json",
     "data/oritech/recipe/pulverizer/diamondore.json",
     "data/oritech/recipe/pulverizer/lapisore.json",
-    # Slice 3: the chiller's two recipes whose fluid and result both exist here
-    # (water -> ice, lava -> obsidian). The third, `snow.json`, takes
-    # `oritech:still_steam`, a fluid this package does not declare, so it is not
-    # carried: a recipe that can never match is dead data (notes.md, gap).
+    # Slice 3: the chiller's recipes (water -> ice, lava -> obsidian), plus
+    # 0.2.20's `snow.json`: 1000 mB (the bucket default — the jar file names
+    # no amount) of `oritech:still_steam` -> 3 snow blocks in 200 ticks. The
+    # fluid is declared in `Hooks::register` since this slice, so the recipe
+    # can match.
     "data/oritech/recipe/cooler/ice.json",
     "data/oritech/recipe/cooler/obsidian.json",
-    # Slice 4: the lava generator's one recipe this package can run — 100 mB of
-    # `minecraft:lava` for 120 ticks. Its `sheolfire.json` takes
-    # `oritech:still_sheol_fire`, another fluid this package does not declare, so
-    # it is the same recorded gap as `snow.json`.
+    "data/oritech/recipe/cooler/snow.json",
+    # Slice 4: the lava generator's 100 mB of `minecraft:lava` for 120 ticks,
+    # plus 0.2.20's `sheolfire.json`: 100 mB of `oritech:still_sheol_fire`
+    # for 800 ticks (the jar's second lavagen file).
     "data/oritech/recipe/lavagen/lava.json",
+    "data/oritech/recipe/lavagen/sheolfire.json",
     # Slice 9: the centrifuge's two carried recipes and the chain that makes them
     # real. The pulverizer's coal recipe yields the `oritech:coal_dust` the
     # centrifuge's `c:dusts/coal` tag names; `carbon.json` yields

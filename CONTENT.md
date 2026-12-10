@@ -131,15 +131,15 @@ dropped at load and can never craft. The script rewrites **only** the ingredient
 `data/oritech/recipe/cooler/{ice,obsidian}.json` (slice 3) are the chiller's two recipes whose fluid
 and result both exist here: `minecraft:water` → 3 ice and `minecraft:lava` → 2 obsidian, 200 ticks
 each. Their `fluidInput` and `results` are the jar's; only the (empty) ingredient list is rewritten.
-The third, `snow.json`, takes `oritech:still_steam` — a fluid this package does not declare — so it is
-not carried (`notes.md`, gap).
+0.2.20 adds the third, `snow.json`: 1000 mB (the bucket default; the jar file names no amount) of
+`oritech:still_steam` → 3 snow blocks in 200 ticks. The fluid is a tank-only declaration in
+`Hooks::register` since that slice.
 
-`data/oritech/recipe/lavagen/lava.json` (slice 4) is the lava generator's one recipe this package can
-run: 100 mB of `minecraft:lava` for 120 ticks, with no item input and no item result. Since 0.2.19
-its `fluidInput.fluid` is the tag form `#minecraft:lava` (the carry script rewrites it; the tag
-also holds `minecraft:flowing_lava` — the one recorded widening — see `notes.md`, 0.2.19). Its
-`sheolfire.json` takes `oritech:still_sheol_fire` — another fluid this package does not declare — so
-it is not carried (the same recorded gap as `snow.json`).
+`data/oritech/recipe/lavagen/lava.json` (slice 4) is: 100 mB of `minecraft:lava` for 120 ticks,
+with no item input and no item result. Since 0.2.19 its `fluidInput.fluid` is the tag form
+`#minecraft:lava` (the carry script rewrites it; the tag also holds `minecraft:flowing_lava` —
+the one recorded widening — see `notes.md`, 0.2.19). 0.2.20 adds `sheolfire.json`: 100 mB of
+`oritech:still_sheol_fire` for 800 ticks, the jar's second lavagen file.
 
 The other 117 pulverizer files (the coal one is slice 9's), and the other 60 assembler / the 91 of 93
 centrifuge / 25 of 29 foundry / all 22 refinery recipes, name Oritech dusts, clumps, gems and fluids

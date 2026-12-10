@@ -1037,9 +1037,9 @@ specific ones above the wildcard, so a carried-and-tested entry outranks the fam
 | `oritech:pulverizer/lapisore` | tested | O |
 | `oritech:cooler/ice` | tested | R (10 ticks) and S (3 ice, exactly 6,400 FE, tank emptied) |
 | `oritech:cooler/obsidian` | tested | T (2 obsidian, exactly 6,400 FE) |
-| `oritech:cooler/snow` | blocked(fluid-whitelist: oritech:still_steam) | U measures the refusal (`accepted 0`); the fluid does not exist in this pack |
+| `oritech:cooler/snow` | tested | U2 (0.2.20): 1000 mB `oritech:still_steam` declared and accepted, 3 snow blocks in 200 ticks for exactly 6,400 FE; water against the snow recipe stays progress 0 |
 | `oritech:lavagen/lava` | tested | X (100 mB through the tank), Y (a 120-tick burn: exactly 7,680 FE at 64 a tick, the tank emptied at load) |
-| `oritech:lavagen/sheolfire` | blocked(fluid-whitelist: oritech:still_sheol_fire) | Y1 measures the refusal (`accepted 0`); the fluid does not exist in this pack |
+| `oritech:lavagen/sheolfire` | tested | Y1 (0.2.20): 100 mB `oritech:still_sheol_fire` declared and accepted, 800-tick burn for exactly 51,200 FE, tank drained at load |
 | `oritech:assembler_block` | tested | AO (no core, full grid, nothing), AP (three cores, 48 ticks, 6,144 FE, `oritech:motor x2`), AQ (exactly 6,144 spent), AR (one coil short: nothing, no FE), AS (a stack of two steel pays one), AT; W its loot table; AM its own craft |
 | `oritech:adamant_ingot` | tested | AM: 2 nickel + 2 diamonds → 1, ingredients consumed |
 | `oritech:assembler/motor` | tested | AP (48 ticks, exactly 6,144 FE, two motors, four slots emptied); AM its crafting recipe |
@@ -1059,8 +1059,8 @@ specific ones above the wildcard, so a carried-and-tested entry outranks the fam
 | `recipe:oritech:refinery` | blocked(fluid-whitelist: #c:naphtha) | all 22 files measured, none resolves: 4 are tag inputs the pin cannot match (`#c:naphtha`, `#c:oil`, `#c:biofuel` — no fluid-tag query, and no mod here declares them) and 18 take or make the mod's own `oritech:still_*` fluids, which this package cannot declare. *Slice 10* → *What decided it* has the per-family table |
 | `recipe:oritech:assembler` | not ported | the other 52 of the jar's 57: plastic plates (13), `compat/geore` (29), an unported result family (7), `#c:fuels/bio` (2) and `#c:leathers` (1) — one reason each in *Slice 8* → *The recipe set*; the five that resolve are the rows above |
 | `recipe:oritech:pulverizer` | not ported | the other 117 need Oritech dusts/clumps/gems this port does not carry (gap 6) |
-| `recipe:oritech:cooler` | not ported | `compat/pneumaticcraft/plastic` needs PneumaticCraft (gap 4) and `snow` is blocked above |
-| `recipe:oritech:lava_generator` | not ported | `sheolfire` is blocked above; `lava` is carried and tested |
+| `recipe:oritech:cooler` | not ported | `compat/pneumaticcraft/plastic` needs PneumaticCraft (gap 4); `snow` is carried and tested above (0.2.20) |
+| `recipe:oritech:lava_generator` | not ported | `sheolfire` and `lava` are both carried and tested (0.2.20); no other lavagen files exist in the jar |
 | `recipe:*` | not ported | grinder, atomic forge's other 18 files, bio/fuel generators, reactor, particle, laser, deep drill, `minecraft:` smelting/blasting and every `compat/` family: each needs item, fluid or block chains this port does not carry. `oritech:atomicforge/wafer` is `tested` in *Slice 12* |
 | `tag:block` | not ported | 14 block tags (`frame_support`, `laser_accelerated`, …) belong to families outside this slice |
 | `tag:item` | not ported | 21 item tags (`biomatter`, `feeder_blacklist`, …) — same |
@@ -3528,3 +3528,199 @@ wanted: thread `tank_matches_where` through `centrifuge_can_run`/
 `centrifuge_install` so a tag-form centrifuge fluid recipe matches too.
 After that, in order: the augment/research-station re-check at the next
 pin, then the deep drill / resource nodes and the ores.
+
+## Slice — the `still_*` fluid declarations (0.2.20, SDK 11cd443)
+
+**The family:** the 0.2.19 slice's `## Next slice` — declare
+`oritech:still_steam` (cooler `snow`) and `oritech:still_sheol_fire`
+(lavagen `sheolfire`) at pin `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`,
+carry both recipes, and prove them in game. Plus the fold-in that slice
+named: `tank_matches_where` threaded through the centrifuge's fluid rules.
+
+### The jar's inventory (measured from the jar, not the name)
+
+`ports/_shared/licence-cache/oritech-neoforge-1.21.1-1.2.13.jar` (5,184
+entries) declares 17 `oritech:still_*` fluids (`fluid.oritech.still_*` lang
+keys): biofuel, diesel, fuel, heavy_oil, mineral_slurry, molten_adamant,
+molten_biosteel, molten_duratium, molten_energite, molten_fluxite, naphtha,
+oil, sheol_fire, silicon_wash, steam, strange_matter, sulfuric_acid — each
+with a `still_*_block` liquid block (blockstate model `minecraft:block/water`
+for both carried here) and a `still_*_bucket` item, registered upstream by
+`rearth/oritech/init/FluidContent.class` (jar entry list). The two this
+slice carries:
+
+| Recipe file | fluidInput | results | time | This port |
+|---|---|---|---|---|
+| `data/oritech/recipe/cooler/snow.json` | `oritech:still_steam`, **no amount** (the 1000 mB bucket default) | 3 × `minecraft:snow_block` | 200 | carried; 200 × 32 FE = **6,400 FE** |
+| `data/oritech/recipe/lavagen/sheolfire.json` | `oritech:still_sheol_fire`, **100 mB** | — | 800 | carried; 800 × 64 FE = **51,200 FE** |
+
+The other 15 still_* fluids stay undeclared: their consumers are the
+refinery (18 files take or make them), the centrifuge fluid table's
+`fluidOutputs`, and compat recipes of other mods — none carried here.
+Upstream tags (jar `data/c/tags/fluid/`): `steam` and `gaseous` hold
+`oritech:flowing_steam` + `oritech:still_steam`; `naphtha`/`oil`/`diesel`/
+`biofuel` likewise hold their still_* fluid. No `c:steam` tag file is
+carried: no carried recipe uses the tag form, and its `flowing_steam`
+member does not exist in this package (see Deviations).
+
+### Pin surfaces (grepped at `11cd443`, `ports/_shared/sdk/11cd443/crates/`)
+
+- `FluidsRegistrar::declare_fluid(path)` — `horizon-mod-api/src/parts/fluids.rs:600`:
+  declares a tank-only fluid key in the mod's own namespace (a foreign
+  namespace or a duplicate is refused and recorded).
+- `FluidsRegistrar::declare_world_fluid(path, WorldFluid)` — ibid. `:611`:
+  additionally registers the source + `flowing_<path>` pair, flow rules and
+  the bucket (`horizon-mod-vocab/src/world/world_fluid.rs`); the pin's own
+  game test (`crates/horizon-client/src/game/interface/world_fluid_tests.rs`)
+  proves placed/flowed/collected/saved world fluids.
+- Tank insert/read for mod fluids: the declared `block_fluids` handler
+  (`horizon:fluids`) answers `insert_any` for any fluid with a key — the
+  route `/oritech fluid` and every pipe use; before this slice
+  `host.fluid_key("oritech:still_steam")` resolved to nothing and the tank
+  answered `accepted 0` (phases U/Y1 of 0.2.19).
+
+**Choice:** `declare_fluid` (tank-only) for both — the shape the carried
+recipes consume (tank input, drained on completion) and the pattern
+`extended_industrialization` (its tank steam) and `industrialforegoing`
+use at this pin. **Deviation:** the jar's world forms are not carried —
+no `still_*_block` liquid blocks, no `still_*_bucket` items, no
+`flowing_steam`. A player cannot place or bucket these fluids in this
+package yet; the refinery that *makes* them is the slice that needs the
+world forms (and a fluid-output side no tank here has).
+
+### What changed
+
+- `src/lib.rs` — `Hooks::register` declares both fluids from
+  `support::declared_fluids()` (`still_sheol_fire`, `still_steam`).
+- `src/support.rs` — `STILL_STEAM`/`STILL_SHEOL_FIRE`/`declared_fluids`
+  (the declaration list the register loop and the tests share);
+  `find_centrifuge_fluid` and `finish_centrifuge` now pass the host's
+  `fluid_in_tag` through the new `*_where` rules (the fold-in).
+- `src/runtime.rs` — `centrifuge_can_run_where`/`centrifuge_install_where`
+  take the tag membership; the id-only names delegate with `|_,_| false`,
+  so every existing centrifuge test is unchanged.
+- Content (via `tools/carry_content.py`, `--check` 331 files 0 differ):
+  `data/oritech/recipe/cooler/snow.json` and
+  `data/oritech/recipe/lavagen/sheolfire.json`, the jar's files rewritten
+  only in the empty ingredient list's bare form.
+- `tools/e2e.sh` — phase **U2** (still_steam → 3 snow_block, exactly
+  6,400 FE, tank drained; then water against the snow recipe on the same
+  machine: progress 0, recipe none, 6,400 FE and 1000 mB kept), phase
+  **Y1** rewritten (100 mB still_sheol_fire: burn 800 ticks, tank drained
+  at load, exactly 51,200 FE on top of the lava burn's 7,680 — the harness
+  then primes the generator back to 7,680 so Y2's arithmetic is unchanged),
+  `SELFTEST_STILL=1` flips the snow craft's exact-FE assertion.
+- Version 0.2.19 → **0.2.20** (`horizon-mod.toml`, `Cargo.toml`); the
+  manifest description's stale refinery clause corrected.
+
+### The water differential, stated honestly
+
+Water does **not** stay at progress 0 on an empty chiller — phase S proves
+it crafts ice. U2's water leg runs on the machine whose output slot holds
+the snow the steam craft just made: water satisfies no snow input (pinned
+in unit tests by `tank_matches_where` against the snow recipe's fluid) and
+the ice result cannot install into a snow slot, so the machine stays at
+progress 0 with its FE and tank untouched. That is the same-recipe
+differential the brief asks for, in the only configuration where it is
+meaningful; the unit rule is the part that isolates the fluid match.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| red: the two `*_where` bodies `todo!()`, `declared_fluids()` empty, snow/sheolfire files absent | **164 passed, 8 failed** — the 3 new tests plus the 5 centrifuge tests that delegate through them | `still-test-red.log` |
+| green | **172 passed**, 0 failed | `still-test.log` |
+
+### Ladder (pin 11cd443, via `ports/tools/build-slot.sh`)
+
+| Step | Result |
+|---|---|
+| `cargo test --offline` | 172 passed (`still-test.log`) |
+| `cargo fmt --check` + clippy `-D warnings` | exit 0 (`still-clippy.log`) |
+| `cargo horizon-mod build` ×2 | identical bytes (`still-package.log`, `still-package-second.log`) |
+| `cargo horizon-mod check` / `fits --build 11cd443` | exit 0: `oritech 0.2.20 (native-mod, format native-1/11cd4438f…)`; `11cd443  made for` (`still-check.log`; scoped local step, no slot — the previous slice's check lane) |
+| `tools/carry_content.py --check` | 331 files, 0 differ |
+
+Package: `ports/oritech/oritech.hmod`, **285,458 B**, SHA-256
+`9fb7753e17944187e63e4d139b367f3b2c9b54a416b86d4a4572b79b41fe987d`
+(two builds `cmp`-identical; the first build differed only by the
+manifest-description correction above). No `Cargo.lock` packed; packed
+`uses.json` records the `declare_fluid` surface.
+
+### In-game verdicts (0.2.20 bytes)
+
+```
+== U2: 1000 mB of declared oritech:still_steam freezes 3 snow blocks; water against the snow recipe stays 0 ==
+  still_steam -> minecraft:snow_block x3 in 200 ticks for exactly 6400 FE, tank empty
+  water against the snow recipe: progress 0, 6400 FE kept, tank still minecraft:water 1000, out minecraft:snow_block x3
+== Y1: 100 mB of declared oritech:still_sheol_fire burns 800 ticks ==
+  burning sheol 784/800: 16 ticks made exactly 8704 FE in all, tank emptied at load
+  one sheol burn: exactly 58880 FE in the buffer (7680 lava + 51200 sheol), tank empty
+PASS: …                                      (evidence/oritech/still-e2e-default.log)
+EXIT:0
+SELFTEST_STILL=1 → FAIL: 200 ticks of still_steam needed exactly 6400 FE, so the
+  buffer should hold 32, not 0 → EXIT:1       (evidence/oritech/still-e2e-selftest.log)
+SELFTEST=1 → FAIL: 89 ticks spent 2848 FE, expected 2880 → EXIT:1
+                                             (evidence/oritech/still-e2e-selftest1.log)
+```
+
+The fluid-tag legs of 0.2.19 stay green in the same run: phase Y's lava
+burn makes exactly 7,680 FE in tag form `#minecraft:lava` (tank emptied
+at load) and Z2's water tank makes 0 FE for 200 ticks. Two harness
+hardening fixes from this slice's first runs (no behaviour change): the
+arena now sets `do_mob_spawning false`, `time set day` and
+`keep_inventory true` (a zombie killed the player mid-AM on the first
+run), and FB's core clicks retry up to three times (a click raced the
+player's fall from the tp under box load). The final PASS summary's two
+stale refusal phrases were corrected in the script after the default
+run; the behaviour lines above are quoted from that run's log, which is
+the evidence on disk.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `oritech:cooler/snow` | tested (U2) | `still_steam -> minecraft:snow_block x3 in 200 ticks for exactly 6400 FE, tank empty`; water leg progress 0/6400 FE kept |
+| `oritech:lavagen/sheolfire` | tested (Y1) | `one sheol burn: exactly 58880 FE in the buffer (7680 lava + 51200 sheol), tank empty` |
+| `oritech:cooler/ice`, `oritech:cooler/obsidian`, `oritech:lavagen/lava` (tag form) | tested (unchanged) | S, T, Y/Z2 in the same run |
+| centrifuge tag-form fluid input | rule threaded, no shipped tag-form file | unit `a_tag_fluid_centrifuge_recipe_resolves_through_the_tag_service`; the carried clay file is id-form |
+| `recipe:oritech:refinery` | still `blocked(no-fluid-output-side)`: the other 15 still_* fluids undeclared and no tank here accepts a fluid output | jar inventory above |
+| the other 15 `oritech:still_*` fluids (world blocks/buckets) | not ported | no carried consumer; the refinery slice's subject |
+
+`## Upstream defects fixed` (0.2.20): none found. (Slice 3's notes said
+the jar's `snow.json` input was `#c:steam`; the jar file itself names the
+bare id `oritech:still_steam` — this slice follows the jar.)
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.20)
+
+> The `still_*` fluid declarations: `oritech:still_steam` and
+> `oritech:still_sheol_fire` are declared tank-only fluids, and the jar's
+> two recipes that consume them are carried — a bucket of steam freezes
+> into three snow blocks in the chiller (200 ticks, exactly 6,400 FE)
+> while water against the snow recipe stays at progress 0, and 100 mB of
+> sheol fire burns 800 ticks in the lava generator for exactly 51,200 FE.
+> Also threads the fluid-tag service through the centrifuge's fluid rules.
+> Package 285,458 B, sha256 `9fb7753e17944187e63e4d139b367f3b2c9b54a416b86d4a4572b79b41fe987d`.
+
+## Next slice
+
+**The refinery's fluid-output side, or the augment re-check — decide by
+surface, in that order.** The gap line is the coverage row above
+(`recipe:oritech:refinery blocked(no-fluid-output-side)`): 15 still_*
+fluids remain undeclared and every refinery file *makes* fluid, which no
+tank in this package can accept as output. First grep the pin for a
+fluid-output declaration (a tank `outputs` side already exists in
+`ModFluidTanks` — check whether a mod tick can *insert* a fluid into its
+own tank through a host surface, and whether `declare_fluid` for the
+remaining 15 plus `oritech:refinery` recipe type is enough for the
+`refinery/lava.json` file: 1000 mB lava in, 4000 still_steam + 100
+still_sulfuric_acid + 200 still_sheol_fire out). If the output side
+exists, that slice is: declare the 15, carry `lava.json`, and assert in
+game that a refinery tank fed `minecraft:lava` drains it and its output
+tank holds exactly 4000/100/200 mB of the three fluids while an empty
+tank makes nothing. If it does not, record `blocked(no-fluid-output-insert)`
+per missing symbol and take the **augment/research-station surface
+re-check** (still `blocked(no-augment-insertion-surface)` at the last
+check) before the deep drill / ores.

@@ -1732,9 +1732,22 @@ pub fn centrifuge_can_run(
     tank: Option<(&str, i32)>,
     fluid_addon: bool,
 ) -> bool {
+    centrifuge_can_run_where(recipe, tank, fluid_addon, |_, _| false)
+}
+
+/// [`centrifuge_can_run`] with a tag service: a `#tag` fluid input resolves
+/// through `membership` (the glue's `fluid_in_tag`), exactly as the chiller's
+/// and lava generator's picks do since 0.2.19.
+#[must_use]
+pub fn centrifuge_can_run_where(
+    recipe: &CentrifugeRecipe,
+    tank: Option<(&str, i32)>,
+    fluid_addon: bool,
+    membership: impl Fn(&str, &str) -> bool,
+) -> bool {
     match &recipe.fluid {
         None => true,
-        Some(input) => fluid_addon && tank_matches(tank, input),
+        Some(input) => fluid_addon && tank_matches_where(tank, input, membership),
     }
 }
 
@@ -1789,7 +1802,49 @@ pub fn centrifuge_install(
     fluid_addon: bool,
     max_stack: impl Fn(&str) -> i32,
 ) -> Option<CentrifugeInstall> {
-    if input_count == 0 || !centrifuge_can_run(recipe, tank, fluid_addon) {
+    centrifuge_install_where(
+        recipe,
+        input_count,
+        outputs,
+        tank,
+        fluid_addon,
+        |_, _| false,
+        max_stack,
+    )
+}
+
+/// [`centrifuge_install`] with a tag service for its fluid input.
+#[must_use]
+pub fn centrifuge_install_where(
+    recipe: &CentrifugeRecipe,
+    input_count: u32,
+    outputs: [Option<(&str, i32)>; CENTRIFUGE_OUTPUTS],
+    tank: Option<(&str, i32)>,
+    fluid_addon: bool,
+    membership: impl Fn(&str, &str) -> bool,
+    max_stack: impl Fn(&str) -> i32,
+) -> Option<CentrifugeInstall> {
+    centrifuge_install_body(
+        recipe,
+        input_count,
+        outputs,
+        tank,
+        fluid_addon,
+        &membership,
+        &max_stack,
+    )
+}
+
+fn centrifuge_install_body(
+    recipe: &CentrifugeRecipe,
+    input_count: u32,
+    outputs: [Option<(&str, i32)>; CENTRIFUGE_OUTPUTS],
+    tank: Option<(&str, i32)>,
+    fluid_addon: bool,
+    membership: &dyn Fn(&str, &str) -> bool,
+    max_stack: &dyn Fn(&str) -> i32,
+) -> Option<CentrifugeInstall> {
+    if input_count == 0 || !centrifuge_can_run_where(recipe, tank, fluid_addon, membership) {
         return None;
     }
     if !centrifuge_output_fits(&recipe.results, outputs, max_stack) {
@@ -4496,6 +4551,57 @@ mod tests {
         assert!(
             !centrifuge_can_run(&recipe, Some(("minecraft:water", 8_000)), false),
             "without the Fluid Addon the machine runs no fluid recipe"
+        );
+    }
+
+    #[test]
+    fn a_tag_fluid_centrifuge_recipe_resolves_through_the_tag_service() {
+        // 0.2.20 fold-in: the centrifuge's fluid rules take the same tag
+        // service as the chiller's and lava generator's picks, so a `#tag`
+        // centrifuge fluid input can match (the carried clay file is id-form,
+        // so this pins the rule, not a shipped file).
+        let mut recipe = clay_recipe();
+        recipe.fluid = Some(FluidInput {
+            fluid: "#minecraft:water".to_owned(),
+            amount: 250,
+        });
+        let in_water_tag =
+            |fluid: &str, tag: &str| fluid == "minecraft:water" && tag == "minecraft:water";
+        assert!(centrifuge_can_run_where(
+            &recipe,
+            Some(("minecraft:water", 250)),
+            true,
+            in_water_tag
+        ));
+        assert!(
+            !centrifuge_can_run_where(&recipe, Some(("minecraft:lava", 1_000)), true, in_water_tag),
+            "a fluid outside the tag does not run the tag recipe"
+        );
+        assert!(
+            centrifuge_install_where(
+                &recipe,
+                1,
+                [None, None],
+                Some(("minecraft:water", 250)),
+                true,
+                in_water_tag,
+                |_| 64
+            )
+            .is_some(),
+            "the whole completion is planned through the tag service"
+        );
+        assert!(
+            centrifuge_install_where(
+                &recipe,
+                1,
+                [None, None],
+                Some(("minecraft:lava", 1_000)),
+                true,
+                in_water_tag,
+                |_| 64
+            )
+            .is_none(),
+            "and refused whole when the tank's fluid is outside the tag"
         );
     }
 

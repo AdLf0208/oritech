@@ -34,11 +34,12 @@ use crate::runtime::{
     LAVA_MAX_EXTRACT, LAVA_TANK, LavaGenRecipe, LavaGenerator, MACHINE_ENERGY_PER_TICK,
     PULVERIZER_CAPACITY, PULVERIZER_MAX_INSERT, Pulverizer, PulverizerRecipe, REDSTONE_ADDON,
     RecipeResult, SmeltingRecipe, Step, TankAfter, Work, addon_names, addon_settings, addon_slots,
-    after_consuming, after_draining, atomic_forge_charge, can_output, centrifuge_can_run,
-    centrifuge_install, centrifuge_output_fits, clamp_energy, cooler_output_fits, core_quality,
-    craft_plan, efficiency_multiplier, energy_usage, generator_burn_ticks, generator_output,
-    grinder_install, grinder_output_fits, insert_slot, is_fuel, lava_output_targets, output_fits,
-    processing_ticks, redstone_disables, speed_multiplier, tank_matches_where,
+    after_consuming, after_draining, atomic_forge_charge, can_output, centrifuge_can_run_where,
+    centrifuge_install_where, centrifuge_output_fits, clamp_energy, cooler_output_fits,
+    core_quality, craft_plan, efficiency_multiplier, energy_usage, generator_burn_ticks,
+    generator_output, grinder_install, grinder_output_fits, insert_slot, is_fuel,
+    lava_output_targets, output_fits, processing_ticks, redstone_disables, speed_multiplier,
+    tank_matches_where,
 };
 
 use crate::json::Value;
@@ -47,6 +48,24 @@ use crate::json::Value;
 pub(crate) const FURNACE: &str = "oritech:powered_furnace_block";
 /// The Industrial Chiller (`BlockContent.COOLER_BLOCK`) — slice 3.
 pub(crate) const COOLER: &str = "oritech:cooler_block";
+/// The tank-only fluids this package declares (0.2.20): the jar's `snow` and
+/// `sheolfire` inputs. Paths only — the registrar prefixes the namespace.
+#[allow(
+    dead_code,
+    reason = "the registrar takes paths; the tests pin the full ids"
+)]
+pub(crate) const STILL_STEAM: &str = "oritech:still_steam";
+#[allow(
+    dead_code,
+    reason = "the registrar takes paths; the tests pin the full ids"
+)]
+pub(crate) const STILL_SHEOL_FIRE: &str = "oritech:still_sheol_fire";
+
+/// The fluid paths `Hooks::register` declares for this package, as the paths
+/// `declare_fluid` takes.
+pub(crate) fn declared_fluids() -> &'static [&'static str] {
+    &["still_sheol_fire", "still_steam"]
+}
 /// The Lava Generator (`BlockContent.LAVA_GENERATOR_BLOCK`) — slice 4.
 pub(crate) const LAVA: &str = "oritech:lava_generator_block";
 /// The Assembler (`BlockContent.ASSEMBLER_BLOCK`) — slice 8.
@@ -1805,12 +1824,13 @@ fn finish_centrifuge(
         .map_or(0, count_of);
     let input = u32::try_from(input).unwrap_or(0);
     let outputs = centrifuge_outputs(host, items);
-    let Some(install) = centrifuge_install(
+    let Some(install) = centrifuge_install_where(
         recipe,
         input,
         centrifuge_output_refs(&outputs),
         tank,
         fluid_addon,
+        |fluid, tag| host.fluid_in_tag(fluid, tag) == Some(true),
         |item| max_stack(host, item),
     ) else {
         // Nothing fits, so nothing is taken: the input slot and the tank stay
@@ -2222,7 +2242,12 @@ fn find_centrifuge_fluid(
                 .iter()
                 .find(|resolved| {
                     resolved.ingredient.test(host, input)
-                        && centrifuge_can_run(&resolved.recipe, tank, fluid_addon)
+                        && centrifuge_can_run_where(
+                            &resolved.recipe,
+                            tank,
+                            fluid_addon,
+                            |fluid, tag| host.fluid_in_tag(fluid, tag) == Some(true),
+                        )
                 })
                 .map(|resolved| resolved.recipe.clone())
         },
@@ -5847,6 +5872,53 @@ mod tests {
     }
 
     #[test]
+    fn the_package_declares_the_two_still_fluids_its_recipes_name() {
+        // 0.2.20: `declare_fluid` in `Hooks::register` must name exactly the
+        // fluids the carried snow/sheolfire recipes consume, or the engine
+        // refuses them at the tank (`accepted 0`, phases U/Y1 before).
+        assert_eq!(declared_fluids(), &["still_sheol_fire", "still_steam"]);
+        assert_eq!(STILL_STEAM, "oritech:still_steam");
+        assert_eq!(STILL_SHEOL_FIRE, "oritech:still_sheol_fire");
+    }
+
+    #[test]
+    fn the_carried_still_recipes_are_the_jars_snow_and_sheolfire() {
+        // The jar's `cooler/snow.json` (1000 mB still_steam -> 3 snow_block,
+        // 200 ticks) and `lavagen/sheolfire.json` (100 mB still_sheol_fire,
+        // 800 ticks), carried bare so the engine loads them.
+        let recipes = carried_recipes();
+        let find = |name: &str| {
+            recipes
+                .iter()
+                .find(|(path, _)| path == name)
+                .unwrap_or_else(|| panic!("{name} is carried"))
+                .1
+                .clone()
+        };
+        let snow = find("cooler/snow.json");
+        assert_eq!(snow["type"], "oritech:cooler");
+        assert_eq!(snow["fluidInput"]["fluid"], STILL_STEAM);
+        assert_eq!(
+            snow["fluidInput"].get("amount").and_then(|a| a.as_i64()),
+            None,
+            "the jar's snow file names no amount: the 1000 mB bucket default"
+        );
+        assert_eq!(
+            snow["results"][0],
+            json(r#"{"count": 3, "id": "minecraft:snow_block"}"#)
+        );
+        assert_eq!(snow["time"], 200);
+        let sheol = find("lavagen/sheolfire.json");
+        assert_eq!(sheol["type"], "oritech:lava_generator");
+        assert_eq!(
+            sheol["fluidInput"],
+            json(r#"{"amount": 100, "fluid": "oritech:still_sheol_fire"}"#)
+        );
+        assert_eq!(sheol["time"], 800);
+        assert!(sheol["results"].as_array().is_some_and(|r| r.is_empty()));
+    }
+
+    #[test]
     fn the_fluid_addon_is_the_eighth_addon_and_gates_the_fluid_table() {
         assert_eq!(ADDON_BLOCKS.len(), 8);
         assert_eq!(ADDON_BLOCKS[7], FLUID_ADDON);
@@ -5868,12 +5940,12 @@ mod tests {
                 "results":[{"count":1,"id":"minecraft:clay"}],"time":100}"#,
         )
         .expect("the clay file parses");
-        assert!(centrifuge_can_run(
+        assert!(crate::runtime::centrifuge_can_run(
             &recipe,
             Some(("minecraft:water", 250)),
             true
         ));
-        assert!(!centrifuge_can_run(
+        assert!(!crate::runtime::centrifuge_can_run(
             &recipe,
             Some(("minecraft:water", 250)),
             false
