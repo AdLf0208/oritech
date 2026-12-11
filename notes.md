@@ -3838,15 +3838,21 @@ this respawn: `surface.json` counts `fluid_in_tag` 6, `ModFluidTanks`
 |---|---|
 | `cargo test --offline` | 182 passed (`refinery-test.log`, `refinery-test-fresh.log` EXIT:0) |
 | `cargo fmt --check` + clippy `-D warnings` | exit 0 (`refinery-clippy.log`, `refinery-lint-fresh.log` EXIT:0) |
-| `cargo horizon-mod build` ×2 (fresh build identical) | `302346 B`, sha256 `6eb0f9753ded191b550bc63ca75c7d6af3f2d4e53235a82946933781536c65d1` (`refinery-package.log`, `refinery-package-fresh.log`) |
+| `cargo horizon-mod build` ×2 (fresh build identical) | `302346 B`, sha256 `9d12f26f09c71d4bcff9cb82a7ca13e13d8e196ea1f7e0b447887171107b9f24` (`refinery-package.log`, `refinery-package-fresh.log`) |
 | `cargo horizon-mod check` / `fits --build 11cd443` (scoped local pair, `HORIZON_SDK_BASE=…/sdk/11cd443/channel`; every slot-routed step left `BUILD_LOCAL` unset) | exit 0: `oritech 0.2.21 … 11cd443 made for` (`refinery-check.log`, `refinery-check-fresh.log`) |
 | `tools/carry_content.py --check` | 346 files, 0 differ, EXIT:0 |
 
 Package: `ports/oritech/oritech.hmod`, **302,346 B**, SHA-256
-`6eb0f9753ded191b550bc63ca75c7d6af3f2d4e53235a82946933781536c65d1`
-(unchanged by this respawn's fresh rebuild; no `Cargo.lock` packed).
+`9d12f26f09c71d4bcff9cb82a7ca13e13d8e196ea1f7e0b447887171107b9f24`
+(no `Cargo.lock` packed). Respawn note: the in-game legs below ran on
+the first 0.2.21 build (`6eb0f975…`, same size); this respawn corrected
+one factual word in the manifest description (the refinery's other files
+in the jar are 21, not 31 — 22 jar files measured) and rebuilt, which is
+the only difference between that build and this one — `src/`, `assets/`
+and `data/` are byte-identical, so the game evidence stands for the code
+and content; `check`/`fits` above ran on these delivered bytes.
 
-### In-game verdicts (0.2.21 bytes)
+### In-game verdicts (0.2.21 code and content bytes)
 
 ```
 == RA: an unassembled refinery with 10,000 FE and no cores makes nothing ==
@@ -3878,11 +3884,11 @@ burn, Y tag-form lava, Z2 water control).
 
 | Family | Status | Evidence |
 |---|---|---|
-| `oritech:refinery/lava` | tested (RC/RD) | `input tank drained, still_steam 4000 + still_sulfuric_acid 100 + still_sheol_fire 200 mB, exactly 5120 FE spent`; second craft 8000/200/400; third refused whole |
-| `oritech:refinery_block` | tested (RA–RD) | unassembled gate, nine-core assembly, empty-tank differential, loot phase W |
-| `oritech:refinery_module_block` | tested (RB) | `modules 2` in the readout; assembly requires its five cores |
+| `oritech:refinery/lava` | tested | `input tank drained, still_steam 4000 + still_sulfuric_acid 100 + still_sheol_fire 200 mB, exactly 5120 FE spent`; second craft 8000/200/400; third refused whole |
+| `oritech:refinery_block` | tested | unassembled gate, nine-core assembly, empty-tank differential, loot phase W |
+| `oritech:refinery_module_block` | tested | `modules 2` in the readout; assembly requires its five cores |
 | the 15 remaining `oritech:still_*` fluids | declared tank-only; made by RC (`still_steam`, `still_sulfuric_acid`, `still_sheol_fire`) | `declared_fluids()` unit test; the other 12 have no carried consumer yet |
-| `recipe:oritech:refinery` (other 21 files) | not ported | still_*-input / `#c:`-tag / compat reasons above |
+| `recipe:oritech:refinery` | not ported | the other 21 files: still_*-input / `#c:`-tag / compat reasons above |
 | augment/research stations | `blocked(no-augment-insertion-surface)` (re-measured, unchanged) | 0 `augment` hits in the pin SDK `surface.json` and crates |
 
 `## Upstream defects fixed` (0.2.21): none found.
@@ -3899,7 +3905,7 @@ Skills: superpowers/using-superpowers,writing-plans,test-driven-development,syst
 > declared tank-only. An empty tank makes nothing, and a craft whose
 > outputs cannot fit whole is refused with the lava kept. Package
 > 302,346 B, sha256
-> `6eb0f9753ded191b550bc63ca75c7d6af3f2d4e53235a82946933781536c65d1`.
+> `9d12f26f09c71d4bcff9cb82a7ca13e13d8e196ea1f7e0b447887171107b9f24`.
 
 ## Next slice
 
@@ -3916,3 +3922,227 @@ drill/resource-node or ore surface re-check at this pin and assert in
 game that a placed node/ore yields its jar-declared output — the
 configured-feature registration question is the load-bearing symbol to
 name either way.
+
+## Slice — the nickel and platinum ores (0.2.22, SDK 11cd443)
+
+**The family:** the 0.2.21 slice's `## Next slice` above, taken in its
+stated order — surface first, both surfaces measured and logged
+(`../_shared/evidence/oritech/augment-drill-surface-check.md` + the
+`augment-drill-*.log` greps). Pin
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins `e59da909…`, class
+`content`, tier `deep`, delivered as carried content (no Rust change):
+four ore blocks, two configured features, three placed features, three
+biome modifiers, four ore loot tables and `oritech:raw_platinum`.
+Version 0.2.21 → **0.2.22**.
+
+### The surface verdicts (fresh, this pin)
+
+**(a) Augment: `blocked(no-augment-insertion-surface)` (fresh).**
+`augment` occurs **0** times in `surface.json` and in every SDK crate
+(`sdk/11cd443/crates`, channel tree). One primitive *has* landed since
+the 0.2.17 stop: a living-entity attribute-modifier surface —
+`AttributeModifier` (`horizon-mod-vocab/src/entity/types.rs:233`),
+`ModifierLifetime::Permanent` (`:259-264`),
+`living_add_attribute_modifier` (`host/living.rs:501`). It does not
+unblock the station: the jar's station block entity has a `null`
+inventory and energy storage (no insert exists), the 29 augments are
+`oritech:augment_data` data recipes declaring *player* attribute
+effects (no augment item, no machine readout field), and
+research/install live in `oritech:augment_application_block` behind
+`PlayerModifierScreenHandler`/`AugmentSelectionScreen` — a screen this
+port does not carry. The brief's "insert changes a parsed machine
+readout by the jar's declared amount" still has no artefact referent,
+so nothing was invented. The next re-check starts from the
+application-block/research/screen surface, not the attribute primitive.
+
+**(b) Ores: present. Resource nodes:
+`blocked(custom-feature-type-not-registered)`.** At this pin a package's
+26.3 `data/<ns>/worldgen/feature/*.json` files feed the configured-feature
+bundle (the old `configured_feature` folder is not loaded — pin test
+`configured_features_load_from_the_26_3_path`,
+`mod_content_biome_modifier_tests.rs:228`), `worldgen/placed_feature`
+files feed the placed bundle, and `neoforge:add_features` biome
+modifiers in `data/<ns>/neoforge/biome_modifier/` place mod features
+into vanilla biomes (`mod_content_biomes.rs:5,24`; test `:130`).
+`minecraft:ore` decodes in the fixed feature set
+(`feature_graph.rs:562`, `ore_feature.rs:120`). The jar's ore features
+are exactly that type; its resource-node, uranium-patch and oil-spring
+features are custom Java types (`oritech:resource_node` etc.) absent
+from the fixed decode set — `unsupported_features()` would skip them
+silently, and the SDK exposes no `FeatureType` registration surface
+(0 hits in the SDK crates). The deep-drill machine is not ported here:
+its `oritech:deep_drill` recipes consume `resource_node_*` blocks
+whose worldgen is the blocked part (see `## Next slice`).
+
+### The jar's numbers (from the jar's own files)
+
+| Value | Jar file | This port |
+|---|---|---|
+| nickel: `minecraft:ore`, size 16, discard 0.0, stone→`nickel_ore` / deepslate→`deepslate_nickel_ore` | `worldgen/configured_feature/ore_nickel.json` | `worldgen/feature/ore_nickel.json` (26.3 shape, below) |
+| nickel placed: count 4, trapezoid −65..40 | `placed_feature/ore_nickel.json` | carried values, authored file |
+| platinum: size 5, discard 0.3, deepslate→`deepslate_platinum_ore` / end stone→`endstone_platinum_ore` | `configured_feature/ore_platinum.json` | as above |
+| platinum placed: count 5, trapezoid −60..−20; End: count 40, uniform above-bottom 10..below-top 10 | `placed_feature/ore_platinum{,_end}.json` | as above |
+| biome steps: `#minecraft:is_overworld` / `#minecraft:is_end`, `underground_ores` | `neoforge/biome_modifier/ore_*.json` | the jar's three files byte for byte |
+| loot: silk touch → the ore block, else fortune `ore_drops` → `raw_nickel` / `raw_platinum` | `loot_table/blocks/{nickel,deepslate_nickel,deepslate_platinum,endstone_platinum}_ore.json` | 26.3 vanilla ore form (below) |
+
+### What was added
+
+- `tools/carry_content.py`: `ORES` (the four blocks: jar lang names,
+  the vanilla template each replaces — `minecraft:stone` /
+  `minecraft:deepslate` / `minecraft:end_stone` — and its raw drop),
+  their assets carried byte for byte (blockstates, cube models, item
+  models, textures), the three ore biome modifiers carried byte for
+  byte, `oritech:raw_platinum` added to `ITEMS`, and the authored
+  files below. `--check` → **386 files, 0 differ** (346 + 40 new).
+- Authored: the four `horizon/block` declarations, 26.3 item
+  definitions, the lang names, pickaxe/stone-tool tag membership, the
+  four ore loot tables in 26.3's vanilla form (`condition:
+  "minecraft:tool/can_silk_touch"`, `modifier` apply-bonus +
+  explosion-decay — the jar's `conditions`/`functions` form drops in
+  26.3), and the worldgen files upgraded to the shapes the pin decodes
+  (folder `worldgen/feature`, no `config` wrapper, plain-string
+  `state` — the prepared bundle's `minecraft:ore_iron` form; every
+  size/discard/target/placement value is the jar's).
+- `horizon-mod.toml`/`Cargo.toml`: 0.2.21 → **0.2.22**; the manifest
+  description's stale clause ("a content package's configured features
+  cannot generate") corrected — false at this pin for `minecraft:ore`.
+- `tools/e2e.sh`: phases OA–OE + `SELFTEST_ORE=1` (below). No `src/`
+  change: 182 unit tests still pass untouched.
+
+### Deviations (slice 14)
+
+1. **Folder/format upgrade is forced by the decoder**, recorded above;
+   values are the jar's. A file carried in the jar's 1.21.1 shape
+   (`worldgen/configured_feature/…` with `config`/`state{Name}`) would
+   be skipped silently — the red run's registry error is the proof
+   shape to look for.
+2. **No creative-tab membership for the ores.** The jar's visible tabs
+   are machines/components/decorative/equipment and no ore block's tab
+   is readable from the artefact; membership was not invented. The
+   ores are gotten by worldgen (and `/give` in the harness), like
+   vanilla's.
+3. **Natural generation is not directly observed.** The in-game proof
+   is `/place feature` over the same catalog the generator decodes
+   (the pin admits mod features to that registry — its own test), plus
+   the jar's biome modifiers carried in the folder/format the pin's
+   loader applies to vanilla biomes. A fresh-world ore sighting is
+   not claimed.
+4. **Harness quirk (pin, not port): live ore writes are not in the
+   client view until relaunch.** `/place feature` writes through
+   `set_raw` without client chunk sync, so `ctl block` reads the old
+   stone while the server level already holds the vein (probe2:
+   server-side `execute if block` found it at once, relaunch showed
+   the same cells). The phases therefore count server-side with
+   `fill … replace <ore>`, which reports the server count directly.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| red: new phases vs the unchanged 0.2.21 package | `Can't find element 'oritech:ore_nickel' in registry 'minecraft:worldgen/feature'` → **FAIL, EXIT:1** | `ore-e2e-red.log` |
+| first green attempt | feature placed, but `ctl block` counts 0 (deviation 4) → FAIL; diagnosed by probe2/probe3, harness switched to server-side counts | `ore-e2e-default-r1.log`, `ore-probe*.log` |
+| green (final harness) | **PASS, EXIT:0** | `ore-e2e-default.log` |
+| selftest r1 | single-placement vein missed the cube → inverted leg wrongly passed; hardened to three placements + floor-inclusive count box, re-run | `ore-e2e-selftest-r1.log` |
+| selftest (final) | `FAIL: SELFTEST_ORE: place feature wrote 34 nickel ore into stone, expected none`, **EXIT:1** | `ore-e2e-selftest.log` |
+
+### Ladder (pin 11cd443, via `ports/tools/build-slot.sh`)
+
+| Step | Result |
+|---|---|
+| `cargo test --offline` | **182 passed** (`ore-test.log`) |
+| `cargo fmt --check` + clippy `-D warnings` | exit 0 (`ore-clippy.log`) |
+| `cargo horizon-mod build` ×2 | byte-identical, `cmp` clean (`ore-package.log`, `ore-package-second.log`) |
+| `cargo horizon-mod check` / `fits --build 11cd443` (scoped local pair, `HORIZON_SDK_BASE=…/sdk/11cd443/channel`; every slot-routed step left `BUILD_LOCAL` unset) | exit 0: `oritech 0.2.22 … 11cd443 made for` (`ore-check.log`) |
+| `tools/carry_content.py --check` | 386 files, 0 differ, EXIT:0 |
+
+Package: `ports/oritech/oritech.hmod`, **329,871 B**, SHA-256
+`a52aa57adf5c9a92508e68262ed3c0ab3c977dc7c61e5096ff6f827cf0c8aeeb`
+(no `Cargo.lock` packed; the new worldgen/loot/ore files verified in
+the archive listing).
+
+### In-game verdicts (0.2.22 bytes)
+
+```
+== OA: ore_nickel placed in solid stone writes nickel ore; placed in air writes nothing ==
+  stone vein: 33 nickel ore, 0 deepslate forms; air control: 0 ore
+== OB: the same feature in deepslate writes deepslate nickel ore only ==
+  deepslate vein: 17 deepslate nickel ore, 0 stone forms
+== OC/OD: ore_platinum writes deepslate platinum ore in deepslate, endstone platinum ore in end stone ==
+  deepslate platinum vein: 2 deepslate platinum ore
+  end stone platinum vein: 7 endstone platinum ore
+== OE: … loot tables give the raw items ==
+  nickel ore loot: raw nickel, no ore block
+  platinum ore loot: raw platinum, no ore block
+PASS: …                                      (ore-e2e-default.log)
+EXIT:0
+SELFTEST_ORE=1 → FAIL: SELFTEST_ORE: place feature wrote 34 nickel ore
+into stone, expected none → EXIT:1          (ore-e2e-selftest.log)
+```
+
+Fail-capable four ways: unknown feature writes nothing (the red run),
+air writes nothing, the wrong-host-rock form writes nothing (stone
+vein has 0 deepslate forms and vice versa), and `SELFTEST_ORE=1`.
+Counts are server-side `fill … replace` totals over the placement
+cube (deviation 4).
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `oritech:ore_nickel` (configured + placed) | tested | OA stone vein 33, OB deepslate vein 17, air control 0 |
+| `oritech:ore_platinum` (configured + placed + End placed) | tested | OC deepslate vein 2 (three placements, size 5), OD end stone vein 7 |
+| `oritech:nickel_ore` / `deepslate_nickel_ore` blocks + loot | tested | feature veins above; OE loot → `raw_nickel`, no ore without silk touch |
+| `oritech:deepslate_platinum_ore` / `endstone_platinum_ore` blocks + loot | tested | OC/OD veins; OE loot → `raw_platinum` |
+| `oritech:raw_platinum` | declared + tested | OE loot roll gives it |
+| biome modifiers `ore_nickel` / `ore_platinum` / `ore_platinum_end` | carried (pin loader path, deviation 3) | jar files byte for byte in `neoforge/biome_modifier/` |
+| resource nodes (`oritech:resource_node*` features) | `blocked(custom-feature-type-not-registered)` | custom Java feature type absent from the fixed decode set; no SDK registration surface |
+| deep drill machine + `oritech:deep_drill` recipes | not ported | consumes the blocked node blocks; next slice below |
+| augment/research stations | `blocked(no-augment-insertion-surface)` (fresh) | 0 `augment` hits; station has no container/insert and augments are player-attribute data recipes (attribute primitive exists, station surface does not) |
+
+`## Upstream defects fixed` (0.2.22): none found in the mod. The
+live-placement client-sync gap is the pin's, recorded as deviation 4.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.22)
+
+> The nickel and platinum ores, as worldgen: four ore blocks (nickel,
+> deepslate nickel, deepslate platinum, endstone platinum) with the
+> jar's textures and silk-touch-or-raw loot tables, the jar's two
+> `minecraft:ore` configured features and three placed features in
+> 26.3 shape, and its three biome modifiers byte for byte — so a
+> content package's features generate at this pin after all. Placed
+> in stone the nickel feature writes nickel ore, in deepslate the
+> deepslate forms, in end stone the end stone form, and in air
+> nothing; the ore loot tables give raw nickel and raw platinum. The
+> resource-node features behind the deep drill are custom Java
+> feature types this nightly cannot decode
+> (`blocked(custom-feature-type-not-registered)`), and the augment
+> stations remain `blocked(no-augment-insertion-surface)` on a fresh
+> measurement. Package 329,871 B, sha256
+> `a52aa57adf5c9a92508e68262ed3c0ab3c977dc7c61e5096ff6f827cf0c8aeeb`.
+
+## Next slice
+
+**The deep drill over placed resource-node blocks — decide by
+surface, in that order.** Gap lines:
+`resource nodes blocked(custom-feature-type-not-registered)` (the
+worldgen half stays blocked at this pin) and the unported
+`oritech:deep_drill` recipe family (eleven files, resource-node block
+→ its raw drop, time 1 in the jar's files). The drill machine itself
+is the machines shape this port already speaks (a multiblock
+controller reusing the core-assembly pattern, a container, an FE
+buffer, one custom recipe type read from data); the eleven
+`resource_node_*` blocks are plain content (cube models/textures in
+the jar, the `oritech:resource_nodes` tag is in the jar's data), so
+the slice carries the blocks and builds the drill over a
+player-placed node — the worldgen feature staying
+`blocked(custom-feature-type-not-registered)` per node. First read
+`DeepDrillConfig`/`DeepDrillEntity` (energy, tick time, what block it
+reads and where) from the jar/upstream in that slice, then TDD: red
+against 0.2.22, then the in-game assertion that an assembled,
+powered drill over a placed `resource_node_nickel` produces exactly
+the jar recipe's `oritech:raw_nickel` count in its output slot for
+exactly the jar's FE, with the same drill over air (or an unpowered
+drill over the node) producing nothing, and `SELFTEST_…` inverting
+the count to FAIL/EXIT:1.

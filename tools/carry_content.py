@@ -233,6 +233,9 @@ ITEMS = {
     # Slice 11: the grinder's nickel byproduct; smelts into `nickel_ingot` in the
     # powered furnace (100 ticks, 3,200 FE) and is the chain's bridge from ore.
     "raw_nickel": ("Raw Nickel", "minecraft:iron_ingot"),
+    # Slice 14: the platinum ore's loot drop (the jar's ore loot tables name
+    # `oritech:raw_platinum`; its smelting/processing chain is not carried).
+    "raw_platinum": ("Raw Platinum", "minecraft:iron_ingot"),
     # Slice 12: the Atomic Forge's one result. Its downstream
     # (advanced_computing_engine) is blocked on the plastic chain, so the wafer
     # is the end of this port's chain, not an invented intermediate.
@@ -263,6 +266,46 @@ PLATING_ASSETS = [
     )
 ]
 CARRIED += ITEM_ASSETS + PLATING_ASSETS
+
+# Slice 14: the four ore blocks. Their blockstate, block model, item model and
+# texture are the jar's own (`cube_all` of their own texture), carried byte for
+# byte; the declaration (the vanilla stone/deepslate/end-stone copy each
+# replaces), the 26.3 ore loot table and the worldgen files are authored from
+# the jar's facts in `authored()`. No creative-tab membership is carried: the
+# jar's tabs are machines/components/decorative/equipment and no ore block's
+# tab is read from the artefact, so membership is not invented (the ores are
+# worldgen's to give, like vanilla's).
+ORES = {
+    # id: (lang name, vanilla template copied, loot raw item)
+    "nickel_ore": ("Nickel Ore", "minecraft:stone", "oritech:raw_nickel"),
+    "deepslate_nickel_ore": (
+        "Deepslate Nickel Ore", "minecraft:deepslate", "oritech:raw_nickel"),
+    "deepslate_platinum_ore": (
+        "Deepslate Platinum Ore", "minecraft:deepslate", "oritech:raw_platinum"),
+    "endstone_platinum_ore": (
+        "Endstone Platinum Ore", "minecraft:end_stone", "oritech:raw_platinum"),
+}
+ORE_ASSETS = [
+    f"assets/oritech/{kind}/{path}"
+    for ore in ORES
+    for kind, path in (
+        ("blockstates", f"{ore}.json"),
+        ("models/block", f"{ore}.json"),
+        ("models/item", f"{ore}.json"),
+        ("textures/block", f"{ore}.png"),
+    )
+]
+CARRIED += ORE_ASSETS
+# Slice 14: the three ore biome modifiers are the jar's own files, byte for
+# byte — `neoforge:add_features` is the folder/format the pin's content
+# loader applies to vanilla biomes (`mod_content_biomes.rs` FOLDERS). The
+# resource-node/oil-spring/uranium modifiers stay behind with their custom
+# feature types (`blocked(custom-feature-type-not-registered)`).
+CARRIED += [
+    "data/oritech/neoforge/biome_modifier/ore_nickel.json",
+    "data/oritech/neoforge/biome_modifier/ore_platinum.json",
+    "data/oritech/neoforge/biome_modifier/ore_platinum_end.json",
+]
 
 # Slice 7's recipes: the jar's own files, rewritten into 26.3's bare ingredient
 # form. Nothing else about them changes (results, counts, patterns, times).
@@ -473,6 +516,7 @@ def authored() -> dict[str, str]:
         f"block.{NS}.{block}": data["name"] for block, data in BLOCKS.items()
     }
     lang |= {f"item.{NS}.{item}": name for item, (name, _) in ITEMS.items()}
+    lang |= {f"block.{NS}.{ore}": name for ore, (name, _, _) in ORES.items()}
     # Upstream's `ItemGroups.MACHINE_GROUP` title key.
     lang["itemgroup.oritech.machines"] = "Oritech Machines"
     # Slice 7: `ItemGroups.COMPONENT_GROUP`.
@@ -530,6 +574,170 @@ def authored() -> dict[str, str]:
             },
         )
 
+    # Slice 14: the ore blocks. Their assets are carried (above); authored here
+    # are the 26.3 item definition, the block declaration copying the vanilla
+    # block each ore replaces, and the loot table in 26.3's vanilla ore form
+    # (the jar's `alternatives` of silk-touch-self / fortune-ore-drops-raw,
+    # with the singular `condition` string and `modifier` list 26.3 takes —
+    # the jar's `conditions` array and `functions` keys evaluate false/drop
+    # the entry here, as for the machines' self-drops).
+    for ore, (_, template, raw) in ORES.items():
+        put(
+            f"assets/{NS}/items/{ore}.json",
+            {"model": {"type": "minecraft:model", "model": f"{NS}:item/{ore}"}},
+        )
+        put(f"data/{NS}/horizon/block/{ore}.json", {"template": template, "item": True})
+        put(
+            f"data/{NS}/loot_table/blocks/{ore}.json",
+            {
+                "type": "minecraft:block",
+                "pools": [
+                    {
+                        "entries": [
+                            {
+                                "type": "minecraft:alternatives",
+                                "children": [
+                                    {
+                                        "type": "minecraft:item",
+                                        "condition": "minecraft:tool/can_silk_touch",
+                                        "name": f"{NS}:{ore}",
+                                    },
+                                    {
+                                        "type": "minecraft:item",
+                                        "modifier": [
+                                            {
+                                                "type": "minecraft:apply_bonus",
+                                                "enchantment": "minecraft:fortune",
+                                                "formula": "minecraft:ore_drops",
+                                            },
+                                            {"type": "minecraft:explosion_decay"},
+                                        ],
+                                        "name": raw,
+                                    },
+                                ],
+                            }
+                        ],
+                        "rolls": 1,
+                    }
+                ],
+                "random_sequence": f"{NS}:blocks/{ore}",
+            },
+        )
+
+    # Slice 14: the ore worldgen, upgraded from the jar's 1.21.1 files to the
+    # shapes pin 11cd443 decodes. The folder is 26.3's `worldgen/feature`
+    # (the old `worldgen/configured_feature` folder is not loaded — pin test
+    # `configured_features_load_from_the_26_3_path`); the `config` wrapper is
+    # gone (top-level `discard_chance_on_air_exposure`/`size`/`targets`, as in
+    # the prepared bundle's `minecraft:ore_iron`); and a target's `state` is
+    # the plain block id string. Sizes, discard chances, targets and every
+    # placement value are the jar's.
+    put(
+        f"data/{NS}/worldgen/feature/ore_nickel.json",
+        {
+            "type": "minecraft:ore",
+            "discard_chance_on_air_exposure": 0.0,
+            "size": 16,
+            "targets": [
+                {
+                    "state": "oritech:nickel_ore",
+                    "target": {
+                        "predicate_type": "minecraft:tag_match",
+                        "tag": "minecraft:stone_ore_replaceables",
+                    },
+                },
+                {
+                    "state": "oritech:deepslate_nickel_ore",
+                    "target": {
+                        "predicate_type": "minecraft:tag_match",
+                        "tag": "minecraft:deepslate_ore_replaceables",
+                    },
+                },
+            ],
+        },
+    )
+    put(
+        f"data/{NS}/worldgen/feature/ore_platinum.json",
+        {
+            "type": "minecraft:ore",
+            "discard_chance_on_air_exposure": 0.3,
+            "size": 5,
+            "targets": [
+                {
+                    "state": "oritech:deepslate_platinum_ore",
+                    "target": {
+                        "predicate_type": "minecraft:tag_match",
+                        "tag": "minecraft:deepslate_ore_replaceables",
+                    },
+                },
+                {
+                    "state": "oritech:endstone_platinum_ore",
+                    "target": {
+                        "predicate_type": "minecraft:block_match",
+                        "block": "minecraft:end_stone",
+                    },
+                },
+            ],
+        },
+    )
+    put(
+        f"data/{NS}/worldgen/placed_feature/ore_nickel.json",
+        {
+            "feature": "oritech:ore_nickel",
+            "placement": [
+                {"type": "minecraft:count", "count": 4},
+                {"type": "minecraft:in_square"},
+                {
+                    "type": "minecraft:height_range",
+                    "height": {
+                        "type": "minecraft:trapezoid",
+                        "max_inclusive": {"absolute": 40},
+                        "min_inclusive": {"absolute": -65},
+                    },
+                },
+                {"type": "minecraft:biome"},
+            ],
+        },
+    )
+    put(
+        f"data/{NS}/worldgen/placed_feature/ore_platinum.json",
+        {
+            "feature": "oritech:ore_platinum",
+            "placement": [
+                {"type": "minecraft:count", "count": 5},
+                {"type": "minecraft:in_square"},
+                {
+                    "type": "minecraft:height_range",
+                    "height": {
+                        "type": "minecraft:trapezoid",
+                        "max_inclusive": {"absolute": -20},
+                        "min_inclusive": {"absolute": -60},
+                    },
+                },
+                {"type": "minecraft:biome"},
+            ],
+        },
+    )
+    put(
+        f"data/{NS}/worldgen/placed_feature/ore_platinum_end.json",
+        {
+            "feature": "oritech:ore_platinum",
+            "placement": [
+                {"type": "minecraft:count", "count": 40},
+                {"type": "minecraft:in_square"},
+                {
+                    "type": "minecraft:height_range",
+                    "height": {
+                        "type": "minecraft:uniform",
+                        "max_inclusive": {"below_top": 10},
+                        "min_inclusive": {"above_bottom": 10},
+                    },
+                },
+                {"type": "minecraft:biome"},
+            ],
+        },
+    )
+
     # Upstream's four creative tabs; this slice carries the machines tab only.
     put(
         f"data/{NS}/horizon/creative_tab/machines.json",
@@ -567,7 +775,7 @@ def authored() -> dict[str, str]:
     for tag in ("mineable/pickaxe", "needs_stone_tool"):
         put(
             f"data/minecraft/tags/block/{tag}.json",
-            {"values": [f"{NS}:{block}" for block in BLOCKS]},
+            {"values": [f"{NS}:{block}" for block in [*BLOCKS, *ORES]]},
         )
     return files
 

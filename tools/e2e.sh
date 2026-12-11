@@ -125,7 +125,8 @@
 # for the centrifuge's carbon-fibre count, `SELFTEST_FOUNDRY=1` for the foundry's
 # steel count, `SELFTEST_GRINDER=1` for the nickel byproduct count,
 # `SELFTEST_STILL=1` for the still_steam snow craft's exact FE,
-# `SELFTEST_REFINERY=1` for the refinery craft's exact FE, and
+# `SELFTEST_REFINERY=1` for the refinery craft's exact FE,
+# `SELFTEST_ORE=1` for the ore_nickel stone vein (expects no ore), and
 # `SELFTEST_CENTRIFUGE_ROOM=1` for the blocked-output phase of 0.2.13 (it expects
 # a craft whose result cannot be installed to have run). `SELFTEST=atomic`
 # (or `SELFTEST_ATOMIC=1`) inverts the Atomic Forge's charge gate: it expects the
@@ -3567,4 +3568,108 @@ AFTER=$(ctl inventory | jq '[.hotbar[], .main[]] | length')
 [ "$BEFORE" = "$AFTER" ] || fail "an unknown loot table changed the inventory ($BEFORE -> $AFTER)"
 echo "  an unknown loot table gave nothing (inventory entries $BEFORE -> $AFTER)"
 
-echo "PASS: an unfuelled generator made no FE, a pulverizer with no power kept its bone, one coal click started the burn at 32 FE a tick, bone became exactly 6 bone meal in exactly 100 ticks for exactly 3,200 FE, the adjacent pulverizer ran on the generator's FE, stone was refused by both machines, the machines survived a relaunch, a powered furnace with no core smelted nothing even with ore and 5,000 FE in it, its core arrived by a right click and assembly gated it, 320 FE advanced a smelt exactly ten ticks, iron ore became an iron ingot for exactly 3,200 FE, breaking the core disassembled the machine mid-smelt and kept its progress and reassembly resumed it, every new block placed and read back, every one of the seven carried pulverizer recipes crafted with its input consumed, an industrial chiller with no core froze nothing even with a bucket of water and 5,000 FE, its core assembled it one block to the north, a bucket of water entered the tank through the block's own declared fluid handler, 320 FE advanced the freeze exactly ten ticks, water became exactly 3 ice for exactly 6,400 FE with the tank emptied, lava became exactly 2 obsidian, 1000 mB of declared still_steam froze exactly 3 snow blocks for exactly 6,400 FE while water against the snow recipe stayed at progress 0, only the chiller had a tank, a lava generator with an empty tank made no FE and one with no core burned the lava in its tank for nothing, its core assembled it one block above, 100 mB of lava entered its tank through the block's own declared fluid handler and left it when the burn loaded, a 120-tick burn made exactly 7,680 FE at exactly 64 a tick, its ten-target push handed that whole 7,680 FE to an adjacent pulverizer which spent it on a bone, an unassembled one pushed nothing until its core came back, a tank of water made no FE, 100 mB of declared still_sheol_fire burned exactly 800 ticks for exactly 51,200 FE, all seven default addon blocks placed and read back and an undeclared one was refused, a speed addon made the pulverizer finish a bone in exactly 67 ticks for exactly 3,886 FE while the same machine without it took 100 ticks and 3,200, an efficiency addon made the same craft cost exactly 2,700 FE, a capacitor addon raised the buffer to 2,025,000 FE and held both a 25,000 and a 1,000,000 write before clamping back, a charged burst addon crafted in exactly 13 ticks for 416 FE, a processing addon turned two bones into twelve bone meal in one completion for 4,800 FE, the furnace, chiller and lava generator each ran their own addon slot for exactly 3,886, 7,772 and 7,590 FE, all seven addon blocks placed and read back, a Control Unit Addon beside a redstone block held a pulverizer's whole tick for 40 ticks and left its bone, its recipe and exactly 10,000 FE untouched, removing the signal let the same machine finish the bone for exactly 3,200 FE, all nineteen carried crafting recipes crafted in a real table with their ingredients consumed and the generator's grid one nickel short crafting nothing, raw silicon smelted into silicon in exactly 30 ticks for exactly 960 FE, an assembler with a full motor grid and 1,280 FE but no core crafted nothing, its three cores assembled it and exactly 6,144 FE made two motors in 48 ticks with every input slot emptied, a second craft spent exactly 6,144 and left the extra 1,280 in its buffer, one coil short it made and spent nothing, a slot holding two steel paid for one ingredient and kept the spare, and all five carried assembler recipes crafted their declared output for their own exact cost, and every carried loot table rolled its own block, an unassembled centrifuge with coal dust and 5,000 FE made no carbon fibre and spent nothing, its core above assembled it and 50 ticks turned one coal dust into exactly one carbon fibre strand for exactly 3,200 FE with the input emptied, a Fluid Addon and a tank of only 100 mB of water made no clay and spent no FE (the recipe needs 250), the same machine with 250 mB made exactly one clay in 100 ticks for exactly 6,400 FE and emptied its tank, and the same water and dirt without the Fluid Addon made nothing, a foundry with a valid pair and 5,000 FE but no core made nothing, its three cores assembled it with their average quality, two iron ingots made no alloy and spent no FE, one coal dust and one iron in the slots opposite the file's order became exactly one steel ingot in exactly 26 ticks for exactly 3,328 FE with both inputs emptied, and its adamant, electrum and netherite alloys each crafted their declared output for exactly 10,240 FE, a centrifuge whose output slot was already full of the result neither took its coal dust nor spent a single FE in 60 ticks and the same machine with the slot emptied again made one carbon fibre for exactly 3,200 FE, a full 8,000 mB tank and a full clay slot took neither the dirt nor a millibucket and the same machine with the slot emptied made one clay and drained exactly 250 mB, an unassembled Fragment Forge with iron ore and 5,000 FE made nothing, seven cores assembled it with their average quality, one iron ore became exactly two raw iron and one raw nickel in 40 ticks for exactly 10,240 FE with the buffer at 0, the raw nickel smelted into one ingot in the powered furnace in exactly 100 ticks for 3,200 FE, a cobblestone no grinder recipe names made nothing and spent nothing, a full byproduct slot took neither the ore nor a single FE until it was emptied, every other carried grinder recipe crafted its declared output for its own exact cost, an unassembled Atomic Forge with all three wafer inputs and a full 5,120 FE made nothing, eight core positions in a ring assembled it with average quality 3, a full charge made exactly one silicon wafer and emptied the buffer, one FE less left the inputs and all 5,119 FE untouched for 60 ticks, a deepslate input whose jar recipe's result has no consumer here made nothing, an unassembled refinery with 10,000 FE made nothing, its nine cores and two chamber modules assembled it and an empty tank still made nothing, 1000 mB of lava became exactly 4000 still_steam + 100 still_sulfuric_acid + 200 still_sheol_fire mB in 80 ticks for exactly 5,120 FE, a second craft filled the tanks to 8000/200/400 and a third was refused whole with the lava kept, and every carried loot table rolled its own block"
+# --- Slice 14 (0.2.22): the nickel/platinum ores as placed features. ----------
+# The jar's configured features are `minecraft:ore` (size 16 nickel, size 5
+# platinum); at pin 11cd443 a package's 26.3 `worldgen/feature` +
+# `worldgen/placed_feature` files feed the generator bundles and
+# `neoforge:add_features` biome modifiers place them in vanilla biomes
+# (evidence/oritech/augment-drill-surface-check.md). `/place feature` runs the
+# same catalog decode in game: in solid stone it must write nickel ore, in
+# deepslate the deepslate forms, in end stone the end stone form, and in air
+# nothing at all (no target rule matches air). `SELFTEST_ORE=1` inverts the
+# stone leg's expectation, so this run must end FAIL/EXIT:1.
+# Server-side counts on purpose: the pin's live ore placement writes raw
+# sections (`set_section_block` -> `level.set_raw`) without client chunk
+# sync, so `ctl block` (the client view) still reads the old stone until a
+# relaunch while the server level already holds the ore — measured in
+# `ore-probe2.log` (server-side `execute if block` found it at once; after
+# quit+relaunch `ctl block` showed the same cells). `fill … replace <ore>`
+# reads the server level and reports how many it replaced; it is
+# destructive, and each leg refills its cube anyway.
+count_server_side() { # count_server_side ID X0 X1 Y0 Y1 Z0 Z1
+    local reply n
+    reply=$(ctl command "fill $2 $4 $6 $3 $5 $7 minecraft:air replace $1" 2>/dev/null || true)
+    n=$(jq -r '.chat[0] // empty' <<<"$reply" | sed -n 's/.*filled \([0-9][0-9]*\) block.*/\1/p')
+    echo "${n:-0}"
+}
+echo "== OA: ore_nickel placed in solid stone writes nickel ore; placed in air writes nothing =="
+ctl command "fill 42 101 19 47 104 23 minecraft:stone" >/dev/null
+ctl wait 10
+PLACE_REPLY=$(ctl command "place feature oritech:ore_nickel 44 102 21" 2>/dev/null || true)
+echo "  place feature oritech:ore_nickel 44 102 21 -> $PLACE_REPLY"
+# Three placements: one vein's spheres are thin (radius <= 1.5 around a
+# diagonal path at y 100..102) and a single placement can land its cells in
+# the air gap or the floor layer outside the cube — measured once, when the
+# SELFTEST_ORE run's single vein missed the cube and the inverted leg
+# wrongly passed. The count box therefore includes the y=99 floor layer.
+ctl command "place feature oritech:ore_nickel 45 103 22" >/dev/null 2>&1 || true
+ctl command "place feature oritech:ore_nickel 44 103 20" >/dev/null 2>&1 || true
+NICKEL_STONE=$(count_server_side oritech:nickel_ore 42 47 99 104 19 23)
+DS_NICKEL_IN_STONE=$(count_server_side oritech:deepslate_nickel_ore 42 47 99 104 19 23)
+if [ "${SELFTEST_ORE:-0}" = 1 ]; then
+    echo "  SELFTEST_ORE: expecting no nickel ore in stone (this must fail)"
+    [ "$NICKEL_STONE" = 0 ] || fail "SELFTEST_ORE: place feature wrote $NICKEL_STONE nickel ore into stone, expected none"
+else
+    [ "$NICKEL_STONE" -ge 1 ] || fail "place feature oritech:ore_nickel in stone wrote no nickel ore (deepslate_nickel_ore there: $DS_NICKEL_IN_STONE; reply: $PLACE_REPLY)"
+fi
+[ "$DS_NICKEL_IN_STONE" = 0 ] || fail "the stone vein wrote $DS_NICKEL_IN_STONE deepslate nickel ore (the stone target must win in stone)"
+PLACE_REPLY=$(ctl command "place feature oritech:ore_nickel 44 108 21" 2>/dev/null || true)
+echo "  place feature oritech:ore_nickel 44 108 21 (air) -> $PLACE_REPLY"
+NICKEL_AIR=$(count_server_side oritech:nickel_ore 42 47 106 109 19 23)
+[ "$NICKEL_AIR" = 0 ] || fail "place feature in air wrote $NICKEL_AIR nickel ore (no target rule matches air there)"
+echo "  stone vein: $NICKEL_STONE nickel ore, 0 deepslate forms; air control: 0 ore"
+
+echo "== OB: the same feature in deepslate writes deepslate nickel ore only =="
+ctl command "fill 42 101 19 47 104 23 minecraft:deepslate" >/dev/null
+ctl wait 10
+ctl command "place feature oritech:ore_nickel 44 102 21" >/dev/null 2>&1 || true
+ctl command "place feature oritech:ore_nickel 45 103 22" >/dev/null 2>&1 || true
+DS_NICKEL=$(count_server_side oritech:deepslate_nickel_ore 42 47 101 104 19 23)
+NICKEL_IN_DS=$(count_server_side oritech:nickel_ore 42 47 101 104 19 23)
+[ "$DS_NICKEL" -ge 1 ] || fail "ore_nickel in deepslate wrote no deepslate_nickel_ore (nickel_ore there: $NICKEL_IN_DS)"
+[ "$NICKEL_IN_DS" = 0 ] || fail "the deepslate vein wrote $NICKEL_IN_DS stone nickel ore (the deepslate target must win in deepslate)"
+echo "  deepslate vein: $DS_NICKEL deepslate nickel ore, 0 stone forms"
+
+echo "== OC/OD: ore_platinum writes deepslate platinum ore in deepslate, endstone platinum ore in end stone =="
+ctl command "fill 42 101 19 47 104 23 minecraft:deepslate" >/dev/null
+ctl wait 10
+for centre in "44 102 21" "45 103 22" "44 103 20"; do
+    ctl command "place feature oritech:ore_platinum $centre" >/dev/null 2>&1 || true
+    ctl wait 10
+done
+PLAT_DS=$(count_server_side oritech:deepslate_platinum_ore 42 47 101 104 19 23)
+[ "$PLAT_DS" -ge 1 ] || fail "ore_platinum in deepslate wrote no deepslate_platinum_ore after three placements"
+echo "  deepslate platinum vein: $PLAT_DS deepslate platinum ore"
+ctl command "fill 42 101 19 47 104 23 minecraft:end_stone" >/dev/null
+ctl wait 10
+for centre in "44 102 21" "45 103 22" "44 103 20"; do
+    ctl command "place feature oritech:ore_platinum $centre" >/dev/null 2>&1 || true
+    ctl wait 10
+done
+PLAT_END=$(count_server_side oritech:endstone_platinum_ore 42 47 101 104 19 23)
+[ "$PLAT_END" -ge 1 ] || fail "ore_platinum in end stone wrote no endstone_platinum_ore after three placements"
+echo "  end stone platinum vein: $PLAT_END endstone platinum ore"
+
+echo "== OE: the ore loot tables give the raw items (no silk touch in a /loot roll) =="
+ctl command "clear @s" >/dev/null
+ctl wait 4
+ctl command "loot give @s loot oritech:blocks/nickel_ore" >/dev/null
+ctl wait 8
+INV=$(ctl inventory)
+jq -e '[.hotbar[], .main[] | select(.item == "oritech:raw_nickel")] | length > 0' <<<"$INV" >/dev/null \
+    || fail "loot oritech:blocks/nickel_ore gave no raw nickel: $(jq -c '{hotbar, main}' <<<"$INV")"
+jq -e '[.hotbar[], .main[] | select(.item == "oritech:nickel_ore")] | length == 0' <<<"$INV" >/dev/null \
+    || fail "loot oritech:blocks/nickel_ore gave the ore itself without silk touch"
+echo "  nickel ore loot: raw nickel, no ore block"
+ctl command "clear @s" >/dev/null
+ctl wait 4
+ctl command "loot give @s loot oritech:blocks/deepslate_platinum_ore" >/dev/null
+ctl wait 8
+INV=$(ctl inventory)
+jq -e '[.hotbar[], .main[] | select(.item == "oritech:raw_platinum")] | length > 0' <<<"$INV" >/dev/null \
+    || fail "loot oritech:blocks/deepslate_platinum_ore gave no raw platinum: $(jq -c '{hotbar, main}' <<<"$INV")"
+jq -e '[.hotbar[], .main[] | select(.item == "oritech:deepslate_platinum_ore")] | length == 0' <<<"$INV" >/dev/null \
+    || fail "loot oritech:blocks/deepslate_platinum_ore gave the ore itself without silk touch"
+echo "  platinum ore loot: raw platinum, no ore block"
+
+echo "PASS: an unfuelled generator made no FE, a pulverizer with no power kept its bone, one coal click started the burn at 32 FE a tick, bone became exactly 6 bone meal in exactly 100 ticks for exactly 3,200 FE, the adjacent pulverizer ran on the generator's FE, stone was refused by both machines, the machines survived a relaunch, a powered furnace with no core smelted nothing even with ore and 5,000 FE in it, its core arrived by a right click and assembly gated it, 320 FE advanced a smelt exactly ten ticks, iron ore became an iron ingot for exactly 3,200 FE, breaking the core disassembled the machine mid-smelt and kept its progress and reassembly resumed it, every new block placed and read back, every one of the seven carried pulverizer recipes crafted with its input consumed, an industrial chiller with no core froze nothing even with a bucket of water and 5,000 FE, its core assembled it one block to the north, a bucket of water entered the tank through the block's own declared fluid handler, 320 FE advanced the freeze exactly ten ticks, water became exactly 3 ice for exactly 6,400 FE with the tank emptied, lava became exactly 2 obsidian, 1000 mB of declared still_steam froze exactly 3 snow blocks for exactly 6,400 FE while water against the snow recipe stayed at progress 0, only the chiller had a tank, a lava generator with an empty tank made no FE and one with no core burned the lava in its tank for nothing, its core assembled it one block above, 100 mB of lava entered its tank through the block's own declared fluid handler and left it when the burn loaded, a 120-tick burn made exactly 7,680 FE at exactly 64 a tick, its ten-target push handed that whole 7,680 FE to an adjacent pulverizer which spent it on a bone, an unassembled one pushed nothing until its core came back, a tank of water made no FE, 100 mB of declared still_sheol_fire burned exactly 800 ticks for exactly 51,200 FE, all seven default addon blocks placed and read back and an undeclared one was refused, a speed addon made the pulverizer finish a bone in exactly 67 ticks for exactly 3,886 FE while the same machine without it took 100 ticks and 3,200, an efficiency addon made the same craft cost exactly 2,700 FE, a capacitor addon raised the buffer to 2,025,000 FE and held both a 25,000 and a 1,000,000 write before clamping back, a charged burst addon crafted in exactly 13 ticks for 416 FE, a processing addon turned two bones into twelve bone meal in one completion for 4,800 FE, the furnace, chiller and lava generator each ran their own addon slot for exactly 3,886, 7,772 and 7,590 FE, all seven addon blocks placed and read back, a Control Unit Addon beside a redstone block held a pulverizer's whole tick for 40 ticks and left its bone, its recipe and exactly 10,000 FE untouched, removing the signal let the same machine finish the bone for exactly 3,200 FE, all nineteen carried crafting recipes crafted in a real table with their ingredients consumed and the generator's grid one nickel short crafting nothing, raw silicon smelted into silicon in exactly 30 ticks for exactly 960 FE, an assembler with a full motor grid and 1,280 FE but no core crafted nothing, its three cores assembled it and exactly 6,144 FE made two motors in 48 ticks with every input slot emptied, a second craft spent exactly 6,144 and left the extra 1,280 in its buffer, one coil short it made and spent nothing, a slot holding two steel paid for one ingredient and kept the spare, and all five carried assembler recipes crafted their declared output for their own exact cost, and every carried loot table rolled its own block, an unassembled centrifuge with coal dust and 5,000 FE made no carbon fibre and spent nothing, its core above assembled it and 50 ticks turned one coal dust into exactly one carbon fibre strand for exactly 3,200 FE with the input emptied, a Fluid Addon and a tank of only 100 mB of water made no clay and spent no FE (the recipe needs 250), the same machine with 250 mB made exactly one clay in 100 ticks for exactly 6,400 FE and emptied its tank, and the same water and dirt without the Fluid Addon made nothing, a foundry with a valid pair and 5,000 FE but no core made nothing, its three cores assembled it with their average quality, two iron ingots made no alloy and spent no FE, one coal dust and one iron in the slots opposite the file's order became exactly one steel ingot in exactly 26 ticks for exactly 3,328 FE with both inputs emptied, and its adamant, electrum and netherite alloys each crafted their declared output for exactly 10,240 FE, a centrifuge whose output slot was already full of the result neither took its coal dust nor spent a single FE in 60 ticks and the same machine with the slot emptied again made one carbon fibre for exactly 3,200 FE, a full 8,000 mB tank and a full clay slot took neither the dirt nor a millibucket and the same machine with the slot emptied made one clay and drained exactly 250 mB, an unassembled Fragment Forge with iron ore and 5,000 FE made nothing, seven cores assembled it with their average quality, one iron ore became exactly two raw iron and one raw nickel in 40 ticks for exactly 10,240 FE with the buffer at 0, the raw nickel smelted into one ingot in the powered furnace in exactly 100 ticks for 3,200 FE, a cobblestone no grinder recipe names made nothing and spent nothing, a full byproduct slot took neither the ore nor a single FE until it was emptied, every other carried grinder recipe crafted its declared output for its own exact cost, an unassembled Atomic Forge with all three wafer inputs and a full 5,120 FE made nothing, eight core positions in a ring assembled it with average quality 3, a full charge made exactly one silicon wafer and emptied the buffer, one FE less left the inputs and all 5,119 FE untouched for 60 ticks, a deepslate input whose jar recipe's result has no consumer here made nothing, an unassembled refinery with 10,000 FE made nothing, its nine cores and two chamber modules assembled it and an empty tank still made nothing, 1000 mB of lava became exactly 4000 still_steam + 100 still_sulfuric_acid + 200 still_sheol_fire mB in 80 ticks for exactly 5,120 FE, a second craft filled the tanks to 8000/200/400 and a third was refused whole with the lava kept, and every carried loot table rolled its own block, ore_nickel placed in stone wrote nickel ore and in deepslate wrote deepslate nickel ore while the same feature in air wrote nothing, ore_platinum wrote deepslate platinum ore in deepslate and endstone platinum ore in end stone, and the nickel and platinum ore loot tables gave raw nickel and raw platinum"

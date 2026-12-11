@@ -12,6 +12,7 @@
     "oritech:coal_dust",
     "oritech:carbon_fibre_strands",
     "oritech:raw_nickel",
+    "oritech:raw_platinum",
     "oritech:silicon_wafer"
   ],
   "title": "itemgroup.oritech.components"

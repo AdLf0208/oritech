@@ -269,3 +269,30 @@ own `crafting/atomicforge.json` needs plastic, `enderic_compound`, `flux_gate` a
 none carried.
 
 `carry_content.py --check` writes **329 files**, 0 differ.
+
+## Slice 14: the nickel and platinum ores (40 new files; 386 total)
+
+**Carried byte for byte** (`CARRIED`): the four ore blocks' blockstates, cube
+block models, item models and textures (`nickel_ore`, `deepslate_nickel_ore`,
+`deepslate_platinum_ore`, `endstone_platinum_ore`), and the jar's three ore
+biome modifiers (`data/oritech/neoforge/biome_modifier/ore_nickel.json`,
+`ore_platinum.json`, `ore_platinum_end.json` — the folder/format the pin's
+content loader applies to vanilla biomes).
+
+**Authored** from the jar's facts: each ore's block declaration (copying the
+vanilla `minecraft:stone` / `minecraft:deepslate` / `minecraft:end_stone` it
+replaces), 26.3 item definition, lang name and pickaxe/stone-tool tag
+membership; the four loot tables in 26.3's vanilla ore form (silk touch →
+the ore, else fortune `ore_drops` → `raw_nickel` / `raw_platinum`); the
+`oritech:raw_platinum` item (model/texture carried, declaration + item
+definition authored); and the worldgen files upgraded to the shapes pin
+11cd443 decodes — `data/oritech/worldgen/feature/ore_nickel.json` and
+`ore_platinum.json` (`minecraft:ore`, top-level discard/size/targets with
+plain-string states, in 26.3's `worldgen/feature` folder) and the three
+`worldgen/placed_feature/` files with the jar's placement values verbatim.
+Sizes, discard chances, targets and counts are the jar's; see `notes.md` →
+*Slice 14* for the surface measurements, the format upgrade, and the
+resource-node feature types that stay
+`blocked(custom-feature-type-not-registered)`.
+
+`carry_content.py --check` writes **386 files**, 0 differ.

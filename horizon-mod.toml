@@ -2,7 +2,7 @@
 # Cargo's package name and version are not the mod's.
 id = "oritech"
 name = "Oritech"
-version = "0.2.21"
+version = "0.2.22"
 description = """A port of Oritech 1.2.13 for Horizon, slices 1 to 10: the Basic Generator, the Pulverizer, the Powered
 Furnace multiblock, the Industrial Chiller, the Lava Generator, the machine addon system, the Control
 Unit Addon, the material and component chain, the Assembler, the Centrifuge and the Foundry. The generator burns any fuel the game's fuel table knows for 32 FE a tick into a 50,000 FE
@@ -53,9 +53,10 @@ output tanks (its own and the two chamber-module nodes, modules scaled as upstre
 seventeen of the jar's `still_*` fluids are declared tank-only since 0.2.21. Not yet ported: the GUI, GeckoLib models, the energy network, the ore-processing chain, the rest of
 the oil chain (the refinery's other 21 files: still_*-input and `#c:`-tag recipes this pack cannot supply), the special
 addons (the control unit's four comparator modes, proxy, extender), the other multiblock
-machines, and the ores themselves — at this nightly a content package's configured features cannot
-generate, so the grinder is the survival route to nickel; platinum and the other ores are still
-gaps."""
+machines. The nickel and platinum ores generate as placed minecraft:ore features since 0.2.22, with
+their jar loot tables giving raw nickel and raw platinum; the resource-node features behind the deep
+drill are custom Java feature types this nightly cannot decode, so the drill is still a gap, and the
+grinder remains a second route to nickel."""
 authors = ["Rearth", "AdLf0208"]
 # A native mod: Rust in src/, compiled by the launcher against the game build [native] pins, beside
 # the carried assets/ and data/. The id is the resource namespace and the only identity.
@@ -64,8 +65,8 @@ api = "0.2"
 # server belongs to the client installation.
 side = "both"
 # The one shared value every manifest carries ("May add blocks, items, mob effects and entity
-# types"); this mod declares twenty-two blocks and their block entities, so it is used, not just
-# required.
+# types"); this mod declares thirty machine blocks and their block entities plus four ore
+# blocks, so it is used, not just required.
 capabilities = ["registries"]
 
 [native]
