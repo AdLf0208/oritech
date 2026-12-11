@@ -111,6 +111,11 @@
 #  - the other three carried alloys (adamant, electrum, netherite) each craft
 #    their declared output for exactly their own `time x 128` FE;
 #  - the foundry block's own crafting recipe crafts in a real table.
+#  - the target designator aims the laser arm by clicks alone: an air click
+#    stores nothing, a click on the drill stores its position on the held
+#    stack (parsed from the inventory components), and a click on the arm
+#    aims it there — no `/oritech target` anywhere in the laser leg, which
+#    then feeds the assembled drill one raw nickel for exactly 20,480 FE.
 #
 # CONTROL=1 (with CONTROL_GAME set) launches the package-less build first, where
 # every id must be unknown: that is the differential run, and without it the
@@ -128,7 +133,9 @@
 # `SELFTEST_REFINERY=1` for the refinery craft's exact FE,
 # `SELFTEST_ORE=1` for the ore_nickel stone vein (expects no ore),
 # `SELFTEST_DRILL=1` for the Deep Drill's raw nickel count (expects two),
-# `SELFTEST_LASER=1` for the arm-fed drill's raw nickel count (expects two), and
+# `SELFTEST_LASER=1` for the arm-fed drill's raw nickel count (expects two),
+# `SELFTEST_DESIGNATOR=1` for the designator's stored position (expects the
+# drill one block north of where the click stored it), and
 # `SELFTEST_CENTRIFUGE_ROOM=1` for the blocked-output phase of 0.2.13 (it expects
 # a craft whose result cannot be installed to have run). `SELFTEST=atomic`
 # (or `SELFTEST_ATOMIC=1`) inverts the Atomic Forge's charge gate: it expects the
@@ -746,6 +753,15 @@ control_leg() {
     local drillnode
     drillnode=$(ctl inventory | jq -r '[.hotbar[], .main[] | select(.item == "oritech:resource_node_nickel")] | length')
     [ "$drillnode" = 0 ] || fail "the control game holds $drillnode resource_node_nickel, so the node id was known"
+    # Slice 16/17: the laser arm block and the target designator item.
+    ctl command "setblock 30 100 18 $LASER" >/dev/null 2>&1 || true
+    ctl command "item replace entity @s hotbar.8 with oritech:target_designator 1" >/dev/null 2>&1 || true
+    ctl wait 4
+    name=$(block_name 30 100 18)
+    [ "$name" = "minecraft:air" ] || fail "the control game holds $name at the laser arm, so the block id was known"
+    local designator
+    designator=$(ctl inventory | jq -r '[.hotbar[], .main[] | select(.item == "oritech:target_designator")] | length')
+    [ "$designator" = 0 ] || fail "the control game holds $designator target_designator, so that item id was known"
     echo "  without this package: no generator item, no motor, no adamant ingot, no coal dust, no carbon fibre, no steel ingot and no raw nickel, and the generator, furnace, core, chiller, lava generator, addon, control unit, plating, assembler, centrifuge, fluid addon, foundry and fragment forge blocks all stayed $name"
     ctl quit >/dev/null 2>&1 || true
 }
@@ -3253,16 +3269,27 @@ ATOMIC_TIER_SPECS=(
     "5 28 100 19" "6 27 100 21" "7 27 100 20" "2 27 100 19"
 )
 atomic_assemble() {
-    ctl command "clear @s" >/dev/null 2>&1 || true
-    ctl wait 4
-    ctl command "execute in minecraft:overworld run tp @s 28.5 100 16.5" >/dev/null 2>&1 || true
-    ctl wait 4
-    # Orientation is a convenience here: `ctl interact` targets the coordinates
-    # directly, and the empty-hand click is asserted by the readout below.
-    ctl look-at-block 28 100 20 north >/dev/null 2>&1 || true
-    ctl wait 2
-    ctl interact 28 100 20 >/dev/null 2>&1 || true
-    ctl wait 8
+    # Retry loop like `laser_assemble`/`drill_assemble`: the single-shot click
+    # raced once (slice-17 run 3: assembled stayed no with no ctl error) —
+    # the readout below is still the assertion, retried until it answers.
+    local attempt line
+    for attempt in 1 2 3 4; do
+        ctl command "clear @s" >/dev/null 2>&1 || true
+        ctl wait 4
+        ctl command "execute in minecraft:overworld run tp @s 28.5 100 16.5" >/dev/null 2>&1 || true
+        ctl wait 6
+        # Orientation is a convenience here: `ctl interact` targets the coordinates
+        # directly, and the empty-hand click is asserted by the readout below.
+        ctl look-at-block 28 100 20 north >/dev/null 2>&1 || true
+        ctl wait 2
+        ctl interact 28 100 20 >/dev/null 2>&1 || true
+        ctl wait 8
+        line=$(info 28 100 20)
+        read_info "$line"
+        [ "$ASSEMBLED" = yes ] && return 0
+        echo "  atomic forge assembly click (attempt $attempt) did not assemble; retrying"
+    done
+    fail "the atomic forge never assembled"
 }
 
 atomic_fresh() {
@@ -3911,6 +3938,38 @@ echo "  the node block is unconsumed at (37,99,18)"
 # drill in this leg: the basic generator beside the arm is the only source,
 # and the coal's 51,200 FE is the meter (generator + arm + drill buffer +
 # drill spent must account for every FE at the frozen snapshot).
+# Slice 17: the designator helpers. Unlike `feed`, these never replace the
+# held stack between clicks: the stored position must survive on the one
+# stack from the drill click to the arm click.
+designator_give() {
+    ctl command "clear @s" >/dev/null 2>&1 || true
+    ctl wait 4
+    ctl command "item replace entity @s hotbar.0 with oritech:target_designator 1" >/dev/null
+    ctl wait 4
+    ctl select 1 >/dev/null
+    ctl wait 3
+}
+designator_click() { # X Y Z [east]: right-click with the designator in hand.
+    # The drill's 26-core ring occupies its west and upper neighbours, so
+    # its south face is occluded by the (36,101,17) core from the usual
+    # stance ("no face ... is visible from here", measured in the first
+    # slice-17 run); the east face is ring-free, hence the east stance.
+    if [ "${4:-}" = east ]; then
+        ctl command "execute in minecraft:overworld run tp @s $(( $1 + 2 )).5 100 $3.5" >/dev/null
+        face=east
+    else
+        ctl command "execute in minecraft:overworld run tp @s $1.5 100 $(( $3 - 2 )).5" >/dev/null
+        face=north
+    fi
+    ctl wait 6
+    ctl look-at-block "$1" "$2" "$3" "$face" >/dev/null
+    ctl wait 2
+    echo "  designator interact($1,$2,$3): $(ctl interact "$1" "$2" "$3" | jq -c '{ok, block: .block.block}')"
+    ctl wait 8
+}
+designator_target() { # the components string of the first designator stack, or "none"
+    ctl inventory | jq -r '[.hotbar[], .main[] | select(.item == "oritech:target_designator")] | first | .components // "none"'
+}
 laser_assemble() {
     local attempt line
     for attempt in 1 2 3 4; do
@@ -3943,8 +4002,41 @@ feed 30 100 18 oritech:machine_core_2
 [ "$(block_name 31 100 18)" = "oritech:machine_core_2" ] \
     || fail "the arm's core click did not place a core at (31,100,18) (now $(block_name 31 100 18))"
 laser_assemble
-say "oritech target 30 100 18 36 100 18"
-ctl wait 8
+# Slice 17: aim by designator clicks — no `/oritech target` in this leg.
+# Air first (a fresh stack looking at the sky stores nothing), then the
+# drill (stores its position on the stack), then the arm (aims at it).
+designator_give
+ctl look 0 -90 >/dev/null 2>&1 || true
+ctl wait 2
+ctl use-item >/dev/null 2>&1 || true
+ctl wait 6
+comp=$(designator_target)
+echo "  designator after air click: $comp"
+case "$comp" in
+    *target_position*) fail "an air click stored a position on the designator: $comp" ;;
+esac
+designator_click 36 100 18 east
+ctl wait 6
+comp=$(designator_target)
+compact=$(printf %s "$comp" | tr -d ' \t')
+echo "  designator after drill click: $comp"
+case "$compact" in
+    *'"oritech:target_position"'*) : ;;
+    *) fail "the designator holds no target_position after clicking the drill: $comp" ;;
+esac
+if [ "${SELFTEST_DESIGNATOR:-0}" = 1 ]; then
+    want_inner="36,100,19"
+    echo "  SELFTEST_DESIGNATOR: expecting the stored position one block north (this must fail)"
+else
+    want_inner="36,100,18"
+fi
+case "$compact" in
+    *"[$want_inner]"*|*"[I;$want_inner]"*) : ;;
+    *) fail "the designator stored '$comp', expected [$want_inner]" ;;
+esac
+designator_click 30 100 18
+ctl wait 10
+echo "  designator: air stored nothing, the drill click stored [$want_inner] on the stack, the arm click aimed the arm at the drill"
 line=$(info 30 100 18)
 read_info "$line"
 expect KIND laser
@@ -4045,4 +4137,4 @@ fi
 [ "$(block_name 37 99 18)" = "$DRILL_NODE" ] || fail "the arm-fed drill consumed the node block (now $(block_name 37 99 18))"
 echo "  the node block is unconsumed at (37,99,18) after the arm-fed leg"
 
-echo "PASS: an unfuelled generator made no FE, a pulverizer with no power kept its bone, one coal click started the burn at 32 FE a tick, bone became exactly 6 bone meal in exactly 100 ticks for exactly 3,200 FE, the adjacent pulverizer ran on the generator's FE, stone was refused by both machines, the machines survived a relaunch, a powered furnace with no core smelted nothing even with ore and 5,000 FE in it, its core arrived by a right click and assembly gated it, 320 FE advanced a smelt exactly ten ticks, iron ore became an iron ingot for exactly 3,200 FE, breaking the core disassembled the machine mid-smelt and kept its progress and reassembly resumed it, every new block placed and read back, every one of the seven carried pulverizer recipes crafted with its input consumed, an industrial chiller with no core froze nothing even with a bucket of water and 5,000 FE, its core assembled it one block to the north, a bucket of water entered the tank through the block's own declared fluid handler, 320 FE advanced the freeze exactly ten ticks, water became exactly 3 ice for exactly 6,400 FE with the tank emptied, lava became exactly 2 obsidian, 1000 mB of declared still_steam froze exactly 3 snow blocks for exactly 6,400 FE while water against the snow recipe stayed at progress 0, only the chiller had a tank, a lava generator with an empty tank made no FE and one with no core burned the lava in its tank for nothing, its core assembled it one block above, 100 mB of lava entered its tank through the block's own declared fluid handler and left it when the burn loaded, a 120-tick burn made exactly 7,680 FE at exactly 64 a tick, its ten-target push handed that whole 7,680 FE to an adjacent pulverizer which spent it on a bone, an unassembled one pushed nothing until its core came back, a tank of water made no FE, 100 mB of declared still_sheol_fire burned exactly 800 ticks for exactly 51,200 FE, all seven default addon blocks placed and read back and an undeclared one was refused, a speed addon made the pulverizer finish a bone in exactly 67 ticks for exactly 3,886 FE while the same machine without it took 100 ticks and 3,200, an efficiency addon made the same craft cost exactly 2,700 FE, a capacitor addon raised the buffer to 2,025,000 FE and held both a 25,000 and a 1,000,000 write before clamping back, a charged burst addon crafted in exactly 13 ticks for 416 FE, a processing addon turned two bones into twelve bone meal in one completion for 4,800 FE, the furnace, chiller and lava generator each ran their own addon slot for exactly 3,886, 7,772 and 7,590 FE, all seven addon blocks placed and read back, a Control Unit Addon beside a redstone block held a pulverizer's whole tick for 40 ticks and left its bone, its recipe and exactly 10,000 FE untouched, removing the signal let the same machine finish the bone for exactly 3,200 FE, all nineteen carried crafting recipes crafted in a real table with their ingredients consumed and the generator's grid one nickel short crafting nothing, raw silicon smelted into silicon in exactly 30 ticks for exactly 960 FE, an assembler with a full motor grid and 1,280 FE but no core crafted nothing, its three cores assembled it and exactly 6,144 FE made two motors in 48 ticks with every input slot emptied, a second craft spent exactly 6,144 and left the extra 1,280 in its buffer, one coil short it made and spent nothing, a slot holding two steel paid for one ingredient and kept the spare, and all five carried assembler recipes crafted their declared output for their own exact cost, and every carried loot table rolled its own block, an unassembled centrifuge with coal dust and 5,000 FE made no carbon fibre and spent nothing, its core above assembled it and 50 ticks turned one coal dust into exactly one carbon fibre strand for exactly 3,200 FE with the input emptied, a Fluid Addon and a tank of only 100 mB of water made no clay and spent no FE (the recipe needs 250), the same machine with 250 mB made exactly one clay in 100 ticks for exactly 6,400 FE and emptied its tank, and the same water and dirt without the Fluid Addon made nothing, a foundry with a valid pair and 5,000 FE but no core made nothing, its three cores assembled it with their average quality, two iron ingots made no alloy and spent no FE, one coal dust and one iron in the slots opposite the file's order became exactly one steel ingot in exactly 26 ticks for exactly 3,328 FE with both inputs emptied, and its adamant, electrum and netherite alloys each crafted their declared output for exactly 10,240 FE, a centrifuge whose output slot was already full of the result neither took its coal dust nor spent a single FE in 60 ticks and the same machine with the slot emptied again made one carbon fibre for exactly 3,200 FE, a full 8,000 mB tank and a full clay slot took neither the dirt nor a millibucket and the same machine with the slot emptied made one clay and drained exactly 250 mB, an unassembled Fragment Forge with iron ore and 5,000 FE made nothing, seven cores assembled it with their average quality, one iron ore became exactly two raw iron and one raw nickel in 40 ticks for exactly 10,240 FE with the buffer at 0, the raw nickel smelted into one ingot in the powered furnace in exactly 100 ticks for 3,200 FE, a cobblestone no grinder recipe names made nothing and spent nothing, a full byproduct slot took neither the ore nor a single FE until it was emptied, every other carried grinder recipe crafted its declared output for its own exact cost, an unassembled Atomic Forge with all three wafer inputs and a full 5,120 FE made nothing, eight core positions in a ring assembled it with average quality 3, a full charge made exactly one silicon wafer and emptied the buffer, one FE less left the inputs and all 5,119 FE untouched for 60 ticks, a deepslate input whose jar recipe's result has no consumer here made nothing, an unassembled refinery with 10,000 FE made nothing, its nine cores and two chamber modules assembled it and an empty tank still made nothing, 1000 mB of lava became exactly 4000 still_steam + 100 still_sulfuric_acid + 200 still_sheol_fire mB in 80 ticks for exactly 5,120 FE, a second craft filled the tanks to 8000/200/400 and a third was refused whole with the lava kept, and every carried loot table rolled its own block, ore_nickel placed in stone wrote nickel ore and in deepslate wrote deepslate nickel ore while the same feature in air wrote nothing, ore_platinum wrote deepslate platinum ore in deepslate and endstone platinum ore in end stone, and the nickel and platinum ore loot tables gave raw nickel and raw platinum, all eleven resource-node blocks were given and read back with the nickel node's loot roll giving nothing, an unassembled Deep Drill over a placed nickel node made nothing, its twenty-six cores assembled it, an unpowered drill targeted the node and spent nothing, air below targeted nothing and kept its 5,000 FE, a stone-covered node targeted nothing, and a powered drill made exactly one raw nickel in exactly twenty steps for exactly 20,480 FE (a 20,000 FE prime to nineteen steps, then the last step's 1,024 FE) with the buffer at 0 and the node block unconsumed, an unfuelled generator beside an aimed assembled laser arm moved nothing, the arm aimed at air fired nothing and kept the generator's FE, an unassembled drill's buffer rose through the arm while it made nothing, and an assembled drill fed only by a generator through the arm made exactly one raw nickel for exactly 20,480 FE with one coal accounting for every FE at the frozen snapshot and the node block unconsumed"
+echo "PASS: an unfuelled generator made no FE, a pulverizer with no power kept its bone, one coal click started the burn at 32 FE a tick, bone became exactly 6 bone meal in exactly 100 ticks for exactly 3,200 FE, the adjacent pulverizer ran on the generator's FE, stone was refused by both machines, the machines survived a relaunch, a powered furnace with no core smelted nothing even with ore and 5,000 FE in it, its core arrived by a right click and assembly gated it, 320 FE advanced a smelt exactly ten ticks, iron ore became an iron ingot for exactly 3,200 FE, breaking the core disassembled the machine mid-smelt and kept its progress and reassembly resumed it, every new block placed and read back, every one of the seven carried pulverizer recipes crafted with its input consumed, an industrial chiller with no core froze nothing even with a bucket of water and 5,000 FE, its core assembled it one block to the north, a bucket of water entered the tank through the block's own declared fluid handler, 320 FE advanced the freeze exactly ten ticks, water became exactly 3 ice for exactly 6,400 FE with the tank emptied, lava became exactly 2 obsidian, 1000 mB of declared still_steam froze exactly 3 snow blocks for exactly 6,400 FE while water against the snow recipe stayed at progress 0, only the chiller had a tank, a lava generator with an empty tank made no FE and one with no core burned the lava in its tank for nothing, its core assembled it one block above, 100 mB of lava entered its tank through the block's own declared fluid handler and left it when the burn loaded, a 120-tick burn made exactly 7,680 FE at exactly 64 a tick, its ten-target push handed that whole 7,680 FE to an adjacent pulverizer which spent it on a bone, an unassembled one pushed nothing until its core came back, a tank of water made no FE, 100 mB of declared still_sheol_fire burned exactly 800 ticks for exactly 51,200 FE, all seven default addon blocks placed and read back and an undeclared one was refused, a speed addon made the pulverizer finish a bone in exactly 67 ticks for exactly 3,886 FE while the same machine without it took 100 ticks and 3,200, an efficiency addon made the same craft cost exactly 2,700 FE, a capacitor addon raised the buffer to 2,025,000 FE and held both a 25,000 and a 1,000,000 write before clamping back, a charged burst addon crafted in exactly 13 ticks for 416 FE, a processing addon turned two bones into twelve bone meal in one completion for 4,800 FE, the furnace, chiller and lava generator each ran their own addon slot for exactly 3,886, 7,772 and 7,590 FE, all seven addon blocks placed and read back, a Control Unit Addon beside a redstone block held a pulverizer's whole tick for 40 ticks and left its bone, its recipe and exactly 10,000 FE untouched, removing the signal let the same machine finish the bone for exactly 3,200 FE, all nineteen carried crafting recipes crafted in a real table with their ingredients consumed and the generator's grid one nickel short crafting nothing, raw silicon smelted into silicon in exactly 30 ticks for exactly 960 FE, an assembler with a full motor grid and 1,280 FE but no core crafted nothing, its three cores assembled it and exactly 6,144 FE made two motors in 48 ticks with every input slot emptied, a second craft spent exactly 6,144 and left the extra 1,280 in its buffer, one coil short it made and spent nothing, a slot holding two steel paid for one ingredient and kept the spare, and all five carried assembler recipes crafted their declared output for their own exact cost, and every carried loot table rolled its own block, an unassembled centrifuge with coal dust and 5,000 FE made no carbon fibre and spent nothing, its core above assembled it and 50 ticks turned one coal dust into exactly one carbon fibre strand for exactly 3,200 FE with the input emptied, a Fluid Addon and a tank of only 100 mB of water made no clay and spent no FE (the recipe needs 250), the same machine with 250 mB made exactly one clay in 100 ticks for exactly 6,400 FE and emptied its tank, and the same water and dirt without the Fluid Addon made nothing, a foundry with a valid pair and 5,000 FE but no core made nothing, its three cores assembled it with their average quality, two iron ingots made no alloy and spent no FE, one coal dust and one iron in the slots opposite the file's order became exactly one steel ingot in exactly 26 ticks for exactly 3,328 FE with both inputs emptied, and its adamant, electrum and netherite alloys each crafted their declared output for exactly 10,240 FE, a centrifuge whose output slot was already full of the result neither took its coal dust nor spent a single FE in 60 ticks and the same machine with the slot emptied again made one carbon fibre for exactly 3,200 FE, a full 8,000 mB tank and a full clay slot took neither the dirt nor a millibucket and the same machine with the slot emptied made one clay and drained exactly 250 mB, an unassembled Fragment Forge with iron ore and 5,000 FE made nothing, seven cores assembled it with their average quality, one iron ore became exactly two raw iron and one raw nickel in 40 ticks for exactly 10,240 FE with the buffer at 0, the raw nickel smelted into one ingot in the powered furnace in exactly 100 ticks for 3,200 FE, a cobblestone no grinder recipe names made nothing and spent nothing, a full byproduct slot took neither the ore nor a single FE until it was emptied, every other carried grinder recipe crafted its declared output for its own exact cost, an unassembled Atomic Forge with all three wafer inputs and a full 5,120 FE made nothing, eight core positions in a ring assembled it with average quality 3, a full charge made exactly one silicon wafer and emptied the buffer, one FE less left the inputs and all 5,119 FE untouched for 60 ticks, a deepslate input whose jar recipe's result has no consumer here made nothing, an unassembled refinery with 10,000 FE made nothing, its nine cores and two chamber modules assembled it and an empty tank still made nothing, 1000 mB of lava became exactly 4000 still_steam + 100 still_sulfuric_acid + 200 still_sheol_fire mB in 80 ticks for exactly 5,120 FE, a second craft filled the tanks to 8000/200/400 and a third was refused whole with the lava kept, and every carried loot table rolled its own block, ore_nickel placed in stone wrote nickel ore and in deepslate wrote deepslate nickel ore while the same feature in air wrote nothing, ore_platinum wrote deepslate platinum ore in deepslate and endstone platinum ore in end stone, and the nickel and platinum ore loot tables gave raw nickel and raw platinum, all eleven resource-node blocks were given and read back with the nickel node's loot roll giving nothing, an unassembled Deep Drill over a placed nickel node made nothing, its twenty-six cores assembled it, an unpowered drill targeted the node and spent nothing, air below targeted nothing and kept its 5,000 FE, a stone-covered node targeted nothing, and a powered drill made exactly one raw nickel in exactly twenty steps for exactly 20,480 FE (a 20,000 FE prime to nineteen steps, then the last step's 1,024 FE) with the buffer at 0 and the node block unconsumed, an unfuelled generator beside an aimed assembled laser arm moved nothing, the arm aimed at air fired nothing and kept the generator's FE, an unassembled drill's buffer rose through the arm while it made nothing, and an assembled drill fed only by a generator through the arm made exactly one raw nickel for exactly 20,480 FE with one coal accounting for every FE at the frozen snapshot and the node block unconsumed, and the target designator aimed that arm by clicks alone (air storing nothing, the drill click storing its position on the held stack, the arm click aiming it there, with no /oritech target command in the laser leg)"

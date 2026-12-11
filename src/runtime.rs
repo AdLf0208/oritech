@@ -3193,6 +3193,49 @@ pub fn laser_in_range(arm: [i32; 3], target: [i32; 3]) -> bool {
         <= i64::from(LASER_ARM_RANGE)
 }
 
+// ---------------------------------------------------------------------------
+// Slice 17: the target designator (`oritech:target_designator`)
+// ---------------------------------------------------------------------------
+
+/// What one designator click does (`LaserTargetDesignator.useOn`,
+/// `item/tools/LaserTargetDesignator.java:26-88`): store the clicked position
+/// on the held stack, aim a clicked laser arm at the stored position, or do
+/// nothing (the port carries no hunter addons, drone port or power poles, so
+/// those three upstream branches have no counterpart here).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesignatorAction {
+    /// Store the clicked position on the designator stack
+    /// (`ComponentContent.TARGET_POSITION`, `:81`).
+    Store([i32; 3]),
+    /// Aim the clicked laser arm at the position the stack already holds
+    /// (`setTargetFromDesignator`, `:50-56`); the stored value stays on the
+    /// stack (only the power-pole branch removes it, `:74`).
+    AimAt([i32; 3]),
+    /// Nothing changes. Air never reaches `useOn` in game (`:78-87` falls to
+    /// `super.useOn`); the pure rule answers anyway so the glue stays total.
+    Nothing,
+}
+
+/// One designator click on `clicked`: upstream's branch order is the arm
+/// first (apply when a position is stored), then every other non-air block
+/// stores — including the arm itself when nothing is stored yet, which
+/// falls through to the store (`LaserTargetDesignator.java:43-85`).
+#[must_use]
+pub fn designator_click(
+    clicked: [i32; 3],
+    clicked_is_air: bool,
+    clicked_is_laser_arm: bool,
+    stored: Option<[i32; 3]>,
+) -> DesignatorAction {
+    if clicked_is_air {
+        DesignatorAction::Nothing
+    } else if clicked_is_laser_arm && let Some(target) = stored {
+        DesignatorAction::AimAt(target)
+    } else {
+        DesignatorAction::Store(clicked)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6325,5 +6368,62 @@ mod tests {
             "64+64+1 exceeds 128 manhattan"
         );
         assert!(laser_in_range([0, 100, 0], [0, 100, 0]));
+    }
+
+    // Slice 17: the target designator (`LaserTargetDesignator.useOn`)
+
+    #[test]
+    fn clicking_the_drill_stores_its_position_on_the_designator() {
+        // The generic store (`:78-85`): any non-air block that is not a
+        // laser arm with a stored position stores its own position.
+        assert_eq!(
+            designator_click([36, 100, 18], false, false, None),
+            DesignatorAction::Store([36, 100, 18])
+        );
+    }
+
+    #[test]
+    fn clicking_the_arm_with_a_stored_position_aims_it_there() {
+        // `setTargetFromDesignator` (`:50-56`): the arm takes the stored
+        // position; the clicked arm position itself is not stored.
+        assert_eq!(
+            designator_click([30, 100, 18], false, true, Some([36, 100, 18])),
+            DesignatorAction::AimAt([36, 100, 18])
+        );
+    }
+
+    #[test]
+    fn clicking_air_stores_nothing_with_or_without_a_stored_position() {
+        // Air falls through to `super.useOn` (`:87`): nothing is stored,
+        // and a stored position is neither cleared nor applied.
+        assert_eq!(
+            designator_click([0, 100, 0], true, false, None),
+            DesignatorAction::Nothing
+        );
+        assert_eq!(
+            designator_click([0, 100, 0], true, false, Some([36, 100, 18])),
+            DesignatorAction::Nothing
+        );
+    }
+
+    #[test]
+    fn clicking_the_arm_without_a_stored_position_stores_the_arms_position() {
+        // Upstream's fallthrough (`:43-85`): a laser-arm click with no
+        // stored position is not an apply attempt; the generic store below
+        // stores the arm's own clicked position.
+        assert_eq!(
+            designator_click([30, 100, 18], false, true, None),
+            DesignatorAction::Store([30, 100, 18])
+        );
+    }
+
+    #[test]
+    fn clicking_another_block_with_a_stored_position_overwrites_it() {
+        // The store is unconditional on every other block (`:81`), so a
+        // second store replaces the first instead of keeping it.
+        assert_eq!(
+            designator_click([1, 2, 3], false, false, Some([36, 100, 18])),
+            DesignatorAction::Store([1, 2, 3])
+        );
     }
 }

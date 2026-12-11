@@ -25,9 +25,10 @@ mod support;
 
 use mod_api::{
     self, BlockEntityEvent, BlockEntityPart, BlockEntityTickEvent, BlockEntityTickReply,
-    BlockEntityTicksEvent, BlockPart, Command, CommandArgumentValue, Compound, Flow, Hooks, Host,
-    HostSide, LevelSide, LevelTickPostEvent, RegisterCommandsEvent, Registrar, RegistrationContext,
-    RightClickBlockEvent, RunModCommandEvent, ServerHost, Text, WorldLifecycleEvent,
+    BlockEntityTicksEvent, BlockPart, Command, CommandArgumentValue, ComponentTypesEvent, Compound,
+    Flow, Hooks, Host, HostSide, InteractionResult, ItemPart, LevelSide, LevelTickPostEvent,
+    RegisterCommandsEvent, Registrar, RegistrationContext, RightClickBlockEvent,
+    RunModCommandEvent, ServerHost, Text, UseOnEvent, WorldLifecycleEvent,
 };
 
 #[derive(Default)]
@@ -114,6 +115,12 @@ impl Hooks for Mod {
         for fluid in support::declared_fluids() {
             let _ = registrar.declare_fluid(fluid);
         }
+        // Slice 17: the target designator is a plain content item whose own
+        // `useOn` stores/applies the position its stack carries; the Part is
+        // scoped to that item, so no other stack is asked. Binding the key
+        // first keeps the two registrar borrows apart.
+        let designator = registrar.item_key(support::TARGET_DESIGNATOR);
+        registrar.item_part(designator, DesignatorPart);
         for block in [
             support::GENERATOR,
             support::PULVERIZER,
@@ -231,6 +238,13 @@ impl Hooks for Mod {
         if let Err(error) = registrar.block_entity_part(&laser_arm, LaserArmPart) {
             context.refuse(&error.to_string());
         }
+    }
+
+    /// Register the designator's stored-position component before content
+    /// loads (`ComponentContent.TARGET_POSITION`, a persistent BlockPos
+    /// upstream; here the three-int list `support::TargetPosition` reads).
+    fn component_types(&self, _context: &RegistrationContext, event: &mut ComponentTypesEvent<'_>) {
+        event.types.push(support::TARGET_POSITION.to_owned());
     }
 
     /// `/oritech info|energy <x> <y> <z> [amount]`: the harness controls. Upstream
@@ -406,6 +420,16 @@ struct RefineryPart;
 struct DeepDrillPart;
 /// The Enderic Laser arm's block entity: the one-core aimed FE transmitter.
 struct LaserArmPart;
+/// The Target Designator item: its `useOn` stores a clicked position on the
+/// stack and applies it to a clicked laser arm (slice 17).
+struct DesignatorPart;
+
+#[mod_api::horizon_part]
+impl ItemPart for DesignatorPart {
+    fn use_on(&self, host: HostSide<'_>, event: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
+        support::designator_use_on(host, event)
+    }
+}
 
 #[mod_api::horizon_part]
 impl BlockPart for GeneratorPart {}

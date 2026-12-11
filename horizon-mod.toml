@@ -2,7 +2,7 @@
 # Cargo's package name and version are not the mod's.
 id = "oritech"
 name = "Oritech"
-version = "0.2.24"
+version = "0.2.25"
 description = """A port of Oritech 1.2.13 for Horizon, slices 1 to 10: the Basic Generator, the Pulverizer, the Powered
 Furnace multiblock, the Industrial Chiller, the Lava Generator, the machine addon system, the Control
 Unit Addon, the material and component chain, the Assembler, the Centrifuge and the Foundry. The generator burns any fuel the game's fuel table knows for 32 FE a tick into a 50,000 FE
@@ -62,7 +62,9 @@ twenty steps and grants the node's raw drop, a nickel node giving exactly one ra
 20,480 FE, with the node block itself never consumed. Since 0.2.24 the Enderic Laser arm feeds that
 drill: a controller plus one core, a 20,000 FE buffer, aimed at a machine it hands 128 FE a tick —
 past the drill's 0 insert limit, as upstream's laser transfer does — so a generator beside the arm
-drills one raw nickel for exactly 20,480 FE through the arm, with no cable able to feed the drill at all."""
+drills one raw nickel for exactly 20,480 FE through the arm, with no cable able to feed the drill at all. Since 0.2.25 the Target Designator aims that arm:
+clicking any block stores its position on the designator itself (`oritech:target_position`), clicking the arm then aims it there, and clicking air stores
+nothing — the arm-fed drill runs with no harness command in the leg."""
 authors = ["Rearth", "AdLf0208"]
 # A native mod: Rust in src/, compiled by the launcher against the game build [native] pins, beside
 # the carried assets/ and data/. The id is the resource namespace and the only identity.

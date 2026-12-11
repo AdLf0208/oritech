@@ -268,6 +268,10 @@ ITEMS = {
     # (advanced_computing_engine) is blocked on the plastic chain, so the wafer
     # is the end of this port's chain, not an invented intermediate.
     "silicon_wafer": ("Silicon Wafer", "minecraft:iron_ingot"),
+    # Slice 17: the Target Designator (`item.oritech.target_designator`).
+    # Upstream stacks to 1 (`ItemContent.TARGET_DESIGNATOR`); the declaration
+    # carries the `max_stack_size: 1` patch in `authored()` below.
+    "target_designator": ("Target Designator", "minecraft:iron_ingot"),
 }
 PLATING = {
     # The jar's lang names them "… Reinforced Plating"; upstream copies
@@ -880,7 +884,13 @@ def authored() -> dict[str, str]:
             f"assets/{NS}/items/{item}.json",
             {"model": {"type": "minecraft:model", "model": f"{NS}:item/{item}"}},
         )
-        put(f"data/{NS}/horizon/item/{item}.json", {"template": template})
+        declaration = {"template": template}
+        if item == "target_designator":
+            # `ItemContent.TARGET_DESIGNATOR` stacks to 1. An item
+            # declaration changes the stack limit with its own key; the
+            # loader refuses it inside a components patch.
+            declaration["max_stack_size"] = 1
+        put(f"data/{NS}/horizon/item/{item}.json", declaration)
     # Slice 7: the tags the carried recipes name. `minecraft:` tags are the
     # engine's own; `c:` has no namespace at 26.3, so every conventional name a
     # carried recipe uses is declared here.

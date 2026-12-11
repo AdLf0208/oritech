@@ -11,10 +11,10 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use mod_api::{
-    BlockUpdateFlags, Compound, Direction, ENERGY, FLUIDS, Flow, FluidResource, FluidStack, Host,
-    HostSide, HostTransaction, Identifier, Ingredient, InteractionResult, ItemPlace, ItemResource,
-    ItemStack, LevelRef, ModContainer, ModEnergyBuffer, ModFluidTanks, RightClickBlockEvent,
-    ServerHost, Tag, Text, fluid_util, move_energy,
+    BlockUpdateFlags, Component, Compound, Direction, ENERGY, FLUIDS, Flow, FluidResource,
+    FluidStack, Host, HostSide, HostTransaction, Identifier, Ingredient, InteractionResult,
+    ItemPlace, ItemResource, ItemStack, LevelRef, ModContainer, ModEnergyBuffer, ModFluidTanks,
+    RightClickBlockEvent, ServerHost, Tag, Text, UseOnEvent, fluid_util, move_energy,
 };
 
 use crate::runtime::{
@@ -27,10 +27,10 @@ use crate::runtime::{
     COOLER_MAX_INSERT, COOLER_TANK, CORE_OFFSET, Centrifuge, CentrifugeInstall, CentrifugeRecipe,
     Cooler, CoolerRecipe, DEEP_DRILL_CAPACITY, DEEP_DRILL_CORE_OFFSETS, DEEP_DRILL_ENERGY_PER_STEP,
     DEEP_DRILL_MAX_INSERT, DEEP_DRILL_SLOTS, DEEP_DRILL_STEPS_PER_ORE, DeepDrill, DeepDrillRecipe,
-    EnergyTarget, FLUID_ADDON, FOUNDRY_CAPACITY, FOUNDRY_CORE_OFFSETS, FOUNDRY_ENERGY_PER_TICK,
-    FOUNDRY_INPUTS, FOUNDRY_MAX_INSERT, FOUNDRY_SLOTS, FURNACE_CAPACITY, FURNACE_ENERGY_PER_TICK,
-    FURNACE_MAX_INSERT, FURNACE_SPEED, FluidInput, Foundry, FoundryRecipe, Furnace,
-    GENERATOR_CAPACITY, GENERATOR_MAX_EXTRACT, GRINDER_CAPACITY, GRINDER_CORE_OFFSETS,
+    DesignatorAction, EnergyTarget, FLUID_ADDON, FOUNDRY_CAPACITY, FOUNDRY_CORE_OFFSETS,
+    FOUNDRY_ENERGY_PER_TICK, FOUNDRY_INPUTS, FOUNDRY_MAX_INSERT, FOUNDRY_SLOTS, FURNACE_CAPACITY,
+    FURNACE_ENERGY_PER_TICK, FURNACE_MAX_INSERT, FURNACE_SPEED, FluidInput, Foundry, FoundryRecipe,
+    Furnace, GENERATOR_CAPACITY, GENERATOR_MAX_EXTRACT, GRINDER_CAPACITY, GRINDER_CORE_OFFSETS,
     GRINDER_ENERGY_PER_TICK, GRINDER_MAX_INSERT, GRINDER_OUTPUTS, GRINDER_SLOTS, Generator,
     Grinder, GrinderInstall, GrinderRecipe, LASER_ARM_CAPACITY, LASER_ARM_CORE_OFFSET,
     LASER_ARM_ENERGY_PER_TICK, LASER_ARM_MAX_INSERT, LASER_ARM_RANGE, LASER_ARM_SLOTS,
@@ -42,8 +42,8 @@ use crate::runtime::{
     RefineryRecipe, SmeltingRecipe, Step, TankAfter, Work, addon_names, addon_settings,
     addon_slots, after_consuming, after_draining, atomic_forge_charge, can_output,
     centrifuge_can_run_where, centrifuge_install_where, centrifuge_output_fits, clamp_energy,
-    cooler_output_fits, core_quality, craft_plan, efficiency_multiplier, energy_usage,
-    first_node_in_column, generator_burn_ticks, generator_output, grinder_install,
+    cooler_output_fits, core_quality, craft_plan, designator_click, efficiency_multiplier,
+    energy_usage, first_node_in_column, generator_burn_ticks, generator_output, grinder_install,
     grinder_output_fits, insert_slot, is_fuel, laser_in_range, laser_transfer, lava_output_targets,
     output_fits, processing_ticks, redstone_disables, refinery_add_outputs, refinery_can_output,
     refinery_item_multiplier, refinery_outputs, speed_multiplier, tank_matches_where,
@@ -172,6 +172,13 @@ pub(crate) const DEEP_DRILL_TYPE: &str = "deep_drill";
 pub(crate) const LASER_ARM: &str = "oritech:laser_arm_block";
 /// `BlockEntitiesContent.LASER_ARM_ENTITY` (the block entity type).
 pub(crate) const LASER_ARM_TYPE: &str = "laser_arm";
+/// The Target Designator (`ItemContent.TARGET_DESIGNATOR`, stacks to 1) —
+/// slice 17. Its jar lang id is `item.oritech.target_designator`.
+pub(crate) const TARGET_DESIGNATOR: &str = "oritech:target_designator";
+/// `ComponentContent.TARGET_POSITION` (`ComponentContent.java:23-24`): the
+/// BlockPos the designator stores on its own stack, registered by
+/// `Hooks::component_types` in `lib.rs`.
+pub(crate) const TARGET_POSITION: &str = "oritech:target_position";
 
 /// The refinery's four tanks from its saved `fluids` list: entry `i` is tank
 /// `i`, clamped to that tank's capacity, `None` when empty or absent. This is
@@ -3750,6 +3757,15 @@ pub(crate) fn right_click(host: HostSide<'_>, event: &mut RightClickBlockEvent<'
     let Some(name) = block_at(&*server, level, pos) else {
         return Flow::Continue;
     };
+    // A designator click is never claimed here: upstream's item `useOn`
+    // runs after the block lets the click through, and the designator's
+    // own Part (`designator_use_on`) stores or applies from there. Claiming
+    // it on the drill or the arm first would eat the very clicks it needs.
+    if let Some(stack) = click.stack
+        && stack.item().id(&*server) == TARGET_DESIGNATOR
+    {
+        return Flow::Continue;
+    }
     // `core_offsets_for` is the multiblock table, so the click path claims
     // exactly the controllers that assemble from cores — a machine added to one
     // list and forgotten in the other is the bug this line prevents.
@@ -4028,11 +4044,12 @@ pub(crate) fn right_click(host: HostSide<'_>, event: &mut RightClickBlockEvent<'
     }
     if name == LASER_ARM {
         // No input slot: the arm is fed by a neighbour's FE and aimed with
-        // `/oritech target` (upstream's designator item, not ported). A held
+        // the target designator (its own click passes through above to
+        // `designator_use_on`; every other held item lands here). A held
         // core or addon was already handled above.
         let held_id = held.item().id(&*server);
         let message = format!(
-            "{held_id} has nowhere to go: the laser arm takes no items (aim it with /oritech target)"
+            "{held_id} has nowhere to go: the laser arm takes no items (aim it with the target designator)"
         );
         say(server, click.player, &message);
         return Flow::Cancel;
@@ -4658,23 +4675,33 @@ pub(crate) fn set_energy(host: &mut dyn ServerHost, pos: [i32; 3], amount: i32) 
         .map(|_| format!("{name} at {pos:?}: {energy}/{capacity} FE."))
 }
 
-/// `/oritech target <arm> <target>`: aim a laser arm at a block position, the
-/// harness route to upstream's designator item (which stores the clicked
-/// position on the held stack and applies it to the arm —
-/// `LaserTargetDesignator.useOn`). Answers the line to print, or `None` when
-/// no laser arm stands at `pos`.
-pub(crate) fn set_target(
-    host: &mut dyn ServerHost,
-    pos: [i32; 3],
-    target: [i32; 3],
-) -> Option<String> {
-    let level = host.level(host.dimension())?;
-    let name = block_at(&*host, level, pos)?;
+/// How an aim attempt on `pos` ended, for the two callers that aim an arm:
+/// the `/oritech target` harness command and the designator's apply click.
+enum AimOutcome {
+    /// No laser arm (or no block entity) stands at `pos`.
+    NotAnArm,
+    /// The arm refused the target; the line names why, and the previous aim
+    /// is kept (`trySetNewTarget` returns false without writing).
+    Refused(String),
+    /// The arm now aims at the target; the line is the confirmation.
+    Aimed(String),
+}
+
+/// Aim the laser arm at `pos` at `target` (`trySetNewTarget`,
+/// `LaserArmBlockEntity.java:525-556`, via `setTargetFromDesignator` `:514-518`
+/// or the harness command): air, the arm itself and anything past the range
+/// is refused. The port also refuses itself as a target, where upstream
+/// accepts distance 0 — slice 16's recorded deviation, kept for both routes.
+fn aim_arm(host: &mut dyn ServerHost, pos: [i32; 3], target: [i32; 3]) -> AimOutcome {
+    let Some(level) = host.level(host.dimension()) else {
+        return AimOutcome::NotAnArm;
+    };
+    let Some(name) = block_at(&*host, level, pos) else {
+        return AimOutcome::NotAnArm;
+    };
     if name != LASER_ARM {
-        return None;
+        return AimOutcome::NotAnArm;
     }
-    // `trySetNewTarget` (`LaserArmBlockEntity.java:525-556`): air and
-    // anything past the range is refused; the previous aim is kept.
     let refusal = if target == pos {
         Some(format!("{name} at {pos:?} cannot target itself."))
     } else if !laser_in_range(pos, target) {
@@ -4691,18 +4718,139 @@ pub(crate) fn set_target(
         }
     };
     if let Some(line) = refusal {
-        return Some(line);
+        return AimOutcome::Refused(line);
     }
-    let entity = host.block_entity(level, pos)?;
+    let Some(entity) = host.block_entity(level, pos) else {
+        return AimOutcome::NotAnArm;
+    };
     let mut patch = Compound::new();
     patch.insert(
         KEY_TARGET.into(),
         Tag::List(target.iter().map(|value| Tag::Int(*value)).collect()),
     );
-    entity
-        .merge_data(host, patch)
-        .ok()
-        .map(|_| format!("{name} at {pos:?}: target {target:?}."))
+    match entity.merge_data(host, patch) {
+        Ok(_) => AimOutcome::Aimed(format!("{name} at {pos:?}: target {target:?}.")),
+        Err(_) => AimOutcome::NotAnArm,
+    }
+}
+
+/// `/oritech target <arm> <target>`: aim a laser arm at a block position, the
+/// harness route beside upstream's designator item (which stores the clicked
+/// position on the held stack and applies it to the arm —
+/// `LaserTargetDesignator.useOn`). Answers the line to print, or `None` when
+/// no laser arm stands at `pos`.
+pub(crate) fn set_target(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    target: [i32; 3],
+) -> Option<String> {
+    match aim_arm(host, pos, target) {
+        AimOutcome::NotAnArm => None,
+        AimOutcome::Refused(line) | AimOutcome::Aimed(line) => Some(line),
+    }
+}
+
+/// The designator's stored position as a typed component
+/// (`ComponentContent.TARGET_POSITION`, persistent `BlockPos` upstream;
+/// `ComponentContent.java:23-24`). The pin keeps custom component values as
+/// the NBT tag given, so the position travels as a three-int list — the same
+/// shape the arm's saved aim already uses (slice 16, deviation 4). A value
+/// that is not three ints reads as no stored position, never a panic.
+struct TargetPosition;
+
+impl Component for TargetPosition {
+    type Value = [i32; 3];
+
+    fn id(&self) -> &str {
+        TARGET_POSITION
+    }
+
+    fn decode(&self, value: &Tag) -> Option<Self::Value> {
+        match value {
+            Tag::List(entries) if entries.len() == 3 => entries
+                .iter()
+                .map(|entry| match entry {
+                    Tag::Int(value) => Some(*value),
+                    _ => None,
+                })
+                .collect::<Option<Vec<i32>>>()
+                .map(|ints| [ints[0], ints[1], ints[2]]),
+            _ => None,
+        }
+    }
+
+    fn encode(&self, value: Self::Value) -> Tag {
+        Tag::List(value.iter().map(|entry| Tag::Int(*entry)).collect())
+    }
+}
+
+/// `LaserTargetDesignator.useOn` (`item/tools/LaserTargetDesignator.java:26-88`),
+/// reached as the item Part's `use_on` once the clicked block has let the
+/// click through — upstream's own order (the block answers first, the item's
+/// `useOn` second). The client answers `Success` unconditionally, exactly
+/// upstream's client-side early return (`:27-29`): without it the client's
+/// prediction falls through to the empty off hand, whose server click would
+/// assemble a multiblock the player only meant to designate (measured in
+/// the first slice-17 run: the east drill click assembled the drill).
+/// The arm branch applies the stored position through `aim_arm` and leaves
+/// it on the stack; every other non-air block stores its own position
+/// (upstream's fallthrough, including the arm with nothing stored); the
+/// drone-port, power-pole and hunter branches have no port counterpart.
+/// Answers `SuccessServer` when the click did its work, `Fail` when the arm
+/// refused the stored target, and `None` (vanilla continues) otherwise.
+pub(crate) fn designator_use_on(
+    host: HostSide<'_>,
+    event: &mut UseOnEvent<'_>,
+) -> Option<InteractionResult> {
+    let HostSide::Server(server) = host else {
+        // Upstream's client-side early SUCCESS (`:27-29`): prediction only,
+        // no write, and the empty off hand is never tried.
+        return Some(InteractionResult::Success);
+    };
+    if let Some(player) = server.player(event.player)
+        && player.is_spectator(&*server) == Some(true)
+    {
+        return None;
+    }
+    let level = server.level(server.dimension())?;
+    let clicked = block_at(&*server, level, event.pos)?;
+    let stored = event.stack.get(&TargetPosition);
+    match designator_click(
+        event.pos,
+        clicked == "minecraft:air",
+        clicked == LASER_ARM,
+        stored,
+    ) {
+        DesignatorAction::Nothing => None,
+        DesignatorAction::Store(pos) => {
+            let place = ItemPlace::PlayerHand {
+                player: event.player,
+                hand: event.hand,
+            };
+            let wrote = server
+                .transaction(|host, tx| -> Result<bool, ()> {
+                    Ok(place.edit(host, tx, |stack| {
+                        let _ = stack.set(&TargetPosition, pos);
+                    }))
+                })
+                .unwrap_or(false);
+            if wrote {
+                say(server, event.player, "Position stored");
+            }
+            wrote.then_some(InteractionResult::SuccessServer)
+        }
+        DesignatorAction::AimAt(target) => match aim_arm(server, event.pos, target) {
+            AimOutcome::Aimed(_) => {
+                say(server, event.player, "Position saved to machine");
+                Some(InteractionResult::SuccessServer)
+            }
+            AimOutcome::Refused(line) => {
+                say(server, event.player, &line);
+                Some(InteractionResult::Fail)
+            }
+            AimOutcome::NotAnArm => None,
+        },
+    }
 }
 
 /// `/oritech slot <pos> <slot> <count> <item>`: write one slot of a machine's
@@ -7971,6 +8119,46 @@ mod tests {
             line,
             "Enderic Laser at [30, 100, 18]: 0/20000 FE, assembled no core empty quality 0, \
              target none, addons none, t=7"
+        );
+    }
+
+    // Slice 17: the target designator (`oritech:target_designator`)
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn the_designator_and_its_component_are_the_jars_ids() {
+        // `ItemContent.TARGET_DESIGNATOR` is `oritech:target_designator`
+        // (jar lang `item.oritech.target_designator`), and
+        // `ComponentContent.TARGET_POSITION` is `oritech:target_position`.
+        assert_eq!(TARGET_DESIGNATOR, "oritech:target_designator");
+        assert_eq!(TARGET_POSITION, "oritech:target_position");
+        assert_eq!(TargetPosition.id(), TARGET_POSITION);
+    }
+
+    #[test]
+    fn the_stored_position_round_trips_as_three_ints_and_refuses_the_rest() {
+        let pos = [36, 100, 18];
+        let encoded = TargetPosition.encode(pos);
+        assert_eq!(
+            encoded,
+            Tag::List(vec![Tag::Int(36), Tag::Int(100), Tag::Int(18)]),
+            "the drill's position is the three-int list"
+        );
+        assert_eq!(TargetPosition.decode(&encoded), Some(pos));
+        // A fresh designator carries no component, and a malformed one
+        // (wrong width, wrong entries, a bare int) reads as no position.
+        assert_eq!(TargetPosition.decode(&Tag::Int(36)), None);
+        assert_eq!(
+            TargetPosition.decode(&Tag::List(vec![Tag::Int(36), Tag::Int(100)])),
+            None
+        );
+        assert_eq!(
+            TargetPosition.decode(&Tag::List(vec![
+                Tag::String("36".into()),
+                Tag::Int(100),
+                Tag::Int(18)
+            ])),
+            None
         );
     }
 }

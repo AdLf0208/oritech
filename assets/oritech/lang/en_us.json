@@ -60,6 +60,7 @@
   "item.oritech.silicon": "Silicon",
   "item.oritech.silicon_wafer": "Silicon Wafer",
   "item.oritech.steel_ingot": "Steel Ingot",
+  "item.oritech.target_designator": "Target Designator",
   "itemgroup.oritech.components": "Oritech Components",
   "itemgroup.oritech.machines": "Oritech Machines"
 }

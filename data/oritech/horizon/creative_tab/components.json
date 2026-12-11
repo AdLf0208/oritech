@@ -14,7 +14,8 @@
     "oritech:raw_nickel",
     "oritech:raw_platinum",
     "oritech:raw_uranium",
-    "oritech:silicon_wafer"
+    "oritech:silicon_wafer",
+    "oritech:target_designator"
   ],
   "title": "itemgroup.oritech.components"
 }

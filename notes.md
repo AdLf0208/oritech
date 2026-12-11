@@ -4093,7 +4093,7 @@ cube (deviation 4).
 | `oritech:ore_platinum` (configured + placed + End placed) | tested | OC deepslate vein 2 (three placements, size 5), OD end stone vein 7 |
 | `oritech:nickel_ore` / `deepslate_nickel_ore` blocks + loot | tested | feature veins above; OE loot → `raw_nickel`, no ore without silk touch |
 | `oritech:deepslate_platinum_ore` / `endstone_platinum_ore` blocks + loot | tested | OC/OD veins; OE loot → `raw_platinum` |
-| `oritech:raw_platinum` | declared + tested | OE loot roll gives it |
+| `oritech:raw_platinum` | tested | OE loot roll gives it |
 | biome modifiers `ore_nickel` / `ore_platinum` / `ore_platinum_end` | carried (pin loader path, deviation 3) | jar files byte for byte in `neoforge/biome_modifier/` |
 | resource nodes (`oritech:resource_node*` features) | `blocked(custom-feature-type-not-registered)` | custom Java feature type absent from the fixed decode set; no SDK registration surface |
 | deep drill machine + `oritech:deep_drill` recipes | not ported | consumes the blocked node blocks; next slice below |
@@ -4559,3 +4559,261 @@ fails EXIT:1. Absent the component-registration part →
 `blocked(<symbol>)` per part; the fallback family is then the bio/fuel
 generators (the `fuelgen/` recipes, FINDINGS.md), same assertion shape
 as slice 16's.
+
+## Slice 17 — the target designator item (0.2.25, SDK 11cd443)
+
+**The family:** slice 16's `## Next slice` above, taken as written —
+surface first, then the item. Pin
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins `e59da909…`, class
+`content`, tier `deep`, delivered in the **machines** shape plus one item
+Part. Version 0.2.24 → **0.2.25**. The laser leg (LA–LE) now aims the arm
+by designator clicks alone — no `/oritech target` anywhere in it — and
+LB–LE's frozen accounting is unchanged.
+
+First, two corrections to slice 16's record, proved from the artefact:
+the item's id is **`oritech:target_designator`** (jar lang
+`item.oritech.target_designator`, jar model/texture
+`assets/oritech/{models/item,textures/item}/target_designator.*`), not
+`oritech:laser_target_designator` as slice 16's deviation 2 wrote; and a
+designator click on the arm *without* a stored position does not store
+nothing — it stores the arm's own position (below).
+
+### Upstream designator semantics (re-derived from the tree + jar)
+
+Source: `Rearth/Oritech` v1.2.13 (`4069b6d`), read beside the licence-cache
+jar (lang, model, texture byte-compared by `tools/carry_content.py`).
+
+| Fact | Upstream file | This port |
+|---|---|---|
+| item stacks to 1 | `ItemContent.java:41` (`stacksTo(1)`), class `LaserTargetDesignator` | declaration `max_stack_size: 1` over the iron-ingot template |
+| component: persistent BlockPos, `oritech:target_position` | `ComponentContent.java:23-24` (`BlockPos.CODEC`/`STREAM_CODEC`) | registered id; value a three-int list tag (deviation 5) |
+| click the laser arm with a stored position → arm aims there; component stays | `LaserTargetDesignator.java:50-56` → `setTargetFromDesignator` (`LaserArmBlockEntity.java:514-518`) | `runtime::designator_click` `AimAt` → `aim_arm` |
+| click any other non-air block → store the clicked position (overwrite) | `:78-85`, stores `getClickedPos()` at `:81` | `Store(clicked)` |
+| click the arm with nothing stored → falls through to the store, storing the arm's own position | `:43-57` has no return on that path; `:78-85` runs | `Store(clicked)` (deviation 1) |
+| click air → nothing (`super.useOn`, no `use` override) | `:78-87` | `use_on` never fires; `Nothing` |
+| hunter-mode arm click cycles the mode instead of applying | `:46-49` | not ported (deviation 2) |
+| drone-port click applies; power-pole click applies **and clears** the component | `:58-76` (clear at `:74`) | not ported (deviation 2) |
+| apply refuses range >128, air and unbreakable targets; keeps the old aim | `trySetNewTarget` (`LaserArmBlockEntity.java:525-556`) | `aim_arm` (slice 16's `set_target`, refactored) |
+| used core clicks remap to their controller (arm/power-pole only) | `:34-40`, `:527-533` | not ported (deviation 3) |
+| tooltip shows `Set to: [pos]` / `No target set` | `:91-100` | not ported (deviation 6) |
+| crafting recipe: processing unit + `#c:plates/plastic` + electrum/steel ingot tags | `recipe/crafting/designator.json` (generated) | not carried (deviation 7) |
+
+### The surface verdicts (per part, this pin)
+
+1. **Component registration — present.** `Hooks::component_types`
+   (`crates/horizon-mod-vocab/src/hooks/component_types.rs:4-14`, contract
+   `collect`, out `types`); the event is a `Vec<String>` of namespaced ids
+   appended once before content loads — duplicates, invalid ids and the
+   `minecraft` namespace stop startup
+   (`crates/horizon-mod-vocab/src/hooks/notes.rs:1726`). In-tree precedent:
+   `ports/ironjetpacks/src/lib.rs:639-644`.
+2. **Component value + persistence — present.** `Component` trait
+   (`crates/horizon-mod-vocab/src/item/item_stack.rs:7-18`) with
+   `ItemStack::get`/`set` (`:263`,`:277`) over the stack's own NBT patch;
+   `ItemResource::with_component` /
+   `component` (`crates/horizon-mod-vocab/src/content/resource.rs:352-369`,
+   `:173`) are the same patch through the resource handle. Custom values
+   are raw NBT compared type-for-type (`:397-401`); they must fit the
+   network reader limits (`notes.rs:1726`). The patch is part of the stack,
+   so it saves with the inventory.
+3. **Hand write-back — present.** `ItemPlace::PlayerHand::edit`
+   (`crates/horizon-mod-vocab/src/block/item_place.rs:598-628`) edits the
+   held stack's components in place inside a transaction; the
+   `with_component` + `place.exchange` route is the documented alternative
+   (`resource.rs:346-351`). Precedent at this pin:
+   `ports/ironjetpacks/src/lib.rs:279-313`.
+4. **Use-on click — present, item-scoped.** `ItemPart::use_on`
+   (`crates/horizon-mod-vocab/src/hooks/use_item.rs:33-42`, scope `item`,
+   key `stack`; `UseOnEvent` carries stack/pos/face/hand/player) runs where
+   `ItemStack.useOn` starts, after the clicked block let the click through
+   (`notes.rs:2814-2817`). Attached with `Registrar::item_part`
+   (precedent `ports/measurements/src/lib.rs:89-96`, same pin). The port's
+   pre-block `right_click_block` hook passes designator clicks through
+   unclaimed so this position is reached (deviation 4).
+
+No part was `blocked(<symbol>)`; the gate was open on all four pieces, so
+the package changed. The bio/fuel fallback does not exist to fall back to:
+this port carries no bio or fuel generator block today (only the basic and
+lava generators; the jar's `fuelgen/`/`biogen/` recipe families are
+unported — the one `FuelGeneratorRecipe` mention in `runtime.rs` is the
+lava generator's own upstream base class).
+
+### What was added
+
+- `src/runtime.rs`: `DesignatorAction` + `designator_click` — five new unit
+  tests (store on the drill, aim on the arm, air stores nothing with or
+  without a stored position, the arm-without-stored fallthrough store, and
+  the overwrite store).
+- `src/support.rs`: `TARGET_DESIGNATOR` / `TARGET_POSITION` ids, the
+  `TargetPosition` component descriptor (three-int list; malformed reads
+  as none), `designator_use_on` (server-only store via hand edit, apply via
+  `aim_arm`), the `set_target` → `aim_arm` refactor (command behaviour
+  byte-identical), the `right_click_block` designator passthrough, and the
+  arm refusal now naming the designator. Two glue tests (ids, round-trip).
+- `src/lib.rs`: `component_types` registering `oritech:target_position`,
+  `DesignatorPart` (`ItemPart::use_on`) attached to the designator item.
+- Content: `oritech:target_designator` (jar item model + texture carried
+  byte for byte, authored 26.3 item definition and declaration with
+  `max_stack_size: 1`, lang `Target Designator`, components tab).
+  `tools/carry_content.py --check` → **486 files, 0 differ**.
+- `tools/e2e.sh`: designator helpers + the LA aim by clicks (air, drill,
+  arm) + `SELFTEST_DESIGNATOR=1`; the control leg refuses the arm and
+  designator ids too.
+
+### Deviations (slice 17)
+
+1. **The brief's paraphrase vs the artefact (arm click, nothing stored).**
+   The brief's TDD list said such a click "stores nothing/aims nowhere as
+   upstream". Upstream stores the arm's own position there
+   (`:43-85` fallthrough, table above). The artefact was followed and
+   unit-pinned; a user who clicks the arm first finds the designator set
+   to the arm, exactly as in the jar.
+2. **Hunter, drone-port and power-pole branches not ported.** The port has
+   no hunter addons, no drone port block and no power poles, so those
+   `useOn` branches (`:46-49`, `:58-76`) have no counterpart; the pole's
+   component-clearing (`:74`) is therefore also unported — an apply here
+   keeps the stored position, upstream's arm behaviour.
+3. **No used-core remap.** Upstream retargets a click on a used machine
+   core to its controller (`:34-40`); the port's cores carry no `USED`
+   state or controller link (assembly is a live positional scan), so a
+   core click stores the core's own position — upstream's fallthrough
+   store for that click when nothing is stored.
+4. **Interception position.** Server-side the item Part runs at `useOn`,
+   after the block — upstream's order. The one mechanical difference from
+   the jar is the passthrough in `right_click_block`: every other machine
+   click in this port is claimed there, and a designator click is
+   explicitly not, so the block-then-item order survives. The client half
+   answers `Success` unconditionally (upstream's `:27-29`): without it the
+   client prediction falls through to the empty off hand, and that server
+   click assembles a multiblock the player only meant to designate —
+   measured in run 2 above and fixed before the green run, probe-verified
+   (`assembled no` kept after a ringed-drill store click).
+5. **Component shape.** Upstream persists a packed-long BlockPos codec;
+   the pin keeps custom component values as the NBT tag given, so the
+   position is a three-int list (the arm's saved-aim shape, slice 16
+   deviation 4). It round-trips through save/network within the reader
+   limits; a foreign stack carrying the packed-long form would read as no
+   position here.
+6. **No hover tooltip.** Upstream's `Set to: [pos]`/`No target set`
+   (`:91-100`) needs a tooltip hook this port does not wire; the stored
+   position is readable in the inventory components instead.
+7. **No crafting recipe.** `designator.json` needs `oritech:processing_unit`
+   and `#c:plates/plastic`, neither of which this package carries (the
+   plastic chain is the recorded refinery gap), so the item is
+   give/admin-obtained here, like the machines before slice 7. When the
+   computing chain lands, the recipe joins it.
+8. **Self-target refusal kept.** `aim_arm` still refuses the arm aiming at
+   itself (slice 16's `set_target` choice); upstream's `trySetNewTarget`
+   accepts distance 0. Both routes share the refusal, and the stored-arm
+   click of deviation 1 therefore aims nowhere when applied — recorded
+   here so the next reader does not "fix" one route only.
+
+`## Upstream defects fixed` (0.2.25): none found in the mod. Deviation 1 is
+a brief paraphrase corrected against the artefact, not a mod defect.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| red: 5 new runtime tests against the `todo!()` rule | **203 passed; 5 failed** (`not yet implemented: slice 17`) | `designator-test-red.log` |
+| green: runtime | **208 passed** | `designator-test-green.log` |
+| green: + glue (descriptor ids/round-trip) | **210 passed** | `designator-glue-test.log` |
+| fmt + clippy (`-D warnings`) | `FMT_OK`, `CLIPPY_OK` (four format diffs fixed by hand from the check output; the remote format does not sync src back) | `designator-clippy3.log`, `designator-fmt.log` |
+| package ×2 (final pair, after the off-hand fix below; the first pair at
+441,726 B / `59639f78…` was superseded by it) | byte-identical **441,912 B**,
+sha256 `cc892fe4…`, 496 entries, no `Cargo.lock` | `designator-package3.log`, `designator-package4.log` |
+| check + fits (scoped local pair, `HORIZON_SDK_BASE=…/sdk/11cd443/channel`; every slot-routed step left `BUILD_LOCAL` unset) | exit 0 ×2, `11cd443 made for` | `designator-check-fresh2.log` |
+| verify-sdk-package / carry --check | exit 0, 496 entries / 486 files, 0 differ | (this run) |
+| launcher build | `oritech 0.2.25` compiled (`native-11cd443-c7034f…`); `strings liboritech.so` shows `Position stored` | `designator-launcher-build2.log` |
+| designator probe (east-face store + arm aim on a ringed drill) | store `{"oritech:target_position":[36,100,18]}`, arm `target [36, 100, 18]`, drill stays `assembled no` after the click | `designator-probe2.log` (scratch, moved out of the evidence dir) |
+| e2e default | **PASS + EXIT:0** (whole scenario, LA–LE included) | `e2e-designator-default4.log` |
+| e2e `SELFTEST_DESIGNATOR=1` | **FAIL + EXIT:1** — stored `{"oritech:target_position":[36,100,18]}`, expected `[36,100,19]` | `e2e-designator-selftest.log` |
+| e2e `SELFTEST_LASER=1` | **FAIL + EXIT:1** — `OUT0 is 'oritech:raw_nickel x1', expected 'x2'` | `e2e-designator-selftest-laser.log` |
+
+Failed attempts kept as evidence (each root-caused, none a port defect
+except the off-hand assembly, which was one): run 1 FAIL at the drill
+click (`look-at-block`: the south face is occluded by the ring core at
+(36,101,17) — the leg now clicks the ring-free east face);
+run 2 FAIL `ASSEMBLED is 'yes', expected 'no'` at LA (the client
+prediction fell through to the empty off hand and assembled the drill —
+fixed by the client-side SUCCESS above, deviation 4's mechanism);
+run 3 FAIL at AB (single-shot `atomic_assemble` click raced; the helper
+now retries like its siblings, assertion unchanged);
+one selftest attempt FAIL at OC/OD (ore_platinum feature placement
+randomness; passed on rerun and in every other run).
+
+### In-game verdicts (0.2.25 bytes, `e2e-designator-default4.log`)
+
+```
+  designator after air click: none
+  designator interact(36,100,18): {"ok":true,"block":"oritech:deep_drill_block"}
+  designator after drill click: {"oritech:target_position":[36,100,18]}
+  designator interact(30,100,18): {"ok":true,"block":"oritech:laser_arm_block"}
+  designator: air stored nothing, the drill click stored [36,100,18] on the stack, the arm click aimed the arm at the drill
+  info(30,100,18): Enderic Laser at [30, 100, 18]: 0/20000 FE, assembled yes core oritech:machine_core_2 quality 2, target [36, 100, 18], addons none, t=31525
+  info(36,100,18): Deep Drill at [36, 100, 18]: 0/20000 FE, assembled no core empty quality 0, progress 0 recipe none, node oritech:resource_node_nickel, out empty, addons none, t=31629
+  unfuelled: generator 0 FE, arm 0 FE aimed at the drill, drill 0 FE progress 0, nothing moved
+  aimed at air: generator FE kept in the arm (3648 FE), nothing fired, the target cell is air
+  unassembled drill: buffer rose to 6400 FE through the arm (no prime), progress 0, no raw nickel
+PASS: … EXIT:0                                    (e2e-designator-default4.log)
+SELFTEST_DESIGNATOR=1 → FAIL: the designator stored
+'{"oritech:target_position":[36,100,18]}', expected [36,100,19] → EXIT:1
+SELFTEST_LASER=1 → FAIL: OUT0 is 'oritech:raw_nickel x1', expected
+'oritech:raw_nickel x2' → EXIT:1
+```
+
+Fail-capable five ways: air stores nothing (parsed stack), the stored
+position is parsed verbatim off the stack, the arm's parsed TARGET is the
+drill, the drill stays unassembled through the store click (the off-hand
+counterfactual of run 2), and both selftests. The generator-fed transfer
+(LD: one raw nickel for exactly 20,480 FE through the designator-aimed
+arm, no `/oritech target` and no prime in the leg; LE's frozen one-coal
+accounting) is slice 16's, unchanged. No screenshot: the run is
+`--offscreen` headless parsed assertions, as every slice here.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `oritech:target_designator` item | tested | LA0 below: air stores nothing, drill click stores `[36, 100, 18]` parsed from the held stack, arm click aims (parsed TARGET) |
+| `/oritech target` harness aim | superseded in the leg | slice 16 deviation 2 closed for the player path: LA–LE run with no `/oritech target` anywhere; the command remains as a harness control beside `energy|fluid|slot` |
+| laser mining / hunter / budding behaviours, arm addons + redstone gate | not ported | slice 16 deviations 3/7, unchanged |
+| deep drill (0.2.23) / ores / refinery legs | tested (unchanged) | DA–DE and the slice-1…14 scenario green in the same run |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged, not re-litigated |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.25)
+
+> The Target Designator aims the Enderic Laser arm: clicking any block
+> stores its position on the designator stack as `oritech:target_position`,
+> clicking the arm then aims it there, and clicking air stores nothing.
+> The laser leg now runs on clicks alone — a generator-fed arm aimed by
+> two designator clicks drills one raw nickel for exactly 20,480 FE with
+> no `/oritech target` command anywhere in it. The hunter, drone-port and
+> power-pole designator branches are not ported (no such blocks or addons
+> here), and the item has no crafting recipe until the computing chain
+> lands. Package 441,912 B, sha256
+> `cc892fe4157b5ef0659493593cc8fed41270577229c5719d74d3c3561c7fc3f3`.
+
+## Next slice
+
+**The laser arm's mining behaviour — decide by surface first.** Gap line:
+slice 16 deviation 3 (explicit aim only; the arm's other behaviours —
+mining blocks into its three slots, energizing budding blocks, the hunter
+mode — are not ported, so a target with no FE buffer is inert here where
+upstream would mine it). It fits the tier because it is the same machines
+shape on the same rig: the arm already ticks assembled-only, its three
+slots are declared (inert), and upstream's mining cost/target advance are
+pure rules in `LaserArmBlockEntity` (`findNextBlockBreakTarget`,
+`fireAtBlocks`, `blockBreakEnergyBase`/`blockBreakHardnessExponentialFactor`
+in `OritechConfig`) that the next agent reads from the tree before coding.
+The in-game assertion that would prove it: a generator-fed assembled arm
+aimed (by designator clicks) at a lone placed stone block mines it —
+parsed `/oritech info` shows `minecraft:stone x1` in the arm's first slot
+and the target cell reads `minecraft:air`, with the arm's buffer falling
+by exactly the jar's mining cost for that block's hardness; a target with
+no buffer stays inert for the FE path (LC's control, re-read), and
+`SELFTEST_…` inverting the mined count fails EXIT:1.
+
