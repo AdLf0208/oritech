@@ -2903,7 +2903,7 @@ pub const DEEP_DRILL_CAPACITY: i32 = 20_000;
 /// returns 0, so no cable insert moves FE in; the drill is fed by enderic laser
 /// arms (`LaserArmBlockBehavior` inserts through `insertIgnoringLimit`, which
 /// bypasses the limit). The port declares the same 0 — the Atomic Forge's shape —
-/// and the laser arm is an unported family (notes.md, slice 15).
+/// and slice 16 feeds it through the laser arm's saved-buffer write.
 pub const DEEP_DRILL_MAX_INSERT: i32 = 0;
 /// `DeepDrillConfig.energyPerStep` (`OritechConfig.java:422`): FE per work step.
 pub const DEEP_DRILL_ENERGY_PER_STEP: i32 = 1024;
@@ -3113,6 +3113,84 @@ impl DeepDrill {
             cost,
         )
     }
+}
+
+// ---------------------------------------------------------------------------
+// Slice 16: the Enderic Laser arm (`oritech:laser_arm_block`)
+// ---------------------------------------------------------------------------
+
+/// `OritechConfig.LaserArmConfig.energyCapacity` (`OritechConfig.java:405`).
+pub const LASER_ARM_CAPACITY: i32 = 20_000;
+/// `OritechConfig.LaserArmConfig.maxEnergyInsertion` (`:406`, `128 * 8`): the
+/// most one neighbour insert may move into the arm's buffer.
+pub const LASER_ARM_MAX_INSERT: i32 = 1024;
+/// `OritechConfig.LaserArmConfig.energyPerTick` (`:407`): what one firing
+/// costs, at addon speed 1 (`energyRequiredToFire`, `LaserArmBlockEntity.java:506-508`).
+pub const LASER_ARM_ENERGY_PER_TICK: i32 = 128;
+/// `OritechConfig.LaserArmConfig.range` (`:410`): the most Manhattan distance
+/// the arm may target (`trySetNewTarget`, `LaserArmBlockEntity.java:535-539`).
+pub const LASER_ARM_RANGE: i32 = 128;
+/// `LaserArmBlockEntity`'s inventory (`:92`, `new SimpleInventoryStorage(3, …)`):
+/// three slots, which hold what the arm mines upstream.
+pub const LASER_ARM_SLOTS: usize = 3;
+/// `LaserArmBlockEntity.getCorePositions` (`:656-660`): one core.
+pub const LASER_ARM_CORE_OFFSET: [i32; 3] = [1, 0, 0];
+
+/// Which insert rule a laser target takes: the registered
+/// `transferPowerBehavior` (`LaserArmBlockBehavior.java:67-106`, registered for
+/// the Atomic Forge, the Deep Drill and the Enchantment Catalyst at `:107-109`)
+/// inserts ignoring the target's own limit, while the generic capability path
+/// (`:35`, `DynamicEnergyStorage.insert`) respects it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaserFeed {
+    IgnoringLimit,
+    Limited,
+}
+
+/// One firing tick of the arm at a target that holds FE: `(moved, cost)` —
+/// what lands in the target and what the arm pays. Upstream fires only with at
+/// least `energyRequiredToFire()` stored (`LaserArmBlockEntity.serverTick`,
+/// `:161`); the transfer is the room left in the target (none when full, or
+/// when its capacity is at most 1) capped at one firing's worth, and for a
+/// `Limited` target also at its per-insert limit; the arm then pays the whole
+/// firing cost whenever anything moved (`fireAtBlocks`, `:181-183` deducts
+/// `energyRequiredToFire()` in full).
+#[must_use]
+pub fn laser_transfer(
+    arm_energy: i32,
+    target_energy: i32,
+    target_capacity: i32,
+    target_max_insert: i32,
+    feed: LaserFeed,
+) -> (i32, i32) {
+    if arm_energy < LASER_ARM_ENERGY_PER_TICK || target_capacity <= 1 {
+        return (0, 0);
+    }
+    let room = target_capacity - target_energy.max(0);
+    if room <= 0 {
+        return (0, 0);
+    }
+    let mut moved = room.min(LASER_ARM_ENERGY_PER_TICK);
+    if feed == LaserFeed::Limited {
+        moved = moved.min(target_max_insert.max(0));
+    }
+    if moved <= 0 {
+        (0, 0)
+    } else {
+        (moved, LASER_ARM_ENERGY_PER_TICK)
+    }
+}
+
+/// Whether `target` is within aiming range of `arm`: Manhattan distance at
+/// most [`LASER_ARM_RANGE`] (`trySetNewTarget`, `:535-539`).
+#[must_use]
+pub fn laser_in_range(arm: [i32; 3], target: [i32; 3]) -> bool {
+    arm.iter()
+        .zip(target.iter())
+        .map(|(from, to)| i64::from(*to) - i64::from(*from))
+        .map(i64::abs)
+        .sum::<i64>()
+        <= i64::from(LASER_ARM_RANGE)
 }
 
 #[cfg(test)]
@@ -6123,5 +6201,129 @@ mod tests {
         );
         assert_eq!(starved.progress, 3);
         assert_eq!(starved.energy, DEEP_DRILL_ENERGY_PER_STEP - 1);
+    }
+
+    // -- slice 16: the Enderic Laser arm -------------------------------------
+
+    #[test]
+    fn the_laser_arm_config_is_the_jars() {
+        // `OritechConfig.LaserArmConfig` (`OritechConfig.java:393-411`).
+        assert_eq!(LASER_ARM_CAPACITY, 20_000);
+        assert_eq!(LASER_ARM_MAX_INSERT, 128 * 8);
+        assert_eq!(LASER_ARM_ENERGY_PER_TICK, 128);
+        assert_eq!(LASER_ARM_RANGE, 128);
+        assert_eq!(LASER_ARM_SLOTS, 3);
+        assert_eq!(LASER_ARM_CORE_OFFSET, [1, 0, 0]);
+    }
+
+    #[test]
+    fn a_fed_arm_fires_128_fe_into_the_drill_past_its_zero_insert_limit() {
+        // `transferPowerBehavior` (`LaserArmBlockBehavior.java:82-85`): the
+        // Deep Drill's storage takes `insertIgnoringLimit`, so its declared
+        // 0 insert (`getMaxRfInput()`) does not stop the laser.
+        assert_eq!(
+            laser_transfer(
+                LASER_ARM_CAPACITY,
+                0,
+                DEEP_DRILL_CAPACITY,
+                DEEP_DRILL_MAX_INSERT,
+                LaserFeed::IgnoringLimit
+            ),
+            (LASER_ARM_ENERGY_PER_TICK, LASER_ARM_ENERGY_PER_TICK)
+        );
+    }
+
+    #[test]
+    fn a_limited_target_takes_at_most_its_own_insert_limit() {
+        // The generic capability path (`LaserArmBlockBehavior.java:97`):
+        // `DynamicEnergyStorage.insert` caps at `maxInsert` per call.
+        assert_eq!(
+            laser_transfer(20_000, 0, 25_000, 256, LaserFeed::Limited),
+            (128, 128),
+            "a 256-limit target takes the whole firing"
+        );
+        assert_eq!(
+            laser_transfer(20_000, 0, 25_000, 32, LaserFeed::Limited),
+            (32, 128),
+            "a 32-limit target takes 32 and the arm still pays for the firing"
+        );
+        assert_eq!(
+            laser_transfer(20_000, 0, 25_000, 0, LaserFeed::Limited),
+            (0, 0),
+            "a 0-limit limited target takes nothing and costs nothing"
+        );
+    }
+
+    #[test]
+    fn a_nearly_full_target_takes_only_its_room_but_the_firing_costs_in_full() {
+        // `fireAtBlocks` deducts `energyRequiredToFire()` whenever the
+        // behavior fired (`LaserArmBlockEntity.java:181-183`), even when only
+        // the target's last room moved.
+        assert_eq!(
+            laser_transfer(
+                20_000,
+                19_950,
+                DEEP_DRILL_CAPACITY,
+                0,
+                LaserFeed::IgnoringLimit
+            ),
+            (50, 128)
+        );
+    }
+
+    #[test]
+    fn a_full_or_degenerate_target_and_an_unfed_arm_move_nothing() {
+        // `insertAmount <= 0 || capacity <= 1` refuses (`:79`); the server
+        // tick refuses below one firing's worth (`:161`).
+        assert_eq!(
+            laser_transfer(20_000, 20_000, 20_000, 0, LaserFeed::IgnoringLimit),
+            (0, 0),
+            "a full drill takes nothing"
+        );
+        assert_eq!(
+            laser_transfer(20_000, 0, 1, 0, LaserFeed::IgnoringLimit),
+            (0, 0),
+            "a capacity of one is degenerate"
+        );
+        assert_eq!(
+            laser_transfer(127, 0, 20_000, 0, LaserFeed::IgnoringLimit),
+            (0, 0),
+            "127 FE cannot fire"
+        );
+        assert_eq!(
+            laser_transfer(128, 0, 20_000, 0, LaserFeed::IgnoringLimit),
+            (128, 128),
+            "128 FE fires exactly once"
+        );
+    }
+
+    #[test]
+    fn repeated_firings_drain_the_arm_by_exactly_what_the_drill_takes() {
+        // Ten firings into an empty drill: 1,280 FE moved, 1,280 paid.
+        let mut arm = 20_000;
+        let mut drill = 0;
+        for _ in 0..10 {
+            let (moved, cost) =
+                laser_transfer(arm, drill, DEEP_DRILL_CAPACITY, 0, LaserFeed::IgnoringLimit);
+            arm -= cost;
+            drill += moved;
+        }
+        assert_eq!(arm, 20_000 - 10 * 128);
+        assert_eq!(drill, 10 * 128);
+    }
+
+    #[test]
+    fn the_laser_range_is_the_jars_128_manhattan() {
+        assert!(laser_in_range([30, 100, 18], [36, 100, 18]));
+        assert!(
+            laser_in_range([0, 100, 0], [128, 100, 0]),
+            "128 is in range"
+        );
+        assert!(!laser_in_range([0, 100, 0], [129, 100, 0]), "129 is not");
+        assert!(
+            !laser_in_range([0, 100, 0], [64, 164, 1]),
+            "64+64+1 exceeds 128 manhattan"
+        );
+        assert!(laser_in_range([0, 100, 0], [0, 100, 0]));
     }
 }

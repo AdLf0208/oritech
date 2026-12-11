@@ -32,19 +32,21 @@ use crate::runtime::{
     FURNACE_MAX_INSERT, FURNACE_SPEED, FluidInput, Foundry, FoundryRecipe, Furnace,
     GENERATOR_CAPACITY, GENERATOR_MAX_EXTRACT, GRINDER_CAPACITY, GRINDER_CORE_OFFSETS,
     GRINDER_ENERGY_PER_TICK, GRINDER_MAX_INSERT, GRINDER_OUTPUTS, GRINDER_SLOTS, Generator,
-    Grinder, GrinderInstall, GrinderRecipe, LAVA_CAPACITY, LAVA_CORE_OFFSET, LAVA_ENERGY_PER_TICK,
-    LAVA_MAX_EXTRACT, LAVA_TANK, LavaGenRecipe, LavaGenerator, MACHINE_ENERGY_PER_TICK,
-    PULVERIZER_CAPACITY, PULVERIZER_MAX_INSERT, Pulverizer, PulverizerRecipe, REDSTONE_ADDON,
-    REFINERY_CAPACITY, REFINERY_CORE_OFFSETS, REFINERY_ENERGY_PER_TICK, REFINERY_MAX_INSERT,
+    Grinder, GrinderInstall, GrinderRecipe, LASER_ARM_CAPACITY, LASER_ARM_CORE_OFFSET,
+    LASER_ARM_ENERGY_PER_TICK, LASER_ARM_MAX_INSERT, LASER_ARM_RANGE, LASER_ARM_SLOTS,
+    LAVA_CAPACITY, LAVA_CORE_OFFSET, LAVA_ENERGY_PER_TICK, LAVA_MAX_EXTRACT, LAVA_TANK, LaserFeed,
+    LavaGenRecipe, LavaGenerator, MACHINE_ENERGY_PER_TICK, PULVERIZER_CAPACITY,
+    PULVERIZER_MAX_INSERT, Pulverizer, PulverizerRecipe, REDSTONE_ADDON, REFINERY_CAPACITY,
+    REFINERY_CORE_OFFSETS, REFINERY_ENERGY_PER_TICK, REFINERY_MAX_INSERT,
     REFINERY_MODULE_CORE_OFFSETS, REFINERY_SLOTS, REFINERY_TANK_CAPACITIES, RecipeResult, Refinery,
     RefineryRecipe, SmeltingRecipe, Step, TankAfter, Work, addon_names, addon_settings,
     addon_slots, after_consuming, after_draining, atomic_forge_charge, can_output,
     centrifuge_can_run_where, centrifuge_install_where, centrifuge_output_fits, clamp_energy,
     cooler_output_fits, core_quality, craft_plan, efficiency_multiplier, energy_usage,
     first_node_in_column, generator_burn_ticks, generator_output, grinder_install,
-    grinder_output_fits, insert_slot, is_fuel, lava_output_targets, output_fits, processing_ticks,
-    redstone_disables, refinery_add_outputs, refinery_can_output, refinery_item_multiplier,
-    refinery_outputs, speed_multiplier, tank_matches_where,
+    grinder_output_fits, insert_slot, is_fuel, laser_in_range, laser_transfer, lava_output_targets,
+    output_fits, processing_ticks, redstone_disables, refinery_add_outputs, refinery_can_output,
+    refinery_item_multiplier, refinery_outputs, speed_multiplier, tank_matches_where,
 };
 
 use crate::json::Value;
@@ -164,6 +166,12 @@ pub(crate) const DEEP_DRILL: &str = "oritech:deep_drill_block";
 pub(crate) const DEEP_DRILL_RECIPE: &str = "oritech:deep_drill";
 /// `BlockEntitiesContent.DEEP_DRILL_ENTITY` (the block entity type).
 pub(crate) const DEEP_DRILL_TYPE: &str = "deep_drill";
+/// The Enderic Laser arm (`BlockContent.LASER_ARM_BLOCK`) — slice 16. Its
+/// firing cost is the config's `energyPerTick`, and it feeds the Deep Drill
+/// (and the Atomic Forge) past their insert limits.
+pub(crate) const LASER_ARM: &str = "oritech:laser_arm_block";
+/// `BlockEntitiesContent.LASER_ARM_ENTITY` (the block entity type).
+pub(crate) const LASER_ARM_TYPE: &str = "laser_arm";
 
 /// The refinery's four tanks from its saved `fluids` list: entry `i` is tank
 /// `i`, clamped to that tank's capacity, `None` when empty or absent. This is
@@ -261,6 +269,10 @@ const KEY_BURST: &str = "oritech.addon_burst";
 /// `MachineBlockEntity.disabledViaRedstone`'s own key (`saveAdditional`'s
 /// `nbt.putBoolean("oritech.redstone", …)`); a vanilla boolean is a `Byte`.
 const KEY_REDSTONE: &str = "oritech.redstone";
+/// The laser arm's aim (`LaserArmBlockEntity.saveAdditional`'s
+/// `target_position` long upstream; a three-int list here, the port's saved
+/// shape for a position).
+const KEY_TARGET: &str = "target_position";
 
 /// Rebuild the parsed recipe cache this often (ticks); a `/reload` lands within
 /// two seconds, and the pure parser cost is paid once.
@@ -403,6 +415,10 @@ pub(crate) fn container(block: &str) -> Option<ModContainer> {
         // `DeepDrillEntity.createInventoryStorage` (`new SimpleInventoryStorage(1, …)`):
         // one slot, the output only — the node block below is the input.
         DEEP_DRILL => (DEEP_DRILL_SLOTS, vec![], vec![0]),
+        // `LaserArmBlockEntity.inventory` (`new SimpleInventoryStorage(3, …)`):
+        // three slots holding what the arm mines; this slice's mined-block
+        // behaviour is not ported, so no slot takes an insert on a click.
+        LASER_ARM => (LASER_ARM_SLOTS, vec![], vec![0, 1, 2]),
         _ => return None,
     };
     Some(ModContainer {
@@ -442,6 +458,10 @@ pub(crate) fn battery(block: &str) -> Option<ModEnergyBuffer> {
         // `DeepDrillConfig` + `getMaxRfInput()`: 20,000 capacity, 0 insert (the
         // laser arm feeds it past the limit), 0 extract.
         DEEP_DRILL => (DEEP_DRILL_CAPACITY, DEEP_DRILL_MAX_INSERT, 0),
+        // `LaserArmConfig`: 20,000 capacity, 1,024 (`128 * 8`) insert, 0
+        // extract (`DynamicEnergyStorage(capacity, insertRate, 0, …)`,
+        // `LaserArmBlockEntity.java:90`).
+        LASER_ARM => (LASER_ARM_CAPACITY, LASER_ARM_MAX_INSERT, 0),
         _ => return None,
     };
     Some(ModEnergyBuffer {
@@ -1141,6 +1161,63 @@ pub(crate) struct DeepDrillView<'a> {
     pub(crate) core: Option<(&'a str, i32)>,
     pub(crate) node: Option<&'a str>,
     pub(crate) output: Option<(&'a str, u32)>,
+}
+
+/// The Enderic Laser arm saved in a block entity's compound: its buffer, the
+/// block position it aims at and the one-core multiblock facts.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct LaserArmSaved {
+    /// The buffer the arm fires from (the API 142 `energy` int).
+    pub(crate) energy: i32,
+    /// `currentTarget` upstream: the aimed block position, if any.
+    pub(crate) target: Option<[i32; 3]>,
+    /// The assembly: assembled flag, core offset, core quality.
+    pub(crate) assembly: Assembly,
+}
+
+/// The laser arm saved in a block entity's compound; a fresh one is empty,
+/// unassembled and aiming nowhere.
+pub(crate) fn laser_arm_state(nbt: &Compound, capacity: i32) -> LaserArmSaved {
+    let target = match nbt.get(&KEY_TARGET.into()) {
+        Some(Tag::List(entries)) if entries.len() == 3 => entries
+            .iter()
+            .map(|entry| match entry {
+                Tag::Int(value) => Some(*value),
+                _ => None,
+            })
+            .collect::<Option<Vec<i32>>>()
+            .map(|ints| [ints[0], ints[1], ints[2]]),
+        _ => None,
+    };
+    LaserArmSaved {
+        energy: clamp_energy(read_int(nbt, KEY_ENERGY), capacity),
+        target,
+        assembly: multiblock_state(nbt),
+    }
+}
+
+/// Write the laser arm's tick result back.
+pub(crate) fn store_laser_arm(nbt: &mut Compound, saved: &LaserArmSaved) {
+    write_int(nbt, KEY_ENERGY, saved.energy);
+    match saved.target {
+        Some(pos) => {
+            nbt.insert(
+                KEY_TARGET.into(),
+                Tag::List(pos.iter().map(|value| Tag::Int(*value)).collect()),
+            );
+        }
+        None => {
+            nbt.remove(&KEY_TARGET.into());
+        }
+    }
+    store_multiblock(nbt, &saved.assembly);
+}
+
+/// What the readout prints about a laser arm: its saved state, its core and
+/// the position it aims at.
+pub(crate) struct LaserArmView<'a> {
+    pub(crate) saved: &'a LaserArmSaved,
+    pub(crate) core: Option<(&'a str, i32)>,
 }
 
 /// The Atomic Forge saved in a block entity's compound: the charge-gated machine
@@ -3122,6 +3199,38 @@ pub(crate) fn tick_deep_drill(
     resized || step != Step::Idle || saved != before
 }
 
+/// One server tick of the Enderic Laser arm: the one-core assembly gate, then
+/// queue this tick's firing for `level_tick_post` (where the target block
+/// entity is in the world and its buffer can be written past its insert
+/// limit, the generator push's shape). The firing itself is
+/// [`fire_lasers`]; this tick only decides that one is due.
+pub(crate) fn tick_laser_arm(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    nbt: &mut Compound,
+    items: &mut Vec<Option<ItemStack>>,
+) -> bool {
+    let resized = items.len() != LASER_ARM_SLOTS;
+    if resized {
+        items.resize(LASER_ARM_SLOTS, None);
+    }
+    let before = laser_arm_state(nbt, LASER_ARM_CAPACITY);
+    let mut saved = before.clone();
+    recheck_cores(&*host, level, pos, &mut saved.assembly);
+    // `serverTick` (`LaserArmBlockEntity.java:157-171`): an unassembled arm
+    // returns, and an assembled one fires only with a firing's worth stored.
+    // The firing waits for `level_tick_post` (`fire_lasers`).
+    if saved.assembly.assembled
+        && saved.target.is_some()
+        && saved.energy >= LASER_ARM_ENERGY_PER_TICK
+    {
+        queue_laser(level, pos);
+    }
+    store_laser_arm(nbt, &saved);
+    resized || saved != before
+}
+
 /// The grinder's three output slots, as `grinder_output_fits` reads them.
 fn grinder_outputs(host: &dyn Host, items: &[Option<ItemStack>]) -> [Option<(String, i32)>; 3] {
     let slot = |index: usize| {
@@ -3415,6 +3524,111 @@ fn queue_push(level: LevelRef, pos: [i32; 3]) {
     }
 }
 
+/// Laser arms queued for a firing at `level_tick_post`, by level: the arm's
+/// own block entity is out of the world during its tick, so — like the
+/// generator push — the transfer waits for where both blocks are in the world.
+static LASER_PUSH: Mutex<Vec<(LevelRef, [i32; 3])>> = Mutex::new(Vec::new());
+
+fn queue_laser(level: LevelRef, pos: [i32; 3]) {
+    let mut queue = LASER_PUSH
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    if !queue
+        .iter()
+        .any(|(queued, at)| *queued == level && *at == pos)
+    {
+        queue.push((level, pos));
+    }
+}
+
+/// Fire every queued laser arm once, at `level_tick_post` after the
+/// generators have pushed: read the arm's saved aim and buffer, read the
+/// target's buffer, and move one firing's worth through the pure
+/// [`laser_transfer`] rule — past the target's insert limit for a registered
+/// consumer (the Deep Drill, the Atomic Forge), within it for any other
+/// machine this package declares a buffer for. The drill's limit cannot be
+/// honoured through the capability (a 0 insert takes nothing,
+/// `native_energy.rs`'s `insert_amount`), so the write is the target's saved
+/// `energy` int through `merge_data` — upstream's `insertIgnoringLimit` on
+/// the same buffer.
+fn fire_lasers(host: &mut dyn ServerHost, level: LevelRef, arms: Vec<[i32; 3]>) {
+    for pos in arms {
+        let Some(name) = block_at(&*host, level, pos) else {
+            continue;
+        };
+        if name != LASER_ARM {
+            continue;
+        }
+        let Some(entity) = host.block_entity(level, pos) else {
+            continue;
+        };
+        let Some(nbt) = entity.data(&*host) else {
+            continue;
+        };
+        let mut saved = laser_arm_state(&nbt, LASER_ARM_CAPACITY);
+        recheck_cores(&*host, level, pos, &mut saved.assembly);
+        if !saved.assembly.assembled {
+            continue;
+        }
+        let Some(target) = saved.target else {
+            continue;
+        };
+        // `trySetNewTarget` (`:535-539`): air and anything past the range is
+        // never fired at; the arm itself is no target either.
+        if target == pos || !laser_in_range(pos, target) {
+            continue;
+        }
+        let Some(target_name) = block_at(&*host, level, target) else {
+            continue;
+        };
+        if target_name == "minecraft:air" {
+            continue;
+        }
+        let Some(buffer) = battery(&target_name) else {
+            // No declared buffer upstream's generic path could find either:
+            // the arm's block-breaking behaviour is not ported (notes.md).
+            continue;
+        };
+        // The two registered consumers take the firing past their limits
+        // (`LaserArmBlockBehavior.java:107-108`); every other machine here
+        // takes it within its own insert rate, as the capability would.
+        let feed = if matches!(target_name.as_str(), DEEP_DRILL | ATOMIC) {
+            LaserFeed::IgnoringLimit
+        } else {
+            LaserFeed::Limited
+        };
+        let Some(target_entity) = host.block_entity(level, target) else {
+            continue;
+        };
+        let Some(target_nbt) = target_entity.data(&*host) else {
+            continue;
+        };
+        let target_energy = clamp_energy(read_int(&target_nbt, KEY_ENERGY), buffer.capacity);
+        let (moved, cost) = laser_transfer(
+            saved.energy,
+            target_energy,
+            buffer.capacity,
+            buffer.max_insert,
+            feed,
+        );
+        if moved == 0 {
+            continue;
+        }
+        let mut patch = Compound::new();
+        write_int(
+            &mut patch,
+            KEY_ENERGY,
+            (target_energy + moved).min(buffer.capacity),
+        );
+        if target_entity.merge_data(host, patch) != Ok(true) {
+            continue;
+        }
+        let mut patch = Compound::new();
+        write_int(&mut patch, KEY_ENERGY, (saved.energy - cost).max(0));
+        let _ = entity.merge_data(host, patch);
+    }
+}
+
 /// The `Direction` a face normal names.
 fn direction(normal: [i32; 3]) -> Option<Direction> {
     Direction::ALL
@@ -3437,7 +3651,13 @@ pub(crate) fn on_level_tick_post(host: &mut dyn ServerHost, level: LevelRef) {
         let mut queue = PUSH.lock().unwrap_or_else(|poison| poison.into_inner());
         std::mem::take(&mut *queue)
     };
-    if queued.is_empty() {
+    let lasers = {
+        let mut queue = LASER_PUSH
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        std::mem::take(&mut *queue)
+    };
+    if queued.is_empty() && lasers.is_empty() {
         return;
     }
     let mut later = Vec::new();
@@ -3481,6 +3701,27 @@ pub(crate) fn on_level_tick_post(host: &mut dyn ServerHost, level: LevelRef) {
         PUSH.lock()
             .unwrap_or_else(|poison| poison.into_inner())
             .extend(later);
+    }
+    // The generators have pushed this tick; the queued laser arms fire into
+    // their targets now, so a generator beside an arm feeds that same tick's
+    // firing. Arms queued for another level keep their place.
+    let mut mine = Vec::new();
+    let mut later_lasers = Vec::new();
+    for (queued_level, arm) in lasers {
+        if queued_level == level {
+            mine.push(arm);
+        } else {
+            later_lasers.push((queued_level, arm));
+        }
+    }
+    if !mine.is_empty() {
+        fire_lasers(host, level, mine);
+    }
+    if !later_lasers.is_empty() {
+        LASER_PUSH
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .extend(later_lasers);
     }
 }
 
@@ -3785,6 +4026,17 @@ pub(crate) fn right_click(host: HostSide<'_>, event: &mut RightClickBlockEvent<'
         say(server, click.player, &message);
         return Flow::Cancel;
     }
+    if name == LASER_ARM {
+        // No input slot: the arm is fed by a neighbour's FE and aimed with
+        // `/oritech target` (upstream's designator item, not ported). A held
+        // core or addon was already handled above.
+        let held_id = held.item().id(&*server);
+        let message = format!(
+            "{held_id} has nowhere to go: the laser arm takes no items (aim it with /oritech target)"
+        );
+        say(server, click.player, &message);
+        return Flow::Cancel;
+    }
     if name == GENERATOR {
         if !is_fuel(burn_time(&*server, &held)) {
             let message = format!("{} is not a fuel", held.item().id(&*server));
@@ -3821,6 +4073,7 @@ fn core_offsets_for(block: &str) -> Option<&'static [[i32; 3]]> {
         ATOMIC => Some(&ATOMIC_CORE_OFFSETS),
         REFINERY => Some(&REFINERY_CORE_OFFSETS),
         DEEP_DRILL => Some(&DEEP_DRILL_CORE_OFFSETS),
+        LASER_ARM => Some(&[LASER_ARM_CORE_OFFSET]),
         _ => None,
     }
 }
@@ -4349,6 +4602,20 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                 time,
             ))
         }
+        LASER_ARM => {
+            let saved = laser_arm_state(&nbt, LASER_ARM_CAPACITY);
+            let core = core_view(&*host, level, pos, &saved.assembly);
+            Some(laser_line(
+                pos,
+                &LaserArmView {
+                    saved: &saved,
+                    core: core.as_ref().map(|(id, quality)| (id.as_str(), *quality)),
+                },
+                LASER_ARM_CAPACITY,
+                &AddonView::of(&[], Burst::default(), 0, false),
+                time,
+            ))
+        }
         other => Some(format!("{pos:?} is a {other}, not an Oritech machine.")),
     }
 }
@@ -4376,6 +4643,7 @@ pub(crate) fn set_energy(host: &mut dyn ServerHost, pos: [i32; 3], amount: i32) 
         ATOMIC => ATOMIC_ACTIVE_CHARGE,
         REFINERY => REFINERY_CAPACITY,
         DEEP_DRILL => DEEP_DRILL_CAPACITY,
+        LASER_ARM => LASER_ARM_CAPACITY,
         _ => return None,
     };
     let entity = host.block_entity(level, pos)?;
@@ -4388,6 +4656,53 @@ pub(crate) fn set_energy(host: &mut dyn ServerHost, pos: [i32; 3], amount: i32) 
         .merge_data(host, patch)
         .ok()
         .map(|_| format!("{name} at {pos:?}: {energy}/{capacity} FE."))
+}
+
+/// `/oritech target <arm> <target>`: aim a laser arm at a block position, the
+/// harness route to upstream's designator item (which stores the clicked
+/// position on the held stack and applies it to the arm —
+/// `LaserTargetDesignator.useOn`). Answers the line to print, or `None` when
+/// no laser arm stands at `pos`.
+pub(crate) fn set_target(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    target: [i32; 3],
+) -> Option<String> {
+    let level = host.level(host.dimension())?;
+    let name = block_at(&*host, level, pos)?;
+    if name != LASER_ARM {
+        return None;
+    }
+    // `trySetNewTarget` (`LaserArmBlockEntity.java:525-556`): air and
+    // anything past the range is refused; the previous aim is kept.
+    let refusal = if target == pos {
+        Some(format!("{name} at {pos:?} cannot target itself."))
+    } else if !laser_in_range(pos, target) {
+        Some(format!(
+            "{name} at {pos:?} cannot target {target:?}: past the {} block range.",
+            LASER_ARM_RANGE
+        ))
+    } else {
+        match block_at(&*host, level, target) {
+            Some(found) if found != "minecraft:air" => None,
+            _ => Some(format!(
+                "{name} at {pos:?} cannot target {target:?}: air holds no target."
+            )),
+        }
+    };
+    if let Some(line) = refusal {
+        return Some(line);
+    }
+    let entity = host.block_entity(level, pos)?;
+    let mut patch = Compound::new();
+    patch.insert(
+        KEY_TARGET.into(),
+        Tag::List(target.iter().map(|value| Tag::Int(*value)).collect()),
+    );
+    entity
+        .merge_data(host, patch)
+        .ok()
+        .map(|_| format!("{name} at {pos:?}: target {target:?}."))
 }
 
 /// `/oritech slot <pos> <slot> <count> <item>`: write one slot of a machine's
@@ -4528,6 +4843,10 @@ pub(crate) fn reset_world_state() {
         .unwrap_or_else(|poison| poison.into_inner()) = None;
     RECIPE_TICKS.store(0, Ordering::Relaxed);
     PUSH.lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .clear();
+    LASER_PUSH
+        .lock()
         .unwrap_or_else(|poison| poison.into_inner())
         .clear();
 }
@@ -4857,6 +5176,36 @@ pub(crate) fn deep_drill_line(
         saved.machine.progress,
         view.node.unwrap_or("none"),
         slot_text(view.output),
+        addons.text(),
+    )
+}
+
+/// The Enderic Laser arm's line: the buffer, the one-core assembly and the
+/// aimed position (`none` until aimed).
+pub(crate) fn laser_line(
+    pos: [i32; 3],
+    view: &LaserArmView<'_>,
+    capacity: i32,
+    addons: &AddonView,
+    t: i64,
+) -> String {
+    let saved = view.saved;
+    let (core, quality) = view
+        .core
+        .map_or(("empty", 0), |(id, quality)| (id, quality));
+    let target = saved
+        .target
+        .map_or_else(|| "none".to_owned(), |aim| format!("{aim:?}"));
+    format!(
+        "Enderic Laser at {pos:?}: {}/{} FE, assembled {} core {core} quality {quality}, \
+         target {target}, {}, t={t}",
+        saved.energy,
+        capacity,
+        if saved.assembly.assembled {
+            "yes"
+        } else {
+            "no"
+        },
         addons.text(),
     )
 }
@@ -7086,6 +7435,7 @@ mod tests {
             GRINDER_RECIPE,
             ATOMIC_RECIPE,
             REFINERY_RECIPE,
+            DEEP_DRILL_RECIPE,
         ];
         for (path, recipe) in carried_recipes() {
             let kind = recipe["type"].as_str().unwrap_or_default();
@@ -7115,6 +7465,7 @@ mod tests {
             "GRINDER_RECIPE",
             "ATOMIC_RECIPE",
             "REFINERY_RECIPE",
+            "DEEP_DRILL_RECIPE",
         ];
         for constant in constants {
             let call = format!("register_recipe_type(support::{constant})");
@@ -7525,6 +7876,101 @@ mod tests {
             line,
             "Deep Drill at [36, 100, 18]: 0/20000 FE, assembled no core empty quality 0, \
              progress 0 recipe none, node none, out oritech:raw_nickel x1, addons none, t=7"
+        );
+    }
+
+    // Slice 16: the Enderic Laser arm (`oritech:laser_arm_block`)
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn the_laser_arm_declares_three_slots_its_jar_buffer_and_one_core() {
+        // `LaserArmBlockEntity`: `SimpleInventoryStorage(3)`, the
+        // `LaserArmConfig` buffer (20,000 / 1,024 / 0), one core at (1, 0, 0).
+        let holder = container(LASER_ARM).expect("the laser arm has a container");
+        assert_eq!(holder.slots, LASER_ARM_SLOTS, "three slots");
+        assert_eq!(holder.inputs, Vec::<usize>::new(), "no input slot");
+        assert_eq!(holder.outputs, vec![0, 1, 2]);
+        let energy = battery(LASER_ARM).expect("the laser arm has a buffer");
+        assert_eq!(energy.capacity, LASER_ARM_CAPACITY);
+        assert_eq!(energy.capacity, 20_000, "the jar's energyCapacity");
+        assert_eq!(energy.max_insert, LASER_ARM_MAX_INSERT);
+        assert_eq!(energy.max_insert, 1024, "the jar's maxEnergyInsertion");
+        assert_eq!(energy.max_extract, 0, "the arm gives no energy out");
+        assert_eq!(energy.insert_faces, [true; 6], "a generator may fill it");
+        assert_eq!(
+            core_offsets_for(LASER_ARM),
+            Some(&[LASER_ARM_CORE_OFFSET][..]),
+            "one core assembles it"
+        );
+        assert_eq!(LASER_ARM_CORE_OFFSET, [1, 0, 0]);
+        assert!(fluids(LASER_ARM).is_none(), "the laser arm has no tank");
+    }
+
+    #[test]
+    fn the_laser_arms_state_reads_back_from_the_compound_it_wrote() {
+        let mut nbt = Compound::new();
+        let fresh = laser_arm_state(&nbt, LASER_ARM_CAPACITY);
+        assert_eq!(fresh, LaserArmSaved::default(), "a fresh arm aims nowhere");
+        let saved = LaserArmSaved {
+            energy: 1280,
+            target: Some([36, 100, 18]),
+            assembly: Assembly {
+                assembled: true,
+                cores: vec![LASER_ARM_CORE_OFFSET],
+                quality: 2.0,
+            },
+        };
+        store_laser_arm(&mut nbt, &saved);
+        assert_eq!(laser_arm_state(&nbt, LASER_ARM_CAPACITY), saved);
+        // A target that is not three ints reads as no aim, never a panic.
+        let mut bad = Compound::new();
+        bad.insert(
+            KEY_TARGET.into(),
+            Tag::List(vec![Tag::Int(36), Tag::Int(100)]),
+        );
+        assert_eq!(laser_arm_state(&bad, LASER_ARM_CAPACITY).target, None);
+    }
+
+    #[test]
+    fn the_laser_arm_line_prints_its_buffer_core_and_aim() {
+        let saved = LaserArmSaved {
+            energy: 1280,
+            target: Some([36, 100, 18]),
+            assembly: Assembly {
+                assembled: true,
+                cores: vec![LASER_ARM_CORE_OFFSET],
+                quality: 2.0,
+            },
+        };
+        let line = laser_line(
+            [30, 100, 18],
+            &LaserArmView {
+                saved: &saved,
+                core: Some(("oritech:machine_core_2", 2)),
+            },
+            LASER_ARM_CAPACITY,
+            &AddonView::none(),
+            424,
+        );
+        assert_eq!(
+            line,
+            "Enderic Laser at [30, 100, 18]: 1280/20000 FE, assembled yes core \
+             oritech:machine_core_2 quality 2, target [36, 100, 18], addons none, t=424"
+        );
+        let line = laser_line(
+            [30, 100, 18],
+            &LaserArmView {
+                saved: &LaserArmSaved::default(),
+                core: None,
+            },
+            LASER_ARM_CAPACITY,
+            &AddonView::none(),
+            7,
+        );
+        assert_eq!(
+            line,
+            "Enderic Laser at [30, 100, 18]: 0/20000 FE, assembled no core empty quality 0, \
+             target none, addons none, t=7"
         );
     }
 }

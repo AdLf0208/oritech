@@ -127,6 +127,7 @@ impl Hooks for Mod {
             support::ATOMIC,
             support::REFINERY,
             support::DEEP_DRILL,
+            support::LASER_ARM,
         ] {
             let key = registrar.block_key(block);
             if let Some(container) = support::container(block) {
@@ -187,6 +188,10 @@ impl Hooks for Mod {
             .block_entity_type(support::DEEP_DRILL_TYPE)
             .blocks(&[support::DEEP_DRILL])
             .build();
+        let laser_arm = registrar
+            .block_entity_type(support::LASER_ARM_TYPE)
+            .blocks(&[support::LASER_ARM])
+            .build();
         if let Err(error) = registrar.block_entity_part(&generator, GeneratorPart) {
             context.refuse(&error.to_string());
         }
@@ -223,6 +228,9 @@ impl Hooks for Mod {
         if let Err(error) = registrar.block_entity_part(&deep_drill, DeepDrillPart) {
             context.refuse(&error.to_string());
         }
+        if let Err(error) = registrar.block_entity_part(&laser_arm, LaserArmPart) {
+            context.refuse(&error.to_string());
+        }
     }
 
     /// `/oritech info|energy <x> <y> <z> [amount]`: the harness controls. Upstream
@@ -251,6 +259,13 @@ impl Hooks for Mod {
         // The item is a greedy `text` for the same `:` reason as the fluid.
         event.commands.push(Command::op(
             "oritech slot <pos:block_pos> <slot:integer> <count:integer> <item:text>",
+            2,
+        ));
+        // Aiming the laser arm: upstream's designator item stores the clicked
+        // position on the held stack and applies it to the arm it then clicks;
+        // the harness sets the same saved aim directly (notes.md, slice 16).
+        event.commands.push(Command::op(
+            "oritech target <pos:block_pos> <target:block_pos>",
             2,
         ));
     }
@@ -320,6 +335,20 @@ impl Hooks for Mod {
                 support::set_slot(host, *pos, *slot, *count, item.trim())
                     .unwrap_or_else(|| format!("{pos:?} has no Oritech container."))
             }
+            ["oritech", "target"] => {
+                let (
+                    Some(CommandArgumentValue::BlockPos(pos)),
+                    Some(CommandArgumentValue::BlockPos(target)),
+                ) = (
+                    event.command.argument("pos"),
+                    event.command.argument("target"),
+                )
+                else {
+                    return Flow::Continue;
+                };
+                support::set_target(host, *pos, *target)
+                    .unwrap_or_else(|| format!("{pos:?} is not a laser arm."))
+            }
             _ => return Flow::Continue,
         };
         let _ = host.commands().feedback(Text::literal(line));
@@ -375,6 +404,8 @@ struct AtomicPart;
 struct RefineryPart;
 /// The Deep Drill's block entity: the 26-core node-drilling machine.
 struct DeepDrillPart;
+/// The Enderic Laser arm's block entity: the one-core aimed FE transmitter.
+struct LaserArmPart;
 
 #[mod_api::horizon_part]
 impl BlockPart for GeneratorPart {}
@@ -774,6 +805,40 @@ impl BlockEntityPart for DeepDrillPart {
         let pos = event.pos;
         let mut nbt = std::mem::take(&mut event.entity.nbt);
         let changed = support::tick_deep_drill(host, level, pos, &mut nbt, &mut event.entity.items);
+        event.entity.nbt = nbt;
+        if !changed {
+            *event.reply = BlockEntityTickReply::Unchanged;
+        }
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for LaserArmPart {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for LaserArmPart {
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        Some(Compound::new())
+    }
+
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    /// One server tick: the one-core assembly gate, then queue the firing
+    /// (128 FE into the aimed machine) for `level_tick_post`, where the
+    /// target's buffer can be written past its insert limit.
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let Some(level) = support::in_place_level(host) else {
+            return;
+        };
+        let pos = event.pos;
+        let mut nbt = std::mem::take(&mut event.entity.nbt);
+        let changed = support::tick_laser_arm(host, level, pos, &mut nbt, &mut event.entity.items);
         event.entity.nbt = nbt;
         if !changed {
             *event.reply = BlockEntityTickReply::Unchanged;

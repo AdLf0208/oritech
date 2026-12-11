@@ -2,7 +2,7 @@
 # Cargo's package name and version are not the mod's.
 id = "oritech"
 name = "Oritech"
-version = "0.2.23"
+version = "0.2.24"
 description = """A port of Oritech 1.2.13 for Horizon, slices 1 to 10: the Basic Generator, the Pulverizer, the Powered
 Furnace multiblock, the Industrial Chiller, the Lava Generator, the machine addon system, the Control
 Unit Addon, the material and component chain, the Assembler, the Centrifuge and the Foundry. The generator burns any fuel the game's fuel table knows for 32 FE a tick into a 50,000 FE
@@ -59,7 +59,10 @@ drill are custom Java feature types this nightly cannot decode, so node worldgen
 since 0.2.23 the eleven resource-node blocks are carried and the Deep Drill (the jar's "Bedrock
 Extractor") drills a placed node: a controller plus twenty-six cores that spends 1,024 FE a step for
 twenty steps and grants the node's raw drop, a nickel node giving exactly one raw nickel for exactly
-20,480 FE, with the node block itself never consumed."""
+20,480 FE, with the node block itself never consumed. Since 0.2.24 the Enderic Laser arm feeds that
+drill: a controller plus one core, a 20,000 FE buffer, aimed at a machine it hands 128 FE a tick —
+past the drill's 0 insert limit, as upstream's laser transfer does — so a generator beside the arm
+drills one raw nickel for exactly 20,480 FE through the arm, with no cable able to feed the drill at all."""
 authors = ["Rearth", "AdLf0208"]
 # A native mod: Rust in src/, compiled by the launcher against the game build [native] pins, beside
 # the carried assets/ and data/. The id is the resource namespace and the only identity.

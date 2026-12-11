@@ -4344,3 +4344,218 @@ moving nothing, and `SELFTEST_…` inverting the count to
 FAIL/EXIT:1. If the surface stops it, the fallback family is the
 bio/fuel generators (the `fuelgen/` recipes, FINDINGS.md), same
 assertion shape.
+
+## Slice 16 — the Enderic Laser arm FE feed (0.2.24, SDK 11cd443)
+
+**The family:** slice 15's `## Next slice` above, taken as written —
+surface first, then the arm. Pin
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins `e59da909…`, class
+`content`, tier `deep`, delivered in the **machines** shape (a one-core
+multiblock controller, a declared FE buffer reached from its generator
+neighbour, a tick that queues one firing a tick). Version 0.2.23 →
+**0.2.24**. The drill's 0.2.23 legs (DA–DE) stay green in the same run;
+no `/oritech energy` prime touches the drill in the laser leg.
+
+### The jar's numbers (verified against the jar and the upstream tree)
+
+| Value | Upstream file | This port |
+|---|---|---|
+| capacity 20,000 FE, insert 1,024 (`128 * 8`), extract 0 | `OritechConfig.LaserArmConfig` (`OritechConfig.java:405-406`), storage at `LaserArmBlockEntity.java:90` | `LASER_ARM_CAPACITY`, `LASER_ARM_MAX_INSERT`, `battery()` |
+| 128 FE a firing (`energyPerTick`, speed 1) | `:407`; `energyRequiredToFire()` (`LaserArmBlockEntity.java:506-508`) | `LASER_ARM_ENERGY_PER_TICK`, `laser_transfer` |
+| range 128 (Manhattan) | `:410`; `trySetNewTarget` (`:535-539`, also refuses air and unbreakable blocks) | `LASER_ARM_RANGE`, `laser_in_range`, `set_target` |
+| fires only assembled, only with a firing stored | `serverTick` (`:157-171`); behavior returns true only when something inserted, and the arm then pays the whole firing cost (`fireAtBlocks`, `:181-183`) | `tick_laser_arm` gate + `laser_transfer` (a partial room still costs 128 — the unit test pins it) |
+| transfer = room left, capped at one firing; registered targets ignore their limit | `LaserArmBlockBehavior.java:78-85` (`insertIgnoringLimit`); registrations `:107-109` (Atomic Forge, Deep Drill, Enchantment Catalyst) | `LaserFeed::IgnoringLimit` for drill/atomic, `Limited` (per-insert cap) for any other declared buffer |
+| drill storage reached directly, not by capability | `:35-38` fallback to `EnergyApi.BlockProvider.getEnergyStorage(null)`; the drill type carries no `@AssignSidedEnergy` (`BlockEntitiesContent.java:113-114` vs laser `:110-111`) | the saved-`energy` write below |
+| one core at (1, 0, 0); three inventory slots | `getCorePositions` (`:656-660`); `SimpleInventoryStorage(3)` (`:92`) | `LASER_ARM_CORE_OFFSET`, `LASER_ARM_SLOTS` |
+| aim saved as `target_position`/`target_direction` longs | `saveAdditional` (`:574-577`) | `KEY_TARGET`, a three-int list (deviation 4) |
+
+### The surface verdicts (per part, this pin)
+
+1. **Arm block declaration — present.** The content block, its block-entity
+   type, container and buffer declarations are the shape every machine in
+   this port already uses (`Registrar::block_container` /
+   `block_energy`); the jar texture is carried byte for byte.
+2. **Neighbour FE from a generator — present.** The basic generator's push
+   walks its six neighbours at `level_tick_post` through the `ENERGY`
+   capability (`support::on_level_tick_post`); with the arm's buffer
+   declared insertable from every face at 1,024 a call, the generator
+   fills it exactly as it fills a pulverizer (phase LB reads 3,648 FE
+   held in the arm).
+3. **Drill buffer writes from a non-command source — present, but not
+   through the capability.** The pin's capability insert stops at the
+   declared limit (`native_energy.rs:24-29`) and the drill declares 0 with
+   no insert faces, so no `move_energy` can feed it — measured, not
+   assumed. The saved compound is writable from outside a block entity's
+   own tick (`block_entity_merge_data`, `native_block_entity_refs.rs:482-488`;
+   this port's `/oritech energy` already primes through it), so the arm's
+   transfer writes the drill's `energy` int there at `level_tick_post`,
+   upstream's `insertIgnoringLimit` on the same buffer. No part was
+   `blocked(...)`; the bio/fuel fallback was not needed.
+4. **Aim state — present as saved state; the designator item is not
+   ported.** Upstream stores the clicked position on the held designator
+   (`oritech:target_position` component) and applies it on the arm click
+   (`LaserTargetDesignator.useOn`). This slice stores the aim in the arm's
+   compound and sets it with the harness command `/oritech target`
+   (deviation 2); the item is the next slice's surface question.
+
+### What was added
+
+- `src/runtime.rs`: `LASER_ARM_*`, `LaserFeed`, `laser_transfer`,
+  `laser_in_range` — eight new unit tests (config, the 128 FE firing past
+  the drill's 0 limit, the limited path, the partial-room full cost, the
+  full/degenerate/unfed refusals, ten repeated firings, the 128 range).
+- `src/support.rs`: the arm's container/buffer declarations, `LaserArmSaved`
+  state round-trip, `tick_laser_arm` (assembly gate, queue the firing),
+  `fire_lasers` at `level_tick_post` after the generator pushes (the
+  target-assembly-free provider path, deviation 5), `set_target`, the
+  `Enderic Laser at …` readout, and the arm in `/oritech energy`.
+- `src/lib.rs`: `LaserArmPart`, the thirteenth block-entity type, and
+  `/oritech target <pos:block_pos> <target:block_pos>` (op 2).
+- Content: `oritech:laser_arm_block` (blockstate, cube and item models,
+  the jar texture byte for byte, 26.3 item definition, block declaration,
+  loot table, lang `Enderic Laser`, the machines tab, pickaxe/stone-tool
+  tags). `tools/carry_content.py --check` → **482 files, 0 differ**.
+- `tools/parse_info.py` parses the laser line (`TARGET` field);
+  `tools/e2e.sh` phases LA–LE + `SELFTEST_LASER=1`.
+
+### Deviations (slice 16)
+
+1. **No facing.** Upstream rotates the core offset and the laser head by
+   the block's `FACING` (`getFacingForMultiblock`, `getLaserHeadPosition`);
+   the port fixes the core at world `[1,0,0]` — the port-wide multiblock
+   deviation (slice 15, deviation 3).
+2. **Aim by command, not by designator.** `/oritech target` is a harness
+   addition in the `/oritech energy|fluid|slot` shape; upstream has no
+   commands. The designator item (`oritech:laser_target_designator`, a
+   `BlockPos` data component) is not ported — see *Next slice*.
+3. **Explicit aim only.** Upstream raycasts from its target direction and
+   retargets (`findNextBlockBreakTarget`); the port fires only at the
+   saved aim. The arm's other behaviours — mining blocks into its three
+   slots, energizing budding blocks, the hunter mode — are not ported, so
+   a target with no declared FE buffer (stone) is inert here where
+   upstream would mine it.
+4. **Aim saved as a three-int list** under upstream's `target_position`
+   key, where upstream saves a packed long (the port's saved-shape
+   deviation, as with the `energy` int).
+5. **The target need not be assembled.** Upstream's provider fallback
+   (`LaserArmBlockBehavior.java:72-73`) returns the drill's storage with
+   no assembly check, so an unassembled drill's buffer rises through the
+   arm while the drill itself makes nothing — phase LC measures exactly
+   that (buffer 6,272 FE, progress 0, no output). The brief's first
+   paraphrase expected the unassembled control to move nothing; the
+   artefact's semantics were followed and are recorded here instead.
+   The arm's own assembly gate is upstream's (`serverTick` returns until
+   assembled) and is enforced.
+6. **Transfer at `level_tick_post`, after the generator pushes.** Upstream
+   fires inside the arm's tick; here the tick queues and the post-tick
+   pass moves the FE (the generator push's shape), which is also where the
+   drill's saved buffer is writable. Same-tick generator FE can fire the
+   same tick.
+7. **No arm addons.** The arm's addon slot (`getAddonSlots`, `(-1,0,0)`),
+   its speed multiplier on the firing cost, and its redstone control are
+   not ported; a held addon is refused with the missing-slot line.
+8. **Pre-existing test defect fixed (not the mod's).** Slice 15's
+   `every_carried_recipe_type_is_registered_by_the_mod` omitted
+   `DEEP_DRILL_RECIPE` from both of its lists, so the unit leg was red on
+   the delivered 0.2.23 tree (193 passed, that one failed) even though
+   `lib.rs` registers the type. Both lists now carry it.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| red: 7 new runtime tests against `todo!()` rules | **193 passed; 7 failed** (6 laser `todo!()`s + the pre-existing recipe-type test above) | `laser-test-red.log` |
+| red: 3 new glue tests against `todo!()` bodies | **200 passed; 3 failed** | `laser-glue-red.log` |
+| green: runtime + glue | **203 passed**, 0 failed | `laser-test-green.log` |
+| fmt + clippy (`-D warnings`) | `FMT_OK`, `CLIPPY_EXIT:0` | `laser-clippy.log`, `laser-clippy2.log`, `laser-fmt.log` |
+| package ×2 (+ comment-only rebuild ×2 after the in-game legs: one stale
+doc sentence in `runtime.rs`, no code change — the delivered bytes differ
+from the e2e build only in that comment) | byte-identical **431,722 B**,
+sha256 `39ff99f4…` both runs, 492 entries | `laser-package-rebuild.log`,
+`laser-package-rebuild2.log` (first builds: `laser-package.log`,
+`laser-package-second.log`) |
+| check + fits (scoped local pair, `HORIZON_SDK_BASE=…/sdk/11cd443/channel`; every slot-routed step left `BUILD_LOCAL` unset) | exit 0: `oritech 0.2.24 … 11cd443 made for` | `laser-check.log` |
+| verify-sdk-package / carry --check | exit 0, 492 entries / 482 files, 0 differ | (this run) |
+
+### In-game verdicts (0.2.24 bytes)
+
+```
+== LA: an unfuelled generator beside an aimed, assembled arm moves nothing ==
+  unfuelled: generator 0 FE, arm 0 FE aimed at the drill, drill 0 FE progress 0, nothing moved
+== LB: aimed at air (the drill block removed) the arm fires nothing and keeps the generator's FE ==
+  aimed at air: generator FE kept in the arm (3648 FE), nothing fired, the target cell is air
+== LC: aimed at an unassembled drill the buffer rises through the arm but the machine makes nothing ==
+  unassembled drill: buffer rose to 6272 FE through the arm (no prime), progress 0, no raw nickel
+== LD: assembled, the generator-fed arm drills one raw nickel with no prime ==
+  the arm-fed drill completed one raw nickel (buffer 896 FE, progress 0 into the next)
+== LE: frozen, one coal accounts for every FE: 20,480 FE per nickel through the arm ==
+  accounting: 51200 FE = generator 9440 + arm 20000 + drill buffer 256 + drill spent 21504 FE (20480 for one raw nickel + 1 steps of the next), every FE through the arm, no prime
+  the node block is unconsumed at (37,99,18) after the arm-fed leg
+PASS: … EXIT:0                                    (e2e-laser-default.log)
+SELFTEST_LASER=1 → FAIL: OUT0 is 'oritech:raw_nickel x1', expected
+'oritech:raw_nickel x2' → EXIT:1                 (e2e-laser-selftest.log)
+```
+
+Fail-capable five ways: unfuelled nothing moves (LA), aimed at air the
+arm spends nothing (LB), unassembled the machine makes nothing (LC),
+the frozen one-coal conservation is exact to the FE (LE: a firing at
+any other rate, or a prime anywhere, breaks the sum), and
+`SELFTEST_LASER=1`. The drill/ore/refinery/machine legs stay green in
+the same run. No screenshot: the run is `--offscreen` headless parsed
+assertions, as every slice here.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `oritech:laser_arm_block` machine | tested | LA–LE above; buffer, one core, aim, readout |
+| drill FE feed route | tested | generator → arm (1,024 insert) → drill buffer past its 0 limit at 128 FE a firing; one nickel for exactly 20,480 FE, node unconsumed |
+| `oritech:atomic_forge_block` as a laser target | implemented, not exercised | registered `IgnoringLimit` consumer (unit-tested rule; no drill-shaped rig in this leg) |
+| laser mining / hunter / budding behaviours, arm addons + redstone gate | not ported | deviation 3/7; the arm's three slots stay inert |
+| `oritech:laser_target_designator` item | not ported | deviation 2; next slice |
+| deep drill (0.2.23) / ores / refinery legs | tested (unchanged) | DA–DE and the slice-1…14 scenario green in the same run |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged, not re-litigated |
+
+`## Upstream defects fixed` (0.2.24): none found in the mod. The
+partial-room full firing cost (deviation in the table above) is
+upstream behaviour, kept and unit-pinned.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.24)
+
+> The Enderic Laser arm feeds the Deep Drill: a controller plus one
+> core, a 20,000 FE buffer a generator beside it fills at 1,024 a call,
+> aimed at one machine it hands 128 FE a tick — past the drill's 0
+> insert limit, upstream's `insertIgnoringLimit` on the drill's saved
+> buffer. A generator-fed arm aimed at the assembled nickel-targeted
+> drill raises its buffer with no prime and drills exactly one raw
+> nickel for exactly 20,480 FE through the arm (one coal accounts for
+> every FE at the frozen snapshot); unfuelled, aimed at air, and
+> unassembled-drill controls make nothing. The arm's mining, hunter
+> mode, addons and the designator item are not ported. Package
+> 431,722 B, sha256
+> `39ff99f43811520a59e0ca9c30bfc813d996ed4a5d6cb37866eccc9956332874`.
+
+## Next slice
+
+**The target designator item — decide by surface first.** Gap line:
+slice 16 deviation 2 (aim is set by the harness command `/oritech
+target`; upstream's player path is `LaserTargetDesignator` storing
+`oritech:target_position` — a `BlockPos` data component,
+`ComponentContent.java:23-24` — on the held stack and applying it to
+the clicked arm). First gate on the pin's component surface: whether a
+package can register a new persistent `BlockPos` component type
+(`hook:component_types` in `surface.json`, `ItemResource::with_component`
+in the SDK crates) and read it back in `right_click_block` with its
+click-position semantics intact. The in-game assertion that would
+prove it: click the assembled drill with the designator in hand, click
+the arm with it, and the arm's readout names the drill and a
+generator-fed arm raises the drill's parsed buffer with no
+`/oritech target` command anywhere in the leg; clicking air stores
+nothing, and `SELFTEST_…` inverting the stored position's readout
+fails EXIT:1. Absent the component-registration part →
+`blocked(<symbol>)` per part; the fallback family is then the bio/fuel
+generators (the `fuelgen/` recipes, FINDINGS.md), same assertion shape
+as slice 16's.

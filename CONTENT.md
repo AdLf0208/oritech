@@ -296,3 +296,18 @@ resource-node feature types that stay
 `blocked(custom-feature-type-not-registered)`.
 
 `carry_content.py --check` writes **386 files**, 0 differ.
+
+## Slices 15–16: the Deep Drill and the Enderic Laser arm (96 new files; 482 total)
+
+Slice 15 (the Deep Drill over placed resource-node blocks) and slice 16
+(the Enderic Laser arm) are recorded in `notes.md`; their files here:
+the drill's and the arm's blockstates, cube and item models, item
+definitions, block declarations, loot tables and lang names, the eleven
+`resource_node_*` blocks with the jar's `resource_nodes` tag, the eleven
+`deepdrill` recipes, and the carried base textures
+(`deep_drill_block.png`, `laser_arm_block.png`, byte for byte from the
+jar). The arm block declares on the same `minecraft:iron_block` copy as
+the other machines (`BlockContent.LASER_ARM_BLOCK`:
+`ofFullCopy(Blocks.IRON_BLOCK).noOcclusion()`).
+
+`carry_content.py --check` writes **482 files**, 0 differ.

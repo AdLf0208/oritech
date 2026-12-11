@@ -70,6 +70,9 @@ CARRIED = [
     # Slice 15: the Deep Drill's GeckoLib base texture (the jar's blockstate
     # names the `machine_speed_addon` placeholder, as for the other machines).
     "assets/oritech/textures/block/models/deep_drill_block.png",
+    # Slice 16: the Enderic Laser arm's GeckoLib base texture (the jar's
+    # blockstate names the same `machine_speed_addon` placeholder).
+    "assets/oritech/textures/block/models/laser_arm_block.png",
 ]
 
 # The pulverizer recipes whose input and output both exist in this slice are the
@@ -564,6 +567,14 @@ BLOCKS = {
     "deep_drill_block": {
         "name": "Bedrock Extractor",
         "texture": "oritech:block/models/deep_drill_block",
+    },
+    # Slice 16: the Enderic Laser arm. Its jar lang name is "Enderic Laser"
+    # (`block.oritech.laser_arm_block`); same GeckoLib placeholder blockstate,
+    # so the cube model and item model are authored here. One core assembles
+    # it, and it feeds the Deep Drill past the drill's 0 insert limit.
+    "laser_arm_block": {
+        "name": "Enderic Laser",
+        "texture": "oritech:block/models/laser_arm_block",
     },
 }
 CORE_NAMES = [

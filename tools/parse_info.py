@@ -51,6 +51,7 @@ FIELDS = (
     "TANK_CAP",
     "MODULES",
     "NODE",
+    "TARGET",
     "TANK_IN",
     "TANK_OUT",
     "TANK_A",
@@ -204,6 +205,15 @@ DRILL = re.compile(
     r"node (?P<NODE>.+?), out (?P<OUT0>.+?), " + ADDON_FIELD
 )
 
+# Slice 16: the Enderic Laser's line carries the assembly and the aimed
+# position (`target none` until aimed, else `[x, y, z]`).
+LASER = re.compile(
+    r"^Enderic Laser at \[(?P<POS>[^\]]+)\]: "
+    r"(?P<ENERGY>\d+)/(?P<CAPACITY>\d+) FE, "
+    r"assembled (?P<ASSEMBLED>yes|no) core (?P<CORE>.+?) quality (?P<QUALITY>-?\d+), "
+    r"target (?P<TARGET>none|\[[^\]]+\]), " + ADDON_FIELD
+)
+
 FOUNDRY = re.compile(
     r"^Foundry at \[(?P<POS>[^\]]+)\]: "
     r"(?P<ENERGY>\d+)/(?P<CAPACITY>\d+) FE, "
@@ -229,6 +239,7 @@ def main(argv: list[str]) -> int:
         ("atomic", ATOMIC),
         ("refinery", REFINERY),
         ("drill", DRILL),
+        ("laser", LASER),
         ("fluid", FLUID),
         ("slot", SLOT),
     ):
