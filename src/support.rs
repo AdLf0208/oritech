@@ -12,9 +12,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use mod_api::{
     BlockUpdateFlags, Component, Compound, Direction, ENERGY, FLUIDS, Flow, FluidResource,
-    FluidStack, Host, HostSide, HostTransaction, Identifier, Ingredient, InteractionResult,
-    ItemPlace, ItemResource, ItemStack, LevelRef, ModContainer, ModEnergyBuffer, ModFluidTanks,
-    RightClickBlockEvent, ServerHost, Tag, Text, UseOnEvent, fluid_util, move_energy,
+    FluidStack, Host, HostBlockStates, HostSide, HostTransaction, Identifier, Ingredient,
+    InteractionResult, ItemPlace, ItemResource, ItemStack, LevelRef, ModContainer, ModEnergyBuffer,
+    ModFluidTanks, RightClickBlockEvent, ServerHost, Tag, Text, UseOnEvent, fluid_util,
+    move_energy,
 };
 
 use crate::runtime::{
@@ -44,9 +45,10 @@ use crate::runtime::{
     centrifuge_can_run_where, centrifuge_install_where, centrifuge_output_fits, clamp_energy,
     cooler_output_fits, core_quality, craft_plan, designator_click, efficiency_multiplier,
     energy_usage, first_node_in_column, generator_burn_ticks, generator_output, grinder_install,
-    grinder_output_fits, insert_slot, is_fuel, laser_in_range, laser_transfer, lava_output_targets,
-    output_fits, processing_ticks, redstone_disables, refinery_add_outputs, refinery_can_output,
-    refinery_item_multiplier, refinery_outputs, speed_multiplier, tank_matches_where,
+    grinder_output_fits, insert_slot, is_fuel, laser_in_range, laser_minable, laser_mining_step,
+    laser_transfer, lava_output_targets, output_fits, processing_ticks, redstone_disables,
+    refinery_add_outputs, refinery_can_output, refinery_item_multiplier, refinery_outputs,
+    speed_multiplier, tank_matches_where,
 };
 
 use crate::json::Value;
@@ -280,6 +282,10 @@ const KEY_REDSTONE: &str = "oritech.redstone";
 /// `target_position` long upstream; a three-int list here, the port's saved
 /// shape for a position).
 const KEY_TARGET: &str = "target_position";
+/// The laser arm's break progress (`getBlockBreakProgress` upstream, a
+/// transient field there; saved here so a reload does not lose a half-mined
+/// block — deviation recorded in notes.md slice 18).
+const KEY_MINING_PROGRESS: &str = "blockBreakProgress";
 
 /// Rebuild the parsed recipe cache this often (ticks); a `/reload` lands within
 /// two seconds, and the pure parser cost is paid once.
@@ -1178,6 +1184,9 @@ pub(crate) struct LaserArmSaved {
     pub(crate) energy: i32,
     /// `currentTarget` upstream: the aimed block position, if any.
     pub(crate) target: Option<[i32; 3]>,
+    /// `progress` upstream (`LaserArmBlockEntity.java:142`): FE of break
+    /// progress toward the aimed block. Transient upstream, saved here.
+    pub(crate) mining_progress: i32,
     /// The assembly: assembled flag, core offset, core quality.
     pub(crate) assembly: Assembly,
 }
@@ -1199,6 +1208,7 @@ pub(crate) fn laser_arm_state(nbt: &Compound, capacity: i32) -> LaserArmSaved {
     LaserArmSaved {
         energy: clamp_energy(read_int(nbt, KEY_ENERGY), capacity),
         target,
+        mining_progress: read_int(nbt, KEY_MINING_PROGRESS).max(0),
         assembly: multiblock_state(nbt),
     }
 }
@@ -1206,6 +1216,7 @@ pub(crate) fn laser_arm_state(nbt: &Compound, capacity: i32) -> LaserArmSaved {
 /// Write the laser arm's tick result back.
 pub(crate) fn store_laser_arm(nbt: &mut Compound, saved: &LaserArmSaved) {
     write_int(nbt, KEY_ENERGY, saved.energy);
+    write_int(nbt, KEY_MINING_PROGRESS, saved.mining_progress.max(0));
     match saved.target {
         Some(pos) => {
             nbt.insert(
@@ -1225,6 +1236,8 @@ pub(crate) fn store_laser_arm(nbt: &mut Compound, saved: &LaserArmSaved) {
 pub(crate) struct LaserArmView<'a> {
     pub(crate) saved: &'a LaserArmSaved,
     pub(crate) core: Option<(&'a str, i32)>,
+    /// The three inventory slots upstream holds its mined blocks in.
+    pub(crate) slots: [Option<(&'a str, u32)>; LASER_ARM_SLOTS],
 }
 
 /// The Atomic Forge saved in a block entity's compound: the charge-gated machine
@@ -3548,6 +3561,112 @@ fn queue_laser(level: LevelRef, pos: [i32; 3]) {
     }
 }
 
+/// One mining firing at a target with no FE buffer
+/// (`LaserArmBlockBehavior.fireAtBlock:50-53`): read the block's hardness
+/// (`BlockStates::destroy_speed`), refuse what [`laser_minable`] refuses,
+/// advance one [`laser_mining_step`]. On a finish the block is destroyed
+/// through the pin's one drop path with an empty tool (upstream's
+/// `ItemStack.EMPTY`, `:238`) and the collected stacks go into the arm's
+/// three slots discarding overflow (`:249-252`); the arm then pays the whole
+/// firing (`:181-183`) and keeps the overshoot progress (`:226`).
+fn mine_block(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    entity: &mod_api::BlockEntityRef,
+    saved: &mut LaserArmSaved,
+    target: [i32; 3],
+    target_name: &str,
+) {
+    let Some(state) = level.block_state(&*host, target) else {
+        return;
+    };
+    let hardness = host.block_states().destroy_speed(state);
+    if !laser_minable(target_name, hardness) {
+        return;
+    }
+    let Some(hardness) = hardness else {
+        return;
+    };
+    let reached = saved
+        .mining_progress
+        .saturating_add(LASER_ARM_ENERGY_PER_TICK);
+    let step = laser_mining_step(saved.mining_progress, hardness, saved.energy);
+    if step.cost == 0 {
+        return;
+    }
+    if step.finished {
+        let Ok(Some(drops)) = level.destroy_block(host, target, true, None, true) else {
+            // Nothing broke (a refused write): the firing is not paid for
+            // and the reached progress is kept, as if the block still stood.
+            saved.mining_progress = reached;
+            let mut patch = Compound::new();
+            write_int(&mut patch, KEY_MINING_PROGRESS, saved.mining_progress);
+            let _ = entity.merge_data(host, patch);
+            return;
+        };
+        insert_drops(host, entity, drops);
+    }
+    saved.mining_progress = step.progress;
+    let mut patch = Compound::new();
+    write_int(&mut patch, KEY_ENERGY, (saved.energy - step.cost).max(0));
+    write_int(&mut patch, KEY_MINING_PROGRESS, saved.mining_progress);
+    let _ = entity.merge_data(host, patch);
+}
+
+/// Insert mined stacks into the arm's three slots
+/// (`inventory.insert(stack, false)`, `:251`): each goes to the first empty
+/// slot or the matching partial stack ([`insert_slot`]), and what does not
+/// fit is discarded, as upstream discards it.
+fn insert_drops(
+    host: &mut dyn ServerHost,
+    entity: &mod_api::BlockEntityRef,
+    drops: Vec<ItemStack>,
+) {
+    for stack in drops {
+        let id = stack.item().id(&*host);
+        let limit = u32::try_from(max_stack(&*host, &id).max(0)).unwrap_or(0);
+        let held: Vec<Option<(String, u32)>> = (0..LASER_ARM_SLOTS)
+            .map(|slot| {
+                entity
+                    .item_slot(&*host, u32::try_from(slot).unwrap_or(0))
+                    .ok()
+                    .flatten()
+                    .map(|held| (held.item().id(&*host), held.count()))
+            })
+            .collect();
+        let borrowed: Vec<Option<(&str, u32)>> = held
+            .iter()
+            .map(|held| held.as_ref().map(|(id, count)| (id.as_str(), *count)))
+            .collect();
+        let Some(slot) = insert_slot(&borrowed, &id, limit) else {
+            continue;
+        };
+        let room = match &held[slot] {
+            None => limit,
+            Some((_, count)) => limit.saturating_sub(*count),
+        };
+        let inserted = room.min(stack.count());
+        if inserted == 0 {
+            continue;
+        }
+        let total = match &held[slot] {
+            None => inserted,
+            Some((_, count)) => count.saturating_add(inserted),
+        };
+        let mut placed = stack;
+        placed.set_count(total).ok();
+        let _ = host.transaction(|host, tx| -> Result<u32, ()> {
+            if entity
+                .set_item_slot(host, tx, u32::try_from(slot).unwrap_or(0), Some(placed))
+                .is_ok()
+            {
+                let _ = entity.set_changed(host);
+            }
+            Ok(inserted)
+        });
+    }
+}
+
 /// Fire every queued laser arm once, at `level_tick_post` after the
 /// generators have pushed: read the arm's saved aim and buffer, read the
 /// target's buffer, and move one firing's worth through the pure
@@ -3592,8 +3711,9 @@ fn fire_lasers(host: &mut dyn ServerHost, level: LevelRef, arms: Vec<[i32; 3]>) 
             continue;
         }
         let Some(buffer) = battery(&target_name) else {
-            // No declared buffer upstream's generic path could find either:
-            // the arm's block-breaking behaviour is not ported (notes.md).
+            // No FE buffer to feed: upstream falls through to block breaking
+            // (`LaserArmBlockBehavior.java:50-53`) — slice 18.
+            mine_block(host, level, &entity, &mut saved, target, &target_name);
             continue;
         };
         // The two registered consumers take the firing past their limits
@@ -4622,11 +4742,18 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
         LASER_ARM => {
             let saved = laser_arm_state(&nbt, LASER_ARM_CAPACITY);
             let core = core_view(&*host, level, pos, &saved.assembly);
+            let slots: [Option<(String, u32)>; LASER_ARM_SLOTS] = std::array::from_fn(slot);
             Some(laser_line(
                 pos,
                 &LaserArmView {
                     saved: &saved,
                     core: core.as_ref().map(|(id, quality)| (id.as_str(), *quality)),
+                    slots: slots
+                        .iter()
+                        .map(|held| held.as_ref().map(|(id, count)| (id.as_str(), *count)))
+                        .collect::<Vec<_>>()
+                        .try_into()
+                        .unwrap_or([None; LASER_ARM_SLOTS]),
                 },
                 LASER_ARM_CAPACITY,
                 &AddonView::of(&[], Burst::default(), 0, false),
@@ -4711,7 +4838,21 @@ fn aim_arm(host: &mut dyn ServerHost, pos: [i32; 3], target: [i32; 3]) -> AimOut
         ))
     } else {
         match block_at(&*host, level, target) {
-            Some(found) if found != "minecraft:air" => None,
+            Some(found) if found != "minecraft:air" => {
+                // `trySetNewTarget` also refuses an unbreakable block
+                // (`:535-539`): a negative destroy time (bedrock) is no target.
+                let unbreakable = level
+                    .block_state(&*host, target)
+                    .and_then(|state| host.block_states().destroy_speed(state))
+                    .is_some_and(|hardness| hardness < 0.0);
+                if unbreakable {
+                    Some(format!(
+                        "{name} at {pos:?} cannot target {target:?}: unbreakable block."
+                    ))
+                } else {
+                    None
+                }
+            }
             _ => Some(format!(
                 "{name} at {pos:?} cannot target {target:?}: air holds no target."
             )),
@@ -5346,7 +5487,7 @@ pub(crate) fn laser_line(
         .map_or_else(|| "none".to_owned(), |aim| format!("{aim:?}"));
     format!(
         "Enderic Laser at {pos:?}: {}/{} FE, assembled {} core {core} quality {quality}, \
-         target {target}, {}, t={t}",
+         target {target}, progress {}, slot0 {}, slot1 {}, slot2 {}, {}, t={t}",
         saved.energy,
         capacity,
         if saved.assembly.assembled {
@@ -5354,6 +5495,10 @@ pub(crate) fn laser_line(
         } else {
             "no"
         },
+        saved.mining_progress,
+        slot_text(view.slots[0]),
+        slot_text(view.slots[1]),
+        slot_text(view.slots[2]),
         addons.text(),
     )
 }
@@ -8062,6 +8207,7 @@ mod tests {
         let saved = LaserArmSaved {
             energy: 1280,
             target: Some([36, 100, 18]),
+            mining_progress: 26,
             assembly: Assembly {
                 assembled: true,
                 cores: vec![LASER_ARM_CORE_OFFSET],
@@ -8080,10 +8226,11 @@ mod tests {
     }
 
     #[test]
-    fn the_laser_arm_line_prints_its_buffer_core_and_aim() {
+    fn the_laser_arm_line_prints_its_buffer_core_aim_progress_and_slots() {
         let saved = LaserArmSaved {
             energy: 1280,
             target: Some([36, 100, 18]),
+            mining_progress: 26,
             assembly: Assembly {
                 assembled: true,
                 cores: vec![LASER_ARM_CORE_OFFSET],
@@ -8095,6 +8242,7 @@ mod tests {
             &LaserArmView {
                 saved: &saved,
                 core: Some(("oritech:machine_core_2", 2)),
+                slots: [Some(("minecraft:cobblestone", 1)), None, None],
             },
             LASER_ARM_CAPACITY,
             &AddonView::none(),
@@ -8103,13 +8251,15 @@ mod tests {
         assert_eq!(
             line,
             "Enderic Laser at [30, 100, 18]: 1280/20000 FE, assembled yes core \
-             oritech:machine_core_2 quality 2, target [36, 100, 18], addons none, t=424"
+             oritech:machine_core_2 quality 2, target [36, 100, 18], progress 26, \
+             slot0 minecraft:cobblestone x1, slot1 empty, slot2 empty, addons none, t=424"
         );
         let line = laser_line(
             [30, 100, 18],
             &LaserArmView {
                 saved: &LaserArmSaved::default(),
                 core: None,
+                slots: [None, None, None],
             },
             LASER_ARM_CAPACITY,
             &AddonView::none(),
@@ -8118,7 +8268,7 @@ mod tests {
         assert_eq!(
             line,
             "Enderic Laser at [30, 100, 18]: 0/20000 FE, assembled no core empty quality 0, \
-             target none, addons none, t=7"
+             target none, progress 0, slot0 empty, slot1 empty, slot2 empty, addons none, t=7"
         );
     }
 

@@ -3181,6 +3181,89 @@ pub fn laser_transfer(
     }
 }
 
+/// `OritechConfig.LaserArmConfig.blockBreakEnergyBase`
+/// (`OritechConfig.java:406`): the base FE cost of breaking one block.
+pub const LASER_ARM_BLOCK_BREAK_ENERGY_BASE: i32 = 1024;
+/// `OritechConfig.blockBreakHardnessExponentialFactor` (`:33-35`, default
+/// 0.5): the exponent the target block's hardness is raised to.
+pub const LASER_ARM_HARDNESS_EXPONENT: f64 = 0.5;
+
+/// The FE of break progress one block needs
+/// (`targetBlockEnergyNeeded`, `LaserArmBlockEntity.java:541`): the base
+/// times the block's hardness to the exponent, truncated as the Java `(int)`
+/// cast truncates. An unminable hardness (negative or non-finite) needs 0
+/// here and is refused by [`laser_minable`] before this is ever asked.
+#[must_use]
+pub fn laser_block_break_energy(hardness: f32) -> i32 {
+    if !hardness.is_finite() || hardness < 0.0 {
+        return 0;
+    }
+    let needed = f64::from(LASER_ARM_BLOCK_BREAK_ENERGY_BASE)
+        * f64::from(hardness).powf(LASER_ARM_HARDNESS_EXPONENT);
+    if !needed.is_finite() || needed <= 0.0 {
+        0
+    } else if needed >= f64::from(i32::MAX) {
+        i32::MAX
+    } else {
+        needed as i32
+    }
+}
+
+/// Whether the arm may mine `block_id` at `hardness`
+/// (`trySetNewTarget`, `:535-539`, and the registered block behaviours,
+/// `LaserArmBlockBehavior.java:64-65`): a real block (not air) whose destroy
+/// time is known and not negative. Bedrock (hardness -1) and the target
+/// block (registered noop upstream) are never mined.
+#[must_use]
+pub fn laser_minable(block_id: &str, hardness: Option<f32>) -> bool {
+    matches!(hardness, Some(value) if value.is_finite() && value >= 0.0)
+        && !matches!(
+            block_id,
+            "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air" | "minecraft:target"
+        )
+}
+
+/// One firing against a minable block: the progress after it, whether the
+/// block finished breaking, and what the arm paid for the firing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LaserMiningStep {
+    /// Break progress carried after this firing (the needed amount is
+    /// subtracted on a finish, `:226`, so the overshoot carries over).
+    pub progress: i32,
+    /// Whether this firing finished the block.
+    pub finished: bool,
+    /// FE the arm pays: one whole firing (`:181-183`) or 0 when it could
+    /// not fire at all.
+    pub cost: i32,
+}
+
+/// One mining firing (`LaserArmBlockBehavior.java:50-53`): add one firing's
+/// worth (128, `energyRequiredToFire` at speed 1) of progress; when the
+/// progress reaches the block's needed FE the block breaks and only the
+/// needed amount leaves the progress. An arm holding less than one firing
+/// does not fire (`serverTick`, `:161`).
+#[must_use]
+pub fn laser_mining_step(progress: i32, hardness: f32, arm_energy: i32) -> LaserMiningStep {
+    if arm_energy < LASER_ARM_ENERGY_PER_TICK {
+        return LaserMiningStep {
+            progress: progress.max(0),
+            finished: false,
+            cost: 0,
+        };
+    }
+    let reached = progress.max(0).saturating_add(LASER_ARM_ENERGY_PER_TICK);
+    let needed = laser_block_break_energy(hardness);
+    LaserMiningStep {
+        progress: if reached >= needed {
+            reached - needed
+        } else {
+            reached
+        },
+        finished: reached >= needed,
+        cost: LASER_ARM_ENERGY_PER_TICK,
+    }
+}
+
 /// Whether `target` is within aiming range of `arm`: Manhattan distance at
 /// most [`LASER_ARM_RANGE`] (`trySetNewTarget`, `:535-539`).
 #[must_use]
@@ -6368,6 +6451,88 @@ mod tests {
             "64+64+1 exceeds 128 manhattan"
         );
         assert!(laser_in_range([0, 100, 0], [0, 100, 0]));
+    }
+
+    // Slice 18: the Enderic Laser arm's mining behaviour
+
+    #[test]
+    fn the_mining_cost_is_the_jars_base_times_sqrt_of_hardness() {
+        // `(int)(1024 * hardness^0.5 * 1)`, `trySetNewTarget` (`:541`).
+        assert_eq!(LASER_ARM_BLOCK_BREAK_ENERGY_BASE, 1024);
+        assert_eq!(LASER_ARM_HARDNESS_EXPONENT, 0.5);
+        assert_eq!(
+            laser_block_break_energy(1.5),
+            1254,
+            "stone: (int)(1024 * sqrt(1.5)) = (int)1254.13…"
+        );
+        assert_eq!(
+            laser_block_break_energy(0.5),
+            724,
+            "dirt: (int)(1024 * sqrt(0.5)) = (int)724.07…"
+        );
+        assert_eq!(laser_block_break_energy(100.0), 10_240, "hardness 100");
+        assert_eq!(laser_block_break_energy(0.0), 0, "hardness 0 needs nothing");
+        assert_eq!(
+            laser_block_break_energy(-1.0),
+            0,
+            "unbreakable needs refused"
+        );
+    }
+
+    #[test]
+    fn stone_takes_ten_firings_and_pays_1280_fe_with_26_progress_carried() {
+        // 1254 needed at 128 a firing: nine firings reach 1152 (not enough),
+        // the tenth reaches 1280 and breaking subtracts only the 1254.
+        let mut progress = 0;
+        let mut paid = 0;
+        for firing in 1..=9 {
+            let step = laser_mining_step(progress, 1.5, 20_000);
+            assert!(!step.finished, "firing {firing} must not finish stone");
+            assert_eq!(step.cost, 128);
+            progress = step.progress;
+            paid += step.cost;
+        }
+        assert_eq!(progress, 9 * 128);
+        let step = laser_mining_step(progress, 1.5, 20_000);
+        assert!(step.finished, "the tenth firing finishes stone");
+        assert_eq!(step.progress, 26, "1280 - 1254 carries to the next block");
+        assert_eq!(paid + step.cost, 1280, "ten firings at 128 FE");
+    }
+
+    #[test]
+    fn an_arm_with_less_than_one_firing_does_not_mine() {
+        // `serverTick` fires only with `energyRequiredToFire()` stored (`:161`).
+        let step = laser_mining_step(1152, 1.5, 127);
+        assert_eq!(step.cost, 0);
+        assert!(!step.finished);
+        assert_eq!(step.progress, 1152, "no progress without a firing");
+    }
+
+    #[test]
+    fn only_a_real_breakable_block_is_minable() {
+        assert!(laser_minable("minecraft:stone", Some(1.5)));
+        assert!(laser_minable("minecraft:dirt", Some(0.5)));
+        assert!(laser_minable("minecraft:torch", Some(0.0)));
+        assert!(
+            !laser_minable("minecraft:bedrock", Some(-1.0)),
+            "hardness -1 is unbreakable (`:537`)"
+        );
+        assert!(
+            !laser_minable("minecraft:stone", None),
+            "an unknown hardness is not mined"
+        );
+        assert!(
+            !laser_minable("minecraft:air", Some(0.0)),
+            "air holds no target (`:537`)"
+        );
+        assert!(
+            !laser_minable("minecraft:cave_air", Some(0.0)),
+            "cave air neither"
+        );
+        assert!(
+            !laser_minable("minecraft:target", Some(0.5)),
+            "the target block's behaviour is noop upstream (`:64`)"
+        );
     }
 
     // Slice 17: the target designator (`LaserTargetDesignator.useOn`)

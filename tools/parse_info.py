@@ -206,12 +206,14 @@ DRILL = re.compile(
 )
 
 # Slice 16: the Enderic Laser's line carries the assembly and the aimed
-# position (`target none` until aimed, else `[x, y, z]`).
+# position (`target none` until aimed, else `[x, y, z]`). Slice 18 adds the
+# break progress and the three mined-item slots.
 LASER = re.compile(
     r"^Enderic Laser at \[(?P<POS>[^\]]+)\]: "
     r"(?P<ENERGY>\d+)/(?P<CAPACITY>\d+) FE, "
     r"assembled (?P<ASSEMBLED>yes|no) core (?P<CORE>.+?) quality (?P<QUALITY>-?\d+), "
-    r"target (?P<TARGET>none|\[[^\]]+\]), " + ADDON_FIELD
+    r"target (?P<TARGET>none|\[[^\]]+\]), progress (?P<PROGRESS>\d+), "
+    r"slot0 (?P<SLOT0>.+?), slot1 (?P<SLOT1>.+?), slot2 (?P<SLOT2>.+?), " + ADDON_FIELD
 )
 
 FOUNDRY = re.compile(

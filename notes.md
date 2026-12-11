@@ -4817,3 +4817,193 @@ by exactly the jar's mining cost for that block's hardness; a target with
 no buffer stays inert for the FE path (LC's control, re-read), and
 `SELFTEST_…` inverting the mined count fails EXIT:1.
 
+## Slice 18 — the laser arm's mining behaviour (0.2.26, SDK 11cd443)
+
+**The family:** slice 17's `## Next slice` above, taken as written —
+surface first, then the mining behaviour. Pin
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins `e59da909…`, class
+`content`, tier `deep`, delivered in the **machines** shape on the same
+rig (the assembled arm, its buffer, its three declared slots). Version
+0.2.25 → **0.2.26**. Slice 16 deviation 3 is closed for mining.
+
+### Upstream mining semantics (re-derived from tree v1.2.13 `4069b6d` + jar)
+
+| Fact | Upstream file | This port |
+|---|---|---|
+| target refused when Manhattan > range (128), hardness (`defaultDestroyTime`) < 0, or the block is air | `LaserArmBlockEntity.trySetNewTarget` (`:535-539`) | `laser_in_range` + `aim_arm` + `laser_minable` |
+| needed progress = `(int)(blockBreakEnergyBase * hardness^blockBreakHardnessExponentialFactor * efficiency)` | `:541`; base 1024 (`OritechConfig.java:406`), exponent 0.5 (`:33-35`), efficiency 1 here (no arm addons ported) | `laser_block_break_energy` (truncating cast, saturation-guarded) |
+| each firing adds `energyRequiredToFire()` = 128 progress (speed 1); the arm pays the whole firing when the behaviour fired | `LaserArmBlockBehavior.fireAtBlock:50-53`; `energyRequiredToFire` (`:506-508`); `fireAtBlocks:181-183` | `laser_mining_step` + `mine_block` |
+| finish: drops from `Block.getDrops(..., ItemStack.EMPTY)` into the 3-slot inventory (overflow discarded), then destroy with no drops; only the needed progress is subtracted, the overshoot carries | `finishBlockBreaking:225-264` (`:226` subtract, `:249-252` insert) | `destroy_block(..., None, collect)` + `insert_drops` + progress carry |
+| stone (hardness 1.5) needs `(int)(1024*sqrt(1.5)) = 1254` → ten firings, 1,280 FE paid, 26 progress carried | above | unit-pinned; measured in game (LF/LG) |
+| exclusions: FE-storage targets transfer instead; `minecraft:target` + bedrock registered noop; `laser_passthrough` tag; `laser_accelerated` budding energize; `laser_fast_break` tag cost /8; crop filter addon | `LaserArmBlockBehavior.java:35-65`, `:543-544` | transfer stays slice 16's; target/bedrock noop in `laser_minable`; the three tag families and the crop filter are not ported (deviation 2) |
+
+**Brief-vs-artefact correction:** the brief's assertion said the mined
+stone lands as `minecraft:stone x1`. Upstream rolls the block's loot
+with an empty tool (`ItemStack.EMPTY`, `:238`): in 26.3's stone table
+the stone itself is the silk-touch child, so the empty-tool drop is one
+`minecraft:cobblestone` — the same result the jar gives. The artefact
+was followed; the drop asserted in game is `minecraft:cobblestone x1`.
+
+### The surface verdicts (per part, this pin)
+
+1. **Hardness read — present.** `BlockStates::destroy_speed`
+   (`crates/horizon-mod-vocab/src/block/block_states.rs:123-126`:
+   "stone 1.5, obsidian 50, -1 for [unbreakable]"), reached via
+   `host.block_states()` on `level.block_state(host, pos)`.
+2. **Block removal + drop capture — present, one call.**
+   `LevelRef::destroy_block(host, pos, drop=true, tool=None,
+   collect=true)` (pin `crates/horizon-mod-vocab/src/host/levels.rs:1073`):
+   runs the loot once and returns the collected stacks without spawning
+   item entities; `None` = nothing broke. Upstream's
+   getDrops+destroy(false) with an empty tool maps to this single path.
+3. **Drop insertion into the arm's slots — present.**
+   `entity.item_slot` / `set_item_slot` inside `host.transaction` from
+   `level_tick_post` (the arm BE is out of the world during its own
+   tick), the `insert_slot` rule into slots 0..3, overflow discarded.
+4. **Parsed readback — present.** The laser readout now prints
+   `progress N, slot0 …, slot1 …, slot2 …` (`laser_line` +
+   `tools/parse_info.py`).
+
+No part was `blocked(<symbol>)`; the gate was open on all four pieces,
+so the package changed.
+
+### What was added
+
+- `src/runtime.rs`: `LASER_ARM_BLOCK_BREAK_ENERGY_BASE` (1024),
+  `LASER_ARM_HARDNESS_EXPONENT` (0.5), `laser_block_break_energy`,
+  `laser_minable`, `LaserMiningStep`, `laser_mining_step` — four new
+  unit tests (stone 1254 / dirt 724 / hardness 100, ten firings paying
+  1280 with 26 carried, an arm under one firing inert, air/bedrock/
+  target/unknown-hardness refusals).
+- `src/support.rs`: `KEY_MINING_PROGRESS` + `LaserArmSaved::mining_progress`
+  (round-trip), `mine_block` (hardness read, minable gate, one firing;
+  on a finish destroy+collect with an empty tool, insert into the three
+  slots discarding overflow, pay 128 FE, keep the overshoot), the
+  no-buffer branch of `fire_lasers` routed to it, `aim_arm` refusing
+  hardness < 0, and the readout's new fields. The FE-transfer path
+  (slice 16) is untouched.
+- `tools/parse_info.py` + `tools/e2e.sh`: phases LF (aimed+unfuelled
+  inert), LG (fuelled+unaimed only fills; frozen at 2,112 FE, aimed by
+  designator clicks, mines for exactly 1,280 FE), LH (bedrock refused
+  and inert) + `SELFTEST_MINING=1`.
+
+### Deviations (slice 18)
+
+1. **Progress is saved.** Upstream's break progress is a transient
+   field (not in `saveAdditional:558-577`); the port persists
+   `mining_progress` in the arm's compound, so a reload mid-block
+   continues instead of restarting. The visible in-game rule is
+   upstream's.
+2. **Tag families not ported.** `laser_passthrough` (the jar tag is
+   `#c:glass_blocks`/`#c:glass_panes`/`#c:buds` — `c:` tags do not
+   exist in 26.3), `laser_accelerated` budding energizing, and
+   `laser_fast_break` (/8 cost; no such tag file in the jar) have no
+   counterpart here, and there is no crop-filter addon. A glass block
+   aimed at would be mined where upstream passes through.
+3. **No `oritech:laser` recipe transform, no silk/yield addons.**
+   Upstream rewrites drops through the `oritech:laser` recipe type
+   (`:241-247`) and the arm's addons; neither exists in this port, so
+   drops are the block's plain empty-tool loot.
+4. **Fluid targets are not special-cased.** Target-setting upstream
+   excludes only the air block; a fluid block would be a minable target
+   with empty drops. Recorded, not exercised.
+5. **A refused destroy keeps the reached progress.** If
+   `destroy_block` refuses the write on the finishing firing, the arm
+   keeps the progress past the threshold and pays nothing for that
+   firing (the block still stands); upstream has no such refusal path.
+
+`## Upstream defects fixed` (0.2.26): none in the mod. The
+cobblestone drop is the brief's paraphrase corrected against the
+artefact (above), not a mod defect.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| red: 4 new runtime tests against `todo!()` rules | **210 passed; 4 failed** | `lasermining-test-red.log` |
+| red: 2 new glue tests | **212 passed; 2 failed** | `lasermining-glue-red.log` |
+| green: runtime + glue | **214 passed**, 0 failed | `lasermining-test-green.log`, `lasermining-glue-green.log`, re-verified `lasermining-respawn-test2.log` |
+| fmt + clippy (`-D warnings`) | `FMT_CLIPPY_EXIT:0` (respawn re-run) | `lasermining-lint3.log`, `lasermining-respawn-lint.log` |
+| package ×2 (respawn re-run, byte-identical) | **445,764 B**, sha256 `452940e9…`, 496 entries, no `Cargo.lock` | `lasermining-package1.log`, `lasermining-package2.log`, `lasermining-respawn-package.log` |
+| check + fits (scoped local pair, `HORIZON_SDK_BASE=…/sdk/11cd443/channel`; slot steps test/lint/build left `BUILD_LOCAL` unset and forwarded) | exit 0 ×2, `11cd443 made for` | `lasermining-check.log`, `lasermining-respawn-check.log` |
+| verify-sdk-package / carry --check | exit 0, 496 entries / 486 files, 0 differ | `lasermining-respawn-verify2.log`, `lasermining-respawn-carry.log` |
+| launcher build | `oritech 0.2.26` compiled; `strings liboritech.so` shows `laser_mining_step`/`slot0` | `lasermining-launcher-build.log` |
+| e2e default (local slot via `build-slot.sh run --step e2e`; the remote e2e leg exits `missing horizon-ctl`) | **PASS + EXIT:0** (whole scenario, LF/LG/LH included) | `e2e-lasermining-default2.log` |
+| e2e `SELFTEST_MINING=1` | **FAIL + EXIT:1** — `SLOT0 is 'minecraft:cobblestone x1', expected 'x2'` | `e2e-lasermining-selftest.log` |
+
+Failed attempt kept as evidence: the first default run
+(`e2e-lasermining-default.log`, EXIT:1) died in LF setup — the OC/OD
+end-stone fill occluded the mining arm's click face
+(`no face of block [43, 100, 20] is visible from here`). Harness fix
+only (clear that volume, click the south face): the LF/LG/LH
+assertions are unchanged, and no port code moved.
+
+### In-game verdicts (0.2.26 bytes, `e2e-lasermining-default2.log`)
+
+```
+== LF: … mines a lone stone for exactly the jar's cost ==
+  aimed and unfuelled: arm 0 FE, progress 0, stone intact, slot0 empty
+== LG: fuelled and unaimed the arm only fills; frozen, aimed … ==
+  unaimed and fuelled: the generator filled the arm to 1728 FE, the stone is intact
+  frozen at 2112 FE with the generator gone; the designator aimed the arm at the stone
+  mined: target cell reads minecraft:air, slot0 minecraft:cobblestone x1, progress 26 carried, buffer 2112 -> 832 FE (exactly 1280 spent)
+== LH: bedrock in the mined cell is refused and inert ==
+  bedrock: aim refused (target unchanged), buffer held at 832 FE, the block intact
+PASS: … EXIT:0
+SELFTEST_MINING=1 → FAIL: SLOT0 is 'minecraft:cobblestone x1', expected 'x2' → EXIT:1
+```
+
+Fail-capable four ways: aimed+unfuelled moves nothing (LF),
+fuelled+unaimed only fills (LG), the frozen buffer falls by exactly
+1,280 FE for exactly one cobblestone with the target cell air and 26
+progress carried (LG), bedrock is refused at aim and inert (LH), plus
+`SELFTEST_MINING=1`. The drill/laser/designator legs (LA–LE) stay
+green in the same run, with the generator-fed designator-aimed arm
+still drilling one raw nickel for exactly 20,480 FE. No screenshot:
+the run is `--offscreen` headless parsed assertions, as every slice
+here.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `oritech:laser_arm_block` mining behaviour | tested | LF/LG/LH above: cost 1254 needed / 1280 paid, cobblestone x1 in slot 0, target cell air, 26 progress carried, unfuelled/unaimed/bedrock controls inert |
+| laser FE feed (slice 16) + designator aim (slice 17) | tested (unchanged) | LA–LE green in the same run |
+| hunter mode, budding energize, arm addons + redstone gate | not ported | slice 16 deviation 7, unchanged |
+| `oritech:laser` drop-transform recipes, silk/yield/crop addons | not ported | deviation 3 |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review
+
+## Changelog (0.2.26)
+
+> The Enderic Laser arm mines: aimed at a block with no FE buffer it
+> fires 128 FE of break progress a tick — a lone stone (hardness 1.5,
+> `(int)(1024*sqrt(1.5)) = 1254` needed) breaks after ten firings for
+> exactly 1,280 FE, its empty-tool drop (one cobblestone) lands in the
+> arm's first slot, the target cell reads air and 26 progress carries
+> to the next block. Aimed-and-unfuelled, fuelled-and-unaimed and
+> bedrock controls all stay inert. Package 445,764 B, sha256
+> `452940e9b0158880e9cc15b2738cb8bfff30bcaf2aca4d2b6ec0424628a52db8`.
+
+## Next slice
+
+**The laser arm's remaining behaviours — decide by surface first.**
+Gap line: slice 16 deviation 7 / slice 18 coverage (hunter mode,
+budding energizing, arm addons + redstone gate still not ported; the
+arm's addon slot at `(-1,0,0)` with its speed multiplier on
+`energyRequiredToFire` and redstone control are the unported rest).
+It fits the tier because it is the same machines shape on the same
+rig: the arm already ticks assembled-only with a saved addon slot
+scan to mirror from the other machines, and upstream's addon maths
+(`BaseAddonData` speed/efficiency, `energyRequiredToFire` at
+`:506-508`) is a pure rule. The in-game assertion that would prove it:
+a generator-fed assembled arm with a speed addon in its slot mines the
+same lone stone for the addon's exact changed cost (parsed buffer fall
+before/after, slot 0 cobblestone x1, target cell air), the same rig
+without the addon paying 1,280 FE, and `SELFTEST_…` inverting the
+spent FE fails EXIT:1. Absent a part → `blocked(<symbol>)` per part;
+the fallback family is then the bio/fuel generators (the `fuelgen/`
+recipes, FINDINGS.md), same assertion shape as slice 16's.
+
