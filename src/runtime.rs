@@ -2893,6 +2893,228 @@ impl Refinery {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Slice 15: the Deep Drill (`oritech:deep_drill_block`)
+// ---------------------------------------------------------------------------
+
+/// `OritechConfig.DeepDrillConfig.energyCapacity` (`OritechConfig.java:420`).
+pub const DEEP_DRILL_CAPACITY: i32 = 20_000;
+/// `DeepDrillEntity.getMaxRfInput()` (`DeepDrillEntity.java:291-293`): upstream
+/// returns 0, so no cable insert moves FE in; the drill is fed by enderic laser
+/// arms (`LaserArmBlockBehavior` inserts through `insertIgnoringLimit`, which
+/// bypasses the limit). The port declares the same 0 — the Atomic Forge's shape —
+/// and the laser arm is an unported family (notes.md, slice 15).
+pub const DEEP_DRILL_MAX_INSERT: i32 = 0;
+/// `DeepDrillConfig.energyPerStep` (`OritechConfig.java:422`): FE per work step.
+pub const DEEP_DRILL_ENERGY_PER_STEP: i32 = 1024;
+/// `DeepDrillConfig.stepsPerOre` (`OritechConfig.java:421`): the work steps one
+/// output takes. Upstream's tick may take several steps a tick from a full
+/// buffer (its burst loop, `DeepDrillEntity.java:119-127`); this port advances
+/// one step a tick, as every other machine's shared `advance` step does, so the
+/// duration here is exactly `stepsPerOre` ticks (slice 15 deviation 3).
+pub const DEEP_DRILL_STEPS_PER_ORE: u32 = 20;
+/// `DeepDrillEntity.createInventoryStorage` (`DeepDrillEntity.java:62-64`):
+/// one slot, the output; there is no input slot.
+pub const DEEP_DRILL_SLOTS: usize = 1;
+/// `DeepDrillEntity.getCorePositions` (`DeepDrillEntity.java:204-233`): 26 cores,
+/// the 3×3×3 ring at x = 0..−2, y = 0..2, z = −1..1 minus the controller's own
+/// cell. Like the other multiblocks these are world offsets: upstream rotates
+/// them by the block's facing, which this port does not model (slice 15
+/// deviation 4).
+pub const DEEP_DRILL_CORE_OFFSETS: [[i32; 3]; 26] = [
+    [0, 0, 1],
+    [0, 0, -1],
+    [-1, 0, 1],
+    [-1, 0, 0],
+    [-1, 0, -1],
+    [-2, 0, 1],
+    [-2, 0, 0],
+    [-2, 0, -1],
+    [0, 1, 1],
+    [0, 1, 0],
+    [0, 1, -1],
+    [-1, 1, 1],
+    [-1, 1, 0],
+    [-1, 1, -1],
+    [-2, 1, 1],
+    [-2, 1, 0],
+    [-2, 1, -1],
+    [0, 2, 1],
+    [0, 2, 0],
+    [0, 2, -1],
+    [-1, 2, 1],
+    [-1, 2, 0],
+    [-1, 2, -1],
+    [-2, 2, 1],
+    [-2, 2, 0],
+    [-2, 2, -1],
+];
+/// `data/oritech/tags/block/resource_nodes.json`: the eleven node blocks, in
+/// the tag file's order.
+pub const RESOURCE_NODES: [&str; 11] = [
+    "oritech:resource_node_copper",
+    "oritech:resource_node_iron",
+    "oritech:resource_node_nickel",
+    "oritech:resource_node_gold",
+    "oritech:resource_node_redstone",
+    "oritech:resource_node_lapis",
+    "oritech:resource_node_emerald",
+    "oritech:resource_node_diamond",
+    "oritech:resource_node_coal",
+    "oritech:resource_node_uranium",
+    "oritech:resource_node_platinum",
+];
+
+/// The FE one output costs: `stepsPerOre × energyPerStep` (20 × 1024 = 20,480 —
+/// more than the 20,000 FE buffer holds, so upstream refills mid-operation from
+/// its laser feed; the e2e primes in two stages).
+#[must_use]
+pub fn deep_drill_energy_per_ore() -> i32 {
+    DEEP_DRILL_STEPS_PER_ORE as i32 * DEEP_DRILL_ENERGY_PER_STEP
+}
+
+/// Whether `block` is one of the eleven resource-node blocks (the
+/// `oritech:resource_nodes` tag `loadOreBlocks` tests,
+/// `DeepDrillEntity.java:152`).
+#[must_use]
+pub fn is_resource_node(block: &str) -> bool {
+    RESOURCE_NODES.contains(&block)
+}
+
+/// `DeepDrillEntity.loadOreBlocks` for one column, top first (`None` is air):
+/// the topmost resource node, or `None` when a non-node block stops the scan
+/// (`DeepDrillEntity.java:149-157`: air falls through, the first other block
+/// ends the column).
+#[must_use]
+pub fn first_node_in_column<'a>(column: &[Option<&'a str>]) -> Option<&'a str> {
+    for block in column.iter().flatten() {
+        if *block == "minecraft:air" {
+            continue;
+        }
+        return is_resource_node(block).then_some(*block);
+    }
+    None
+}
+
+/// Why a deep-drill recipe's JSON was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeepDrillError {
+    Unreadable,
+    WrongInputCount,
+    WrongResultCount,
+    BadResult,
+    BadTime,
+}
+
+impl std::fmt::Display for DeepDrillError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Unreadable => "unreadable JSON",
+            Self::WrongInputCount => "not exactly one ingredient",
+            Self::WrongResultCount => "not exactly one result",
+            Self::BadResult => "a result without an item id or with a bad count",
+            Self::BadTime => "no positive time",
+        })
+    }
+}
+
+impl std::error::Error for DeepDrillError {}
+
+/// An `oritech:deep_drill` recipe: one node-block ingredient, one result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeepDrillRecipe {
+    pub id: String,
+    /// Its ingredient, as the pin's `native_recipe_ingredient` reads it.
+    pub ingredient: Value,
+    /// Its one result.
+    pub result: RecipeResult,
+    /// `time` from the file (1 in every jar file; upstream's entity does not
+    /// read it — the config's steps-per-ore is the duration).
+    pub time: u32,
+}
+
+impl DeepDrillRecipe {
+    /// Parse one recipe file. The entity takes its first result only
+    /// (`DeepDrillEntity.craftResult`), so a file with other than one result
+    /// is refused rather than silently truncated.
+    pub fn parse(id: &str, json: &str) -> Result<Self, DeepDrillError> {
+        let value = Value::parse(json).ok_or(DeepDrillError::Unreadable)?;
+        if value.get("type").and_then(Value::as_str).is_none() {
+            return Err(DeepDrillError::Unreadable);
+        }
+        let ingredients = value
+            .get("ingredients")
+            .and_then(Value::as_array)
+            .ok_or(DeepDrillError::WrongInputCount)?;
+        if ingredients.len() != 1 {
+            return Err(DeepDrillError::WrongInputCount);
+        }
+        let results = value
+            .get("results")
+            .and_then(Value::as_array)
+            .ok_or(DeepDrillError::WrongResultCount)?;
+        if results.len() != 1 {
+            return Err(DeepDrillError::WrongResultCount);
+        }
+        let entry = &results[0];
+        let item = entry
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|item| !item.is_empty())
+            .ok_or(DeepDrillError::BadResult)?;
+        let count = entry.get("count").and_then(Value::as_i64).unwrap_or(1);
+        if !(1..=99).contains(&count) {
+            return Err(DeepDrillError::BadResult);
+        }
+        let time = value
+            .get("time")
+            .and_then(Value::as_u64)
+            .filter(|time| *time > 0)
+            .ok_or(DeepDrillError::BadTime)?;
+        Ok(Self {
+            id: id.to_owned(),
+            ingredient: ingredient_json(&ingredients[0]),
+            result: RecipeResult {
+                item: item.to_owned(),
+                count: count as i32,
+            },
+            time: u32::try_from(time).unwrap_or(u32::MAX),
+        })
+    }
+}
+
+/// The Deep Drill's state: the buffer, the progress toward the next output and
+/// the recipe it belongs to.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeepDrill {
+    pub energy: i32,
+    pub progress: u32,
+    pub recipe: String,
+}
+
+impl DeepDrill {
+    /// An empty drill.
+    #[must_use]
+    #[allow(
+        dead_code,
+        reason = "pure API: the glue builds the state from NBT, the tests use the empty one"
+    )]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// One server tick at the machine's per-step cost.
+    pub fn tick_with(&mut self, work: Option<Work<'_>>, cost: i32) -> Step {
+        advance(
+            &mut self.energy,
+            &mut self.progress,
+            &mut self.recipe,
+            work,
+            cost,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5736,5 +5958,170 @@ mod tests {
             RefineryRecipe::parse("bad", four).unwrap_err(),
             RefineryError::TooManyFluidOutputs
         );
+    }
+
+    // -- slice 15: the Deep Drill -------------------------------------------
+
+    const NICKEL_NODE_RECIPE: &str = r#"{"type":"oritech:deep_drill",
+        "ingredients":[{"item":"oritech:resource_node_nickel"}],
+        "results":[{"count":1,"id":"oritech:raw_nickel"}],"time":1}"#;
+
+    #[test]
+    fn the_deep_drill_config_is_the_jars() {
+        // `OritechConfig.DeepDrillConfig`: 20,000 FE, 20 steps, 1,024 FE a step.
+        assert_eq!(DEEP_DRILL_CAPACITY, 20_000);
+        assert_eq!(DEEP_DRILL_MAX_INSERT, 0);
+        assert_eq!(DEEP_DRILL_ENERGY_PER_STEP, 1024);
+        assert_eq!(DEEP_DRILL_STEPS_PER_ORE, 20);
+        assert_eq!(deep_drill_energy_per_ore(), 20_480);
+        assert_eq!(DEEP_DRILL_SLOTS, 1);
+    }
+
+    #[test]
+    fn the_deep_drill_has_twenty_six_cores_in_the_jars_ring() {
+        assert_eq!(DEEP_DRILL_CORE_OFFSETS.len(), 26);
+        assert_eq!(DEEP_DRILL_CORE_OFFSETS[0], [0, 0, 1]);
+        assert_eq!(DEEP_DRILL_CORE_OFFSETS[7], [-2, 0, -1]);
+        assert_eq!(DEEP_DRILL_CORE_OFFSETS[8], [0, 1, 1]);
+        assert_eq!(DEEP_DRILL_CORE_OFFSETS[25], [-2, 2, -1]);
+        assert!(!DEEP_DRILL_CORE_OFFSETS.contains(&[0, 0, 0]));
+    }
+
+    #[test]
+    fn the_eleven_resource_nodes_are_the_jars_tag() {
+        assert_eq!(RESOURCE_NODES.len(), 11);
+        for node in [
+            "oritech:resource_node_copper",
+            "oritech:resource_node_iron",
+            "oritech:resource_node_nickel",
+            "oritech:resource_node_gold",
+            "oritech:resource_node_redstone",
+            "oritech:resource_node_lapis",
+            "oritech:resource_node_emerald",
+            "oritech:resource_node_diamond",
+            "oritech:resource_node_coal",
+            "oritech:resource_node_uranium",
+            "oritech:resource_node_platinum",
+        ] {
+            assert!(is_resource_node(node), "{node} is a resource node");
+            assert!(RESOURCE_NODES.contains(&node), "{node} is in the tag list");
+        }
+        assert!(!is_resource_node("oritech:nickel_ore"));
+        assert!(!is_resource_node("minecraft:stone"));
+        assert!(!is_resource_node("minecraft:air"));
+    }
+
+    #[test]
+    fn a_column_targets_its_topmost_node_and_a_stone_stops_it() {
+        let node = "oritech:resource_node_nickel";
+        // Node at the top: targeted.
+        assert_eq!(
+            first_node_in_column(&[Some(node), Some("minecraft:air"), None]),
+            Some(node)
+        );
+        // Air above the node: the scan falls through to it.
+        assert_eq!(
+            first_node_in_column(&[None, Some("minecraft:air"), Some(node)]),
+            Some(node)
+        );
+        // Stone above the node: the column stops, nothing is targeted.
+        assert_eq!(
+            first_node_in_column(&[Some("minecraft:stone"), Some(node), None]),
+            None
+        );
+        // All air: nothing.
+        assert_eq!(first_node_in_column(&[None, None, None]), None);
+    }
+
+    #[test]
+    fn the_nickel_node_recipe_is_one_raw_nickel() {
+        let recipe =
+            DeepDrillRecipe::parse("oritech:deepdrill/nickel", NICKEL_NODE_RECIPE).unwrap();
+        assert_eq!(recipe.id, "oritech:deepdrill/nickel");
+        assert_eq!(
+            recipe.result,
+            RecipeResult {
+                item: "oritech:raw_nickel".to_owned(),
+                count: 1,
+            }
+        );
+        assert_eq!(recipe.time, 1);
+        assert_eq!(
+            recipe.ingredient,
+            Value::String("oritech:resource_node_nickel".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_deep_drill_recipe_without_one_ingredient_and_result_is_refused() {
+        let two_inputs = r#"{"type":"oritech:deep_drill","ingredients":[{"item":"a:b"},{"item":"a:c"}],
+            "results":[{"count":1,"id":"a:d"}],"time":1}"#;
+        assert_eq!(
+            DeepDrillRecipe::parse("bad", two_inputs).unwrap_err(),
+            DeepDrillError::WrongInputCount
+        );
+        let two_results = r#"{"type":"oritech:deep_drill","ingredients":[{"item":"a:b"}],
+            "results":[{"count":1,"id":"a:c"},{"count":1,"id":"a:d"}],"time":1}"#;
+        assert_eq!(
+            DeepDrillRecipe::parse("bad", two_results).unwrap_err(),
+            DeepDrillError::WrongResultCount
+        );
+        let no_time = r#"{"type":"oritech:deep_drill","ingredients":[{"item":"a:b"}],
+            "results":[{"count":1,"id":"a:c"}]}"#;
+        assert_eq!(
+            DeepDrillRecipe::parse("bad", no_time).unwrap_err(),
+            DeepDrillError::BadTime
+        );
+    }
+
+    #[test]
+    fn a_powered_drill_over_a_node_finishes_in_twenty_steps_for_20480_fe() {
+        let mut drill = DeepDrill {
+            energy: deep_drill_energy_per_ore(),
+            progress: 0,
+            recipe: String::new(),
+        };
+        let mut step = Step::Idle;
+        for _ in 0..DEEP_DRILL_STEPS_PER_ORE {
+            step = drill.tick_with(
+                work("oritech:deepdrill/nickel", DEEP_DRILL_STEPS_PER_ORE),
+                DEEP_DRILL_ENERGY_PER_STEP,
+            );
+        }
+        assert_eq!(step, Step::Finished);
+        assert_eq!(drill.energy, 0);
+        assert_eq!(drill.progress, 0);
+    }
+
+    #[test]
+    fn an_unpowered_or_air_drill_is_inert() {
+        // No node below: progress resets, no FE is spent.
+        let mut drill = DeepDrill {
+            energy: 5000,
+            progress: 7,
+            recipe: "oritech:deepdrill/nickel".to_owned(),
+        };
+        assert_eq!(
+            drill.tick_with(None, DEEP_DRILL_ENERGY_PER_STEP),
+            Step::Idle
+        );
+        assert_eq!(drill.progress, 0);
+        assert_eq!(drill.energy, 5000);
+        assert!(drill.recipe.is_empty());
+        // A node below but less than one step of FE: progress is kept, nothing spent.
+        let mut starved = DeepDrill {
+            energy: DEEP_DRILL_ENERGY_PER_STEP - 1,
+            progress: 3,
+            recipe: "oritech:deepdrill/nickel".to_owned(),
+        };
+        assert_eq!(
+            starved.tick_with(
+                work("oritech:deepdrill/nickel", DEEP_DRILL_STEPS_PER_ORE),
+                DEEP_DRILL_ENERGY_PER_STEP,
+            ),
+            Step::Starved
+        );
+        assert_eq!(starved.progress, 3);
+        assert_eq!(starved.energy, DEEP_DRILL_ENERGY_PER_STEP - 1);
     }
 }

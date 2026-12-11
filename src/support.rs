@@ -25,10 +25,12 @@ use crate::runtime::{
     CENTRIFUGE_CORE_OFFSET, CENTRIFUGE_ENERGY_PER_TICK, CENTRIFUGE_MAX_INSERT, CENTRIFUGE_SLOTS,
     CENTRIFUGE_TANK, COOLER_CAPACITY, COOLER_CORE_OFFSET, COOLER_ENERGY_PER_TICK,
     COOLER_MAX_INSERT, COOLER_TANK, CORE_OFFSET, Centrifuge, CentrifugeInstall, CentrifugeRecipe,
-    Cooler, CoolerRecipe, EnergyTarget, FLUID_ADDON, FOUNDRY_CAPACITY, FOUNDRY_CORE_OFFSETS,
-    FOUNDRY_ENERGY_PER_TICK, FOUNDRY_INPUTS, FOUNDRY_MAX_INSERT, FOUNDRY_SLOTS, FURNACE_CAPACITY,
-    FURNACE_ENERGY_PER_TICK, FURNACE_MAX_INSERT, FURNACE_SPEED, FluidInput, Foundry, FoundryRecipe,
-    Furnace, GENERATOR_CAPACITY, GENERATOR_MAX_EXTRACT, GRINDER_CAPACITY, GRINDER_CORE_OFFSETS,
+    Cooler, CoolerRecipe, DEEP_DRILL_CAPACITY, DEEP_DRILL_CORE_OFFSETS, DEEP_DRILL_ENERGY_PER_STEP,
+    DEEP_DRILL_MAX_INSERT, DEEP_DRILL_SLOTS, DEEP_DRILL_STEPS_PER_ORE, DeepDrill, DeepDrillRecipe,
+    EnergyTarget, FLUID_ADDON, FOUNDRY_CAPACITY, FOUNDRY_CORE_OFFSETS, FOUNDRY_ENERGY_PER_TICK,
+    FOUNDRY_INPUTS, FOUNDRY_MAX_INSERT, FOUNDRY_SLOTS, FURNACE_CAPACITY, FURNACE_ENERGY_PER_TICK,
+    FURNACE_MAX_INSERT, FURNACE_SPEED, FluidInput, Foundry, FoundryRecipe, Furnace,
+    GENERATOR_CAPACITY, GENERATOR_MAX_EXTRACT, GRINDER_CAPACITY, GRINDER_CORE_OFFSETS,
     GRINDER_ENERGY_PER_TICK, GRINDER_MAX_INSERT, GRINDER_OUTPUTS, GRINDER_SLOTS, Generator,
     Grinder, GrinderInstall, GrinderRecipe, LAVA_CAPACITY, LAVA_CORE_OFFSET, LAVA_ENERGY_PER_TICK,
     LAVA_MAX_EXTRACT, LAVA_TANK, LavaGenRecipe, LavaGenerator, MACHINE_ENERGY_PER_TICK,
@@ -39,10 +41,10 @@ use crate::runtime::{
     addon_slots, after_consuming, after_draining, atomic_forge_charge, can_output,
     centrifuge_can_run_where, centrifuge_install_where, centrifuge_output_fits, clamp_energy,
     cooler_output_fits, core_quality, craft_plan, efficiency_multiplier, energy_usage,
-    generator_burn_ticks, generator_output, grinder_install, grinder_output_fits, insert_slot,
-    is_fuel, lava_output_targets, output_fits, processing_ticks, redstone_disables,
-    refinery_add_outputs, refinery_can_output, refinery_item_multiplier, refinery_outputs,
-    speed_multiplier, tank_matches_where,
+    first_node_in_column, generator_burn_ticks, generator_output, grinder_install,
+    grinder_output_fits, insert_slot, is_fuel, lava_output_targets, output_fits, processing_ticks,
+    redstone_disables, refinery_add_outputs, refinery_can_output, refinery_item_multiplier,
+    refinery_outputs, speed_multiplier, tank_matches_where,
 };
 
 use crate::json::Value;
@@ -155,6 +157,13 @@ pub(crate) const REFINERY_MODULE: &str = "oritech:refinery_module_block";
 pub(crate) const REFINERY_RECIPE: &str = "oritech:refinery";
 /// `BlockEntitiesContent.REFINERY_ENTITY` (the block entity type).
 pub(crate) const REFINERY_TYPE: &str = "refinery";
+/// The Deep Drill (`BlockContent.DEEP_DRILL_BLOCK`, jar lang "Bedrock
+/// Extractor") — slice 15. Its input is the world below it, not a slot.
+pub(crate) const DEEP_DRILL: &str = "oritech:deep_drill_block";
+/// The recipe type the jar's `data/oritech/recipe/deepdrill/*.json` files name.
+pub(crate) const DEEP_DRILL_RECIPE: &str = "oritech:deep_drill";
+/// `BlockEntitiesContent.DEEP_DRILL_ENTITY` (the block entity type).
+pub(crate) const DEEP_DRILL_TYPE: &str = "deep_drill";
 
 /// The refinery's four tanks from its saved `fluids` list: entry `i` is tank
 /// `i`, clamped to that tank's capacity, `None` when empty or absent. This is
@@ -391,6 +400,9 @@ pub(crate) fn container(block: &str) -> Option<ModContainer> {
         ),
         // `InventorySlotAssignment(0, 1, 1, 1)`: one input, one output.
         REFINERY => (REFINERY_SLOTS, vec![INPUT_SLOT], vec![OUTPUT_ONE]),
+        // `DeepDrillEntity.createInventoryStorage` (`new SimpleInventoryStorage(1, …)`):
+        // one slot, the output only — the node block below is the input.
+        DEEP_DRILL => (DEEP_DRILL_SLOTS, vec![], vec![0]),
         _ => return None,
     };
     Some(ModContainer {
@@ -427,6 +439,9 @@ pub(crate) fn battery(block: &str) -> Option<ModEnergyBuffer> {
         ATOMIC => (ATOMIC_ACTIVE_CHARGE, ATOMIC_MAX_INSERT, 0),
         // `refineryData`: 50,000 / 512 (`64 * 8`) / 0.
         REFINERY => (REFINERY_CAPACITY, REFINERY_MAX_INSERT, 0),
+        // `DeepDrillConfig` + `getMaxRfInput()`: 20,000 capacity, 0 insert (the
+        // laser arm feeds it past the limit), 0 extract.
+        DEEP_DRILL => (DEEP_DRILL_CAPACITY, DEEP_DRILL_MAX_INSERT, 0),
         _ => return None,
     };
     Some(ModEnergyBuffer {
@@ -1087,6 +1102,45 @@ pub(crate) struct GrinderView<'a> {
     pub(crate) core: Option<(&'a str, i32)>,
     pub(crate) input: Option<(&'a str, u32)>,
     pub(crate) outputs: [Option<(&'a str, u32)>; GRINDER_OUTPUTS],
+}
+
+/// The Deep Drill saved in a block entity's compound: the machine's three
+/// values and the multiblock facts (26 cores).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct DeepDrillSaved {
+    /// The buffer, progress and recipe the pure state machine keeps.
+    pub(crate) machine: DeepDrill,
+    /// The assembly: assembled flag, the cores' offsets, their average quality.
+    pub(crate) assembly: Assembly,
+}
+
+/// The Deep Drill saved in a block entity's compound; a fresh one is unassembled.
+pub(crate) fn deep_drill_state(nbt: &Compound, capacity: i32) -> DeepDrillSaved {
+    DeepDrillSaved {
+        machine: DeepDrill {
+            energy: clamp_energy(read_int(nbt, KEY_ENERGY), capacity),
+            progress: read_int(nbt, KEY_PROGRESS).max(0) as u32,
+            recipe: read_string(nbt, KEY_RECIPE),
+        },
+        assembly: multiblock_state(nbt),
+    }
+}
+
+/// Write the drill's tick result back: the same keys every machine uses.
+pub(crate) fn store_deep_drill(nbt: &mut Compound, saved: &DeepDrillSaved) {
+    write_int(nbt, KEY_ENERGY, saved.machine.energy);
+    write_int(nbt, KEY_PROGRESS, saved.machine.progress as i32);
+    write_string(nbt, KEY_RECIPE, &saved.machine.recipe);
+    store_multiblock(nbt, &saved.assembly);
+}
+
+/// What the readout prints about a Deep Drill: its saved state, its 26 cores,
+/// the node block it currently targets and its one output slot.
+pub(crate) struct DeepDrillView<'a> {
+    pub(crate) saved: &'a DeepDrillSaved,
+    pub(crate) core: Option<(&'a str, i32)>,
+    pub(crate) node: Option<&'a str>,
+    pub(crate) output: Option<(&'a str, u32)>,
 }
 
 /// The Atomic Forge saved in a block entity's compound: the charge-gated machine
@@ -2165,6 +2219,10 @@ static CENTRIFUGE_FLUID_RECIPES: Mutex<Option<Vec<Resolved<CentrifugeRecipe>>>> 
 /// The refinery's table: each recipe keeps its (zero or one) resolved item
 /// ingredients, like the foundry's two.
 static REFINERY_RECIPES: Mutex<Option<Vec<MultiResolved<RefineryRecipe>>>> = Mutex::new(None);
+/// The deep drill's table: one resolved ingredient each, like the grinder's —
+/// the sample stack the tick builds is the targeted node block's own item
+/// (upstream's `SimpleCraftingInventory` of one node-block item).
+static DEEP_DRILL_RECIPES: Mutex<Option<Vec<Resolved<DeepDrillRecipe>>>> = Mutex::new(None);
 static RECIPE_TICKS: AtomicU64 = AtomicU64::new(0);
 
 /// One parsed recipe with several item ingredients, and every ingredient the
@@ -2958,6 +3016,112 @@ pub(crate) fn tick_grinder(
     resized || flag_moved || step != Step::Idle || saved != before || burst != before_burst
 }
 
+// Slice 15: the Deep Drill (`oritech:deep_drill_block`, recipe type
+// `oritech:deep_drill`). A controller plus 26 cores, no input slot: it drills
+// the resource-node blocks below it (a 3×3 scan under its front-right cell),
+// one step a tick at 1,024 FE, and grants the targeted node's recipe result.
+
+/// `DeepDrillEntity.loadOreBlocks` (`DeepDrillEntity.java:143-160`): the scan
+/// centre is one block to the drill's front and one below
+/// (`getCenter(-1)` = rotate (1, −1, 0)); each of its nine columns is walked
+/// top-down three cells, and the first column holding a resource node —
+/// upstream collects every column's node and picks one at random
+/// (`craftResult`), this port takes the first in scan order, which is the same
+/// drill when only one column holds a node — is the target.
+fn targeted_node(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<String> {
+    let centre = offset_pos(pos, [1, -1, 0]);
+    for dx in -1..=1 {
+        for dz in -1..=1 {
+            let column: [Option<String>; 3] = std::array::from_fn(|step| {
+                block_at(
+                    host,
+                    level,
+                    [centre[0] + dx, centre[1] - step as i32, centre[2] + dz],
+                )
+            });
+            let refs: [Option<&str>; 3] = std::array::from_fn(|step| column[step].as_deref());
+            if let Some(node) = first_node_in_column(&refs) {
+                return Some(node.to_owned());
+            }
+        }
+    }
+    None
+}
+
+/// The `oritech:deep_drill` recipe the targeted node block starts: upstream
+/// builds a one-item crafting inventory from the node's item and asks the
+/// recipe manager (`DeepDrillEntity.craftResult`, :162-173); here the sample
+/// stack is that item and the engine's ingredient test does the asking.
+fn find_deep_drill(host: &dyn Host, target: &str) -> Option<DeepDrillRecipe> {
+    let id = Identifier::parse(target).ok()?;
+    let key = host.item_key(&id)?;
+    let sample = ItemStack::new(key, 1)?;
+    cached_recipe(
+        &DEEP_DRILL_RECIPES,
+        host,
+        DEEP_DRILL_RECIPE,
+        |id, json| {
+            let recipe = DeepDrillRecipe::parse(id, json).ok()?;
+            let ingredient = recipe.ingredient.to_string();
+            Some((recipe, ingredient))
+        },
+        &sample,
+    )
+}
+
+/// One server tick of the Deep Drill: the 26-core assembly gate, then one step
+/// toward the targeted node's output. The node block itself is never consumed
+/// (upstream's `targetedOre` stays in the world; the recipe is only sampled).
+/// There are no addon slots upstream (`DeepDrillEntity` carries no addon
+/// interface), so no addon or redstone gate runs here.
+pub(crate) fn tick_deep_drill(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    nbt: &mut Compound,
+    items: &mut Vec<Option<ItemStack>>,
+) -> bool {
+    let resized = items.len() != DEEP_DRILL_SLOTS;
+    if resized {
+        items.resize(DEEP_DRILL_SLOTS, None);
+    }
+    let before = deep_drill_state(nbt, DEEP_DRILL_CAPACITY);
+    let mut saved = before.clone();
+    recheck_cores(&*host, level, pos, &mut saved.assembly);
+    let mut step = Step::Idle;
+    if saved.assembly.assembled {
+        let target = targeted_node(&*host, level, pos);
+        let recipe = target
+            .as_deref()
+            .and_then(|node| find_deep_drill(&*host, node));
+        let work = recipe.as_ref().and_then(|recipe| {
+            let output = items
+                .first()
+                .and_then(Option::as_ref)
+                .map(|stack| (stack.item().id(&*host), count_of(stack)));
+            output_fits(
+                output.as_ref().map(|(id, count)| (id.as_str(), *count)),
+                &recipe.result,
+                max_stack(&*host, &recipe.result.item),
+            )
+            .then_some(Work {
+                id: &recipe.id,
+                // The config's steps-per-ore, not the recipe file's `time: 1`:
+                // upstream's entity never reads the file's time.
+                time: DEEP_DRILL_STEPS_PER_ORE,
+            })
+        });
+        step = saved.machine.tick_with(work, DEEP_DRILL_ENERGY_PER_STEP);
+        if step == Step::Finished
+            && let Some(recipe) = recipe.as_ref()
+        {
+            grow_output(host, items, 0, &recipe.result);
+        }
+    }
+    store_deep_drill(nbt, &saved);
+    resized || step != Step::Idle || saved != before
+}
+
 /// The grinder's three output slots, as `grinder_output_fits` reads them.
 fn grinder_outputs(host: &dyn Host, items: &[Option<ItemStack>]) -> [Option<(String, i32)>; 3] {
     let slot = |index: usize| {
@@ -3610,6 +3774,17 @@ pub(crate) fn right_click(host: HostSide<'_>, event: &mut RightClickBlockEvent<'
         );
         return Flow::Cancel;
     }
+    if name == DEEP_DRILL {
+        // No input slot: the drill's input is the node block below it, and its
+        // one slot is the output. A held core or addon was already handled
+        // above (place into the ring / the missing-slot refusal).
+        let held_id = held.item().id(&*server);
+        let message = format!(
+            "{held_id} has nowhere to go: the deep drill takes no items (it drills the node below)"
+        );
+        say(server, click.player, &message);
+        return Flow::Cancel;
+    }
     if name == GENERATOR {
         if !is_fuel(burn_time(&*server, &held)) {
             let message = format!("{} is not a fuel", held.item().id(&*server));
@@ -3645,6 +3820,7 @@ fn core_offsets_for(block: &str) -> Option<&'static [[i32; 3]]> {
         GRINDER => Some(&GRINDER_CORE_OFFSETS),
         ATOMIC => Some(&ATOMIC_CORE_OFFSETS),
         REFINERY => Some(&REFINERY_CORE_OFFSETS),
+        DEEP_DRILL => Some(&DEEP_DRILL_CORE_OFFSETS),
         _ => None,
     }
 }
@@ -4155,6 +4331,24 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                 time,
             ))
         }
+        DEEP_DRILL => {
+            let saved = deep_drill_state(&nbt, DEEP_DRILL_CAPACITY);
+            let core = core_view(&*host, level, pos, &saved.assembly);
+            let node = targeted_node(&*host, level, pos);
+            let output = slot(0);
+            Some(deep_drill_line(
+                pos,
+                &DeepDrillView {
+                    saved: &saved,
+                    core: core.as_ref().map(|(id, quality)| (id.as_str(), *quality)),
+                    node: node.as_deref(),
+                    output: output.as_ref().map(|(id, count)| (id.as_str(), *count)),
+                },
+                DEEP_DRILL_CAPACITY,
+                &AddonView::of(&[], Burst::default(), 0, false),
+                time,
+            ))
+        }
         other => Some(format!("{pos:?} is a {other}, not an Oritech machine.")),
     }
 }
@@ -4181,6 +4375,7 @@ pub(crate) fn set_energy(host: &mut dyn ServerHost, pos: [i32; 3], amount: i32) 
         GRINDER => addons.capacity(GRINDER_CAPACITY),
         ATOMIC => ATOMIC_ACTIVE_CHARGE,
         REFINERY => REFINERY_CAPACITY,
+        DEEP_DRILL => DEEP_DRILL_CAPACITY,
         _ => return None,
     };
     let entity = host.block_entity(level, pos)?;
@@ -4626,6 +4821,41 @@ pub(crate) fn atomic_line(
         slot_text(in0),
         slot_text(in1),
         slot_text(in2),
+        slot_text(view.output),
+        addons.text(),
+    )
+}
+
+/// The Deep Drill's line: the 26-core assembly first, then the buffer, the
+/// node it currently targets below, and its one output slot.
+pub(crate) fn deep_drill_line(
+    pos: [i32; 3],
+    view: &DeepDrillView<'_>,
+    capacity: i32,
+    addons: &AddonView,
+    t: i64,
+) -> String {
+    let saved = view.saved;
+    let (core, quality) = view
+        .core
+        .map_or(("empty", 0), |(id, quality)| (id, quality));
+    let recipe = if saved.machine.recipe.is_empty() {
+        "none"
+    } else {
+        saved.machine.recipe.as_str()
+    };
+    format!(
+        "Deep Drill at {pos:?}: {}/{} FE, assembled {} core {core} quality {quality}, \
+         progress {} recipe {recipe}, node {}, out {}, {}, t={t}",
+        saved.machine.energy,
+        capacity,
+        if saved.assembly.assembled {
+            "yes"
+        } else {
+            "no"
+        },
+        saved.machine.progress,
+        view.node.unwrap_or("none"),
         slot_text(view.output),
         addons.text(),
     )
@@ -7183,6 +7413,118 @@ mod tests {
              oritech:machine_core_1 quality 1, progress 0 recipe oritech:atomicforge/wafer, \
              in0 oritech:carbon_fibre_strands x1, in1 oritech:silicon x2, in2 empty, out empty, \
              addons none, t=424"
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // Slice 15: the Deep Drill (`oritech:deep_drill_block`)
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn the_deep_drill_declares_one_output_its_jar_buffer_and_twenty_six_cores() {
+        // `DeepDrillEntity`: one slot (the output), `DeepDrillConfig` 20,000 FE
+        // with `getMaxRfInput() = 0`, and 26 core positions.
+        let holder = container(DEEP_DRILL).expect("the deep drill has a container");
+        assert_eq!(holder.slots, DEEP_DRILL_SLOTS, "one slot");
+        assert_eq!(holder.inputs, Vec::<usize>::new(), "no input slot");
+        assert_eq!(holder.outputs, vec![0], "the one output");
+        let battery = battery(DEEP_DRILL).expect("the deep drill has a buffer");
+        assert_eq!(battery.capacity, DEEP_DRILL_CAPACITY);
+        assert_eq!(battery.capacity, 20_000, "the jar's energyCapacity");
+        assert_eq!(battery.max_insert, DEEP_DRILL_MAX_INSERT);
+        assert_eq!(battery.max_insert, 0, "getMaxRfInput(): fed by laser arms");
+        assert_eq!(battery.max_extract, 0, "the machine gives no energy out");
+        assert_eq!(battery.insert_faces, [false; 6]);
+        assert_eq!(
+            core_offsets_for(DEEP_DRILL),
+            Some(&DEEP_DRILL_CORE_OFFSETS[..]),
+            "26 cores assemble it"
+        );
+        assert_eq!(DEEP_DRILL_CORE_OFFSETS.len(), 26);
+        assert!(fluids(DEEP_DRILL).is_none(), "the deep drill has no tank");
+    }
+
+    #[test]
+    fn the_deep_drills_state_reads_back_from_the_compound_it_wrote() {
+        let mut nbt = Compound::new();
+        let fresh = deep_drill_state(&nbt, DEEP_DRILL_CAPACITY);
+        assert_eq!(fresh, DeepDrillSaved::default(), "a fresh drill is empty");
+        let saved = DeepDrillSaved {
+            machine: DeepDrill {
+                energy: 19_456,
+                progress: 19,
+                recipe: "oritech:deepdrill/nickel".to_owned(),
+            },
+            assembly: Assembly {
+                assembled: true,
+                cores: DEEP_DRILL_CORE_OFFSETS.to_vec(),
+                quality: 2.0,
+            },
+        };
+        store_deep_drill(&mut nbt, &saved);
+        assert_eq!(deep_drill_state(&nbt, DEEP_DRILL_CAPACITY), saved);
+        assert_eq!(read_int(&nbt, KEY_PROGRESS), 19);
+        assert_eq!(read_string(&nbt, KEY_RECIPE), "oritech:deepdrill/nickel");
+        // One ore costs 20,480 FE against a 20,000 FE buffer: a compound
+        // holding more than the capacity clamps on read-back.
+        let mut over = Compound::new();
+        write_int(&mut over, KEY_ENERGY, 20_480);
+        assert_eq!(
+            deep_drill_state(&over, DEEP_DRILL_CAPACITY).machine.energy,
+            20_000
+        );
+    }
+
+    #[test]
+    fn the_deep_drill_line_prints_the_targeted_node_and_the_output() {
+        let saved = DeepDrillSaved {
+            machine: DeepDrill {
+                energy: 544,
+                progress: 19,
+                recipe: "oritech:deepdrill/nickel".to_owned(),
+            },
+            assembly: Assembly {
+                assembled: true,
+                cores: DEEP_DRILL_CORE_OFFSETS.to_vec(),
+                quality: 2.0,
+            },
+        };
+        let line = deep_drill_line(
+            [36, 100, 18],
+            &DeepDrillView {
+                saved: &saved,
+                core: Some(("oritech:machine_core_2", 2)),
+                node: Some("oritech:resource_node_nickel"),
+                output: None,
+            },
+            DEEP_DRILL_CAPACITY,
+            &AddonView::none(),
+            424,
+        );
+        assert_eq!(
+            line,
+            "Deep Drill at [36, 100, 18]: 544/20000 FE, assembled yes core \
+             oritech:machine_core_2 quality 2, progress 19 recipe oritech:deepdrill/nickel, \
+             node oritech:resource_node_nickel, out empty, addons none, t=424"
+        );
+        // No node below: the readout prints `none`, like an empty slot.
+        let bare = DeepDrillSaved::default();
+        let line = deep_drill_line(
+            [36, 100, 18],
+            &DeepDrillView {
+                saved: &bare,
+                core: None,
+                node: None,
+                output: Some(("oritech:raw_nickel", 1)),
+            },
+            DEEP_DRILL_CAPACITY,
+            &AddonView::none(),
+            7,
+        );
+        assert_eq!(
+            line,
+            "Deep Drill at [36, 100, 18]: 0/20000 FE, assembled no core empty quality 0, \
+             progress 0 recipe none, node none, out oritech:raw_nickel x1, addons none, t=7"
         );
     }
 }

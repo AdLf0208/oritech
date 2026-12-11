@@ -4146,3 +4146,201 @@ the jar recipe's `oritech:raw_nickel` count in its output slot for
 exactly the jar's FE, with the same drill over air (or an unpowered
 drill over the node) producing nothing, and `SELFTEST_…` inverting
 the count to FAIL/EXIT:1.
+
+## Slice 15 — the Deep Drill over placed resource-node blocks (0.2.23, SDK 11cd443)
+
+**The family:** the 0.2.22 slice's `## Next slice` above, taken as
+written. Pin `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins
+`e59da909…`, class `content`, tier `deep`, delivered in the
+**machines** shape (a 26-core multiblock controller, one output slot,
+a declared FE buffer, one custom recipe type read from data).
+Version 0.2.22 → **0.2.23**. Augment stays
+`blocked(no-augment-insertion-surface)` — not re-litigated here.
+
+### The jar's numbers (verified against the jar and the upstream tree)
+
+| Value | Upstream file | This port |
+|---|---|---|
+| capacity 20,000 FE | `OritechConfig.DeepDrillConfig.energyCapacity` (`OritechConfig.java:420`) | `DEEP_DRILL_CAPACITY` |
+| 20 steps per ore | `stepsPerOre` (`OritechConfig.java:421`) | `DEEP_DRILL_STEPS_PER_ORE` |
+| 1,024 FE per step (20,480 FE per ore) | `energyPerStep` (`OritechConfig.java:422`) | `DEEP_DRILL_ENERGY_PER_STEP`, `deep_drill_energy_per_ore()` |
+| insert 0 (`getMaxRfInput()`), fed by laser arms | `DeepDrillEntity.java:291-293`; buffer at `:58` | `DEEP_DRILL_MAX_INSERT = 0`, declared insert faces all false |
+| one slot, the output, no input | `createInventoryStorage` (`DeepDrillEntity.java:62-64`) | `DEEP_DRILL_SLOTS = 1`, container outputs `[0]` |
+| 26 cores, the 3×3×3 ring minus the controller cell | `getCorePositions` (`DeepDrillEntity.java:204-233`) | `DEEP_DRILL_CORE_OFFSETS` (same 26 offsets, same order) |
+| scan centre one block front, one below (`getCenter(-1)`); nine columns, top-down three cells, first non-air block ends the column | `loadOreBlocks` (`DeepDrillEntity.java:143-160`), `getCenter` (`:137-141`) | `targeted_node` (centre `[1,-1,0]`, facing not modelled — deviation 3) + `first_node_in_column` |
+| the node block is sampled, never consumed; first result granted | `craftResult` (`DeepDrillEntity.java:162-173`) | `find_deep_drill` + `grow_output` on `Finished`; the node block stays in the world |
+| 11 recipes in `data/oritech/recipe/deepdrill/*.json`: one node block → one raw drop ×1, `time: 1` (the entity never reads the file time) | the jar's eleven files (ids/results/counts read from the jar; nickel → `oritech:raw_nickel`) | carried in the port's string-ingredient shape (deviation 5), `DeepDrillRecipe::parse` |
+| 11 `resource_node_*` blocks, `oritech:resource_nodes` tag, no loot tables | jar tag file (byte-equal to the port's), jar assets; 0 node loot tables in the jar | `RESOURCE_NODES`, tag carried byte for byte, textures/models byte-equal for nickel (checked) |
+| `deep_drill_block` self-drop loot | jar `loot_table/blocks/deep_drill_block.json` | carried in 26.3 shape |
+
+### What was added
+
+- `src/runtime.rs`: `DEEP_DRILL_*`, `DEEP_DRILL_CORE_OFFSETS`,
+  `RESOURCE_NODES`, `is_resource_node`, `first_node_in_column`,
+  `DeepDrillRecipe`/`DeepDrillError`, `DeepDrill` on the shared
+  `advance` step.
+- `src/support.rs`: the drill's container/buffer declarations
+  (`the_deep_drill_declares_one_output_its_jar_buffer_and_twenty_six_cores`),
+  `DeepDrillSaved` state round-trip, `tick_deep_drill` (core re-check,
+  column scan, recipe lookup, one step a tick), the `Deep Drill at …`
+  readout line, and the `deep_drill` recipe-type serializer
+  registration.
+- Content: `oritech:deep_drill_block` + the eleven
+  `oritech:resource_node_*` blocks (blockstates, models, item models,
+  textures, 26.3 item definitions, block declarations, lang, the
+  drill's loot table), the eleven `deepdrill` recipes and the
+  `resource_nodes` tag. `tools/carry_content.py --check` → **475
+  files, 0 differ**.
+- `tools/e2e.sh`: phases DA–DE + `SELFTEST_DRILL=1`. The whole
+  slice-1…14 scenario runs in the same run (ore and refinery legs
+  included), green.
+
+### Deviations (slice 15)
+
+1. **One step per tick.** Upstream's burst loop
+   (`DeepDrillEntity.java:119-127`) can take several steps in one
+   tick from a full buffer; this port advances one step a tick, as
+   every other machine's shared `advance` step does. The FE/step and
+   FE/ore invariants are upstream's; the wall-clock duration is
+   exactly 20 steps.
+2. **First node column, not a random one.** Upstream collects every
+   column's node and picks at random (`craftResult`); the port takes
+   the first in scan order — identical when one column holds a node
+   (the tested shape).
+3. **No facing rotation.** Upstream rotates the scan centre and core
+   offsets by the block's facing (`getCenter`, `getFacingForMultiblock`);
+   the port fixes the centre at `[1,-1,0]` and the core offsets as
+   written — the port-wide multiblock deviation.
+4. **The laser feed is not ported.** `getMaxRfInput()` is 0 upstream,
+   so no cable inserts FE either; upstream feeds the drill through
+   enderic laser arms (`LaserArmBlockBehavior` registers
+   `DEEP_DRILL_BLOCK` at `LaserArmBlockBehavior.java:108`, inserting
+   ignoring the limit). The harness primes with `/oritech energy`;
+   the laser arm is the next slice (below).
+5. **Recipe ingredient shape.** The jar's files write
+   `{"item": "…"}` objects; the port carries the string shorthand
+   every other recipe family here uses, with identical ids, results,
+   counts and `time`. The pin's ingredient test accepts the string
+   form — the nickel craft in game is the proof.
+6. **No node loot tables.** The jar ships none (the node blocks copy
+   bedrock); the port declares none, and DA rolls the nickel table
+   to prove it gives nothing.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| red: 8 new runtime tests against the 0.2.22 rules | **182 passed; 8 failed** (`EXIT:101`) | `drill-test-red.log` |
+| green: runtime + glue | **193 passed**, 0 failed | `drill-test-green1.log` |
+| fmt + clippy (`-D warnings`) | `FMT_OK`, `CLIPPY_EXIT:0` | `drill-clippy.log` |
+| package ×2 | byte-identical **421,836 B**, sha256 `755a4a61…` both runs | `drill-package.log`, `drill-package-second.log` |
+| e2e r1 | `FAIL: the deep drill never assembled` — the east face is the only visible one (probe) | `drill-e2e-default-r1.log`, `drill-probe.log` |
+| e2e r2 | `FAIL: PROGRESS is '4', expected '0'` — DA's 5,000 FE legitimately advanced the drill after assembly; harness now drains before assembling | `drill-e2e-default-r2.log` |
+| e2e 06:29 | correct output (`raw_nickel x1`, 0 FE, progress 0) but `FAIL: RECIPE is 'oritech:deepdrill/nickel', expected 'none'` — `advance` keeps the recipe after `Finished` (the node is unconsumed, so the next tick is starved, not idle); harness expectation fixed, no code change | `drill-e2e-default.log` |
+| e2e final | **PASS, EXIT:0** | `e2e-drill-default.log` |
+| selftest | `FAIL: OUT0 is 'oritech:raw_nickel x1', expected 'oritech:raw_nickel x2'`, **EXIT:1** | `e2e-drill-selftest.log` |
+
+### Ladder (pin 11cd443, via `ports/tools/build-slot.sh`, `BUILD_LOCAL` unset)
+
+| Step | Result |
+|---|---|
+| `cargo test --offline` | **193 passed** (`drill-test-green1.log`) |
+| `cargo fmt --check` + clippy `-D warnings` | exit 0 (`drill-clippy.log`) |
+| `cargo horizon-mod build` ×2 | byte-identical, 421,836 B (`drill-package.log`) |
+| `cargo horizon-mod check` / `fits --build 11cd443` (scoped local pair, `HORIZON_SDK_BASE=…/sdk/11cd443/channel`; every slot-routed step left `BUILD_LOCAL` unset) | exit 0: `oritech 0.2.23 … 11cd443 made for` (`drill-check.log`, `drill-check-fresh.log`) |
+| `verify-sdk-package.py oritech` | exit 0, 485 entries, no `Cargo.lock` |
+| `tools/carry_content.py --check` | 475 files, 0 differ |
+
+Package: `ports/oritech/oritech.hmod`, **421,836 B**, SHA-256
+`755a4a617094ef64be26c9c2eae9347d629f4fab3a60b9a1ca924cf9a36fa6a5`
+(0.2.23; the e2e-harness fix after the 06:29 run touches no packed
+file — `tools/` is not in the package — so the bytes are unchanged).
+
+### In-game verdicts (0.2.23 bytes)
+
+```
+== DA: all eleven resource-node blocks give; an unassembled drill makes nothing ==
+  all eleven resource-node blocks were given and read back
+  the nickel node's loot roll gave nothing (no jar loot table, the bedrock copy)
+  unassembled, over a nickel node with 5,000 FE: progress 0, recipe none, 5000 FE kept, no raw nickel
+== DB: twenty-six cores assemble it; unpowered it targets the node and spends nothing ==
+  assembled with all 26 core positions (machine_core_2 ×26), quality 2, targeting oritech:resource_node_nickel
+  assembled and targeting … but unpowered: progress 0, recipe …, 0 FE spent, no raw nickel
+== DC: air below targets nothing and keeps its FE ==
+  air below: node none, progress 0, recipe none, 5000 FE kept, no raw nickel
+== DD: a stone-covered node targets nothing (the column stops at the stone) ==
+  stone over the node: node none, progress 0, 5000 FE kept, no raw nickel
+== DE: a powered drill over the nickel node makes exactly one raw nickel for exactly 20,480 FE ==
+  first prime: 20000 FE, progress 19 of 20, 544 FE left (starved at one step short)
+  one nickel node: 19456 FE for nineteen steps plus 1024 FE for the last = exactly 20480 FE in exactly 20 steps, buffer 0, out oritech:raw_nickel x1
+  the node block is unconsumed at (37,99,18)
+PASS: … EXIT:0                                    (e2e-drill-default.log)
+SELFTEST_DRILL=1 → FAIL: OUT0 is 'oritech:raw_nickel x1', expected
+'oritech:raw_nickel x2' → EXIT:1                 (e2e-drill-selftest.log)
+```
+
+Fail-capable five ways: unassembled with FE makes nothing, assembled
+unpowered spends nothing, air below targets nothing, a stone-covered
+node targets nothing (the column stops), and `SELFTEST_DRILL=1`.
+The 20,000 FE prime starving at progress 19 with exactly 544 FE left
+(20,000 − 19×1,024) pins the per-step cost exactly.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `oritech:deep_drill_block` machine | tested | DA–DE above; 26 cores, 20 steps, 20,480 FE, node unconsumed |
+| `oritech:resource_node_*` blocks (11) | tested (give) + tested (placed, nickel) | DA gives all eleven and reads them back; DE places the nickel node under the drill; the other ten are placed only by `/give` in the harness |
+| `oritech:deepdrill/*` recipes (11) | tested (nickel) / carried (10) | DE crafts nickel in game; the other ten are carried with the jar's ids/results and parsed by `DeepDrillRecipe::parse` (unit-tested on the nickel file's shape) |
+| `oritech:resource_nodes` tag | tested | unit (`the_eleven_resource_nodes_are_the_jars_tag`) + byte-equal carry |
+| resource-node worldgen (`oritech:resource_node` features) | `blocked(custom-feature-type-not-registered)` | unchanged from 0.2.22: custom Java feature type absent from the fixed decode set; nodes here are player-placed |
+| laser-arm FE feed (the drill's only upstream input) | not ported | `getMaxRfInput() = 0`; next slice below |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged, not re-litigated |
+
+`## Upstream defects fixed` (0.2.23): none found in the mod. The
+three red e2e runs were harness defects (face occlusion, a
+stale-charge drain ordering, and a recipe-retention expectation), recorded in the
+TDD table.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.23)
+
+> The Deep Drill, over placed resource-node blocks: the eleven
+> `resource_node_*` blocks carried as content (jar tag, textures and
+> models byte for byte, no loot tables as in the jar), and the drill
+> as a 26-core multiblock machine — 20,000 FE buffer with a 0 insert
+> limit (upstream feeds it by laser arm, not cable), 1,024 FE a step
+> for twenty steps, scanning the nine columns under its front-right
+> cell top-down for the first resource node. A powered assembled
+> drill over a placed nickel node makes exactly one raw nickel for
+> exactly 20,480 FE with the node block unconsumed; unassembled,
+> unpowered, over air, and over a stone-covered node it makes
+> nothing. The eleven `deepdrill` recipes are carried with the jar's
+> results. Node *worldgen* stays
+> `blocked(custom-feature-type-not-registered)` (custom Java feature
+> types this nightly cannot decode), and the augment stations remain
+> `blocked(no-augment-insertion-surface)`. Package 421,836 B, sha256
+> `755a4a617094ef64be26c9c2eae9347d629f4fab3a60b9a1ca924cf9a36fa6a5`.
+
+## Next slice
+
+**The laser-arm FE feed — decide by surface first.** Gap line: the
+Deep Drill's slice-15 deviation 4 (`getMaxRfInput() = 0`; upstream
+feeds it only through enderic laser arms,
+`LaserArmBlockBehavior.java:108` registering `DEEP_DRILL_BLOCK` for
+power transfer, inserting ignoring the limit — the Atomic Forge is
+the other registered consumer). First read `LaserArmConfig` /
+`LaserArmBlockEntity` (energy rate, target modes, what it fires at)
+from the jar/upstream in that slice and gate on the pin surface for
+a block-to-block FE transfer that bypasses the declared insert
+limit; absent part → `blocked(<symbol>)` per part. The in-game
+assertion that would prove it: a laser arm aimed at the assembled,
+nickel-targeted drill, fed by a generator, raises the drill's
+parsed buffer past 0 FE without any `/oritech energy` prime and the
+drill completes one raw nickel for exactly 20,480 FE drawn through
+the arm, with the arm aimed at air (or the drill unassembled)
+moving nothing, and `SELFTEST_…` inverting the count to
+FAIL/EXIT:1. If the surface stops it, the fallback family is the
+bio/fuel generators (the `fuelgen/` recipes, FINDINGS.md), same
+assertion shape.

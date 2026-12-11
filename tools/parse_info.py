@@ -50,6 +50,7 @@ FIELDS = (
     "TANK_AMOUNT",
     "TANK_CAP",
     "MODULES",
+    "NODE",
     "TANK_IN",
     "TANK_OUT",
     "TANK_A",
@@ -192,6 +193,17 @@ REFINERY = re.compile(
     r"tank-a (?P<TANK_A>.+?), tank-b (?P<TANK_B>.+?), " + ADDON_FIELD
 )
 
+# Slice 15: the Deep Drill's line carries the assembly, the node block it
+# currently targets below (`node none` over air or a covered column), and its
+# one output slot.
+DRILL = re.compile(
+    r"^Deep Drill at \[(?P<POS>[^\]]+)\]: "
+    r"(?P<ENERGY>\d+)/(?P<CAPACITY>\d+) FE, "
+    r"assembled (?P<ASSEMBLED>yes|no) core (?P<CORE>.+?) quality (?P<QUALITY>-?\d+), "
+    r"progress (?P<PROGRESS>\d+) recipe (?P<RECIPE>.+?), "
+    r"node (?P<NODE>.+?), out (?P<OUT0>.+?), " + ADDON_FIELD
+)
+
 FOUNDRY = re.compile(
     r"^Foundry at \[(?P<POS>[^\]]+)\]: "
     r"(?P<ENERGY>\d+)/(?P<CAPACITY>\d+) FE, "
@@ -216,6 +228,7 @@ def main(argv: list[str]) -> int:
         ("grinder", GRINDER),
         ("atomic", ATOMIC),
         ("refinery", REFINERY),
+        ("drill", DRILL),
         ("fluid", FLUID),
         ("slot", SLOT),
     ):

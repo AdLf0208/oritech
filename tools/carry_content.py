@@ -67,6 +67,9 @@ CARRIED = [
     # placeholder blockstate and base textures as the other machines.
     "assets/oritech/textures/block/models/refinery_block.png",
     "assets/oritech/textures/block/models/refinery_module_block.png",
+    # Slice 15: the Deep Drill's GeckoLib base texture (the jar's blockstate
+    # names the `machine_speed_addon` placeholder, as for the other machines).
+    "assets/oritech/textures/block/models/deep_drill_block.png",
 ]
 
 # The pulverizer recipes whose input and output both exist in this slice are the
@@ -157,6 +160,24 @@ REWRITTEN_RECIPES = [
     # `#c:` fluid tags no fluid here declares, or emit clump items this
     # package does not have.
     "data/oritech/recipe/refinery/lava.json",
+    # Slice 15: the eleven `oritech:deep_drill` files — one resource-node block
+    # (the world below the drill, never consumed) -> its raw drop, `time: 1` in
+    # every file. The entity's duration is the config's 20 steps, not this
+    # `time` (notes.md, slice 15). The drill block's own crafting recipe
+    # (`crafting/deepdrill.json`) is not carried: it takes
+    # `heisenberg_compensator`, `duratium_ingot` and `overcharged_crystal`,
+    # none of which this package declares.
+    "data/oritech/recipe/deepdrill/coal.json",
+    "data/oritech/recipe/deepdrill/copper.json",
+    "data/oritech/recipe/deepdrill/diamond.json",
+    "data/oritech/recipe/deepdrill/emerald.json",
+    "data/oritech/recipe/deepdrill/gold.json",
+    "data/oritech/recipe/deepdrill/iron.json",
+    "data/oritech/recipe/deepdrill/lapis.json",
+    "data/oritech/recipe/deepdrill/nickel.json",
+    "data/oritech/recipe/deepdrill/platinum.json",
+    "data/oritech/recipe/deepdrill/redstone.json",
+    "data/oritech/recipe/deepdrill/uranium.json",
 ]
 
 # The seven machine cores are plain vanilla models in the jar (a `cube_all` of
@@ -236,6 +257,10 @@ ITEMS = {
     # Slice 14: the platinum ore's loot drop (the jar's ore loot tables name
     # `oritech:raw_platinum`; its smelting/processing chain is not carried).
     "raw_platinum": ("Raw Platinum", "minecraft:iron_ingot"),
+    # Slice 15: the uranium node's deep-drill result (`deepdrill/uranium.json`
+    # -> `oritech:raw_uranium`; its smelting/processing chain is not carried,
+    # as for raw platinum).
+    "raw_uranium": ("Raw Uranium", "minecraft:iron_ingot"),
     # Slice 12: the Atomic Forge's one result. Its downstream
     # (advanced_computing_engine) is blocked on the plastic chain, so the wafer
     # is the end of this port's chain, not an invented intermediate.
@@ -305,6 +330,56 @@ CARRIED += [
     "data/oritech/neoforge/biome_modifier/ore_nickel.json",
     "data/oritech/neoforge/biome_modifier/ore_platinum.json",
     "data/oritech/neoforge/biome_modifier/ore_platinum_end.json",
+]
+
+# Slice 15: the eleven resource-node blocks the deep drill targets. Their
+# blockstate, block model, item model and texture are the jar's own
+# (`cube_all` of their own texture), carried byte for byte; the declaration
+# copies `minecraft:bedrock` (upstream's `Properties.ofFullCopy(Blocks.BEDROCK)`,
+# `BlockContent.java:328-358`). The jar ships no loot table for any of them —
+# vanilla bedrock drops nothing by absence, and so do these: no loot file is
+# authored. No creative-tab membership is carried (the ores' precedent: no
+# node's tab is read from the artefact), and they join neither the pickaxe nor
+# the stone-tool tag (bedrock's own exclusion).
+NODES = {
+    # id: lang name (the jar's `block.oritech.resource_node_*` values)
+    "resource_node_coal": "Coal Resource Node",
+    "resource_node_copper": "Copper Resource Node",
+    "resource_node_diamond": "Diamond Resource Node",
+    "resource_node_emerald": "Emerald Resource Node",
+    "resource_node_gold": "Gold Resource Node",
+    "resource_node_iron": "Iron Resource Node",
+    "resource_node_lapis": "Lapis Lazuli Resource Node",
+    "resource_node_nickel": "Nickel Resource Node",
+    "resource_node_platinum": "Platinum Resource Node",
+    "resource_node_redstone": "Redstone Resource Node",
+    "resource_node_uranium": "Uranium Resource Node",
+}
+NODE_ASSETS = [
+    f"assets/oritech/{kind}/{path}"
+    for node in NODES
+    for kind, path in (
+        ("blockstates", f"{node}.json"),
+        ("models/block", f"{node}.json"),
+        ("models/item", f"{node}.json"),
+        ("textures/block", f"{node}.png"),
+    )
+]
+CARRIED += NODE_ASSETS
+# The jar tag file's own order (`data/oritech/tags/block/resource_nodes.json`),
+# which is also the runtime's `RESOURCE_NODES` order.
+RESOURCE_NODE_TAG_ORDER = [
+    "resource_node_copper",
+    "resource_node_iron",
+    "resource_node_nickel",
+    "resource_node_gold",
+    "resource_node_redstone",
+    "resource_node_lapis",
+    "resource_node_emerald",
+    "resource_node_diamond",
+    "resource_node_coal",
+    "resource_node_uranium",
+    "resource_node_platinum",
 ]
 
 # Slice 7's recipes: the jar's own files, rewritten into 26.3's bare ingredient
@@ -481,6 +556,15 @@ BLOCKS = {
         "name": "Refinery Chamber Module",
         "texture": "oritech:block/models/refinery_module_block",
     },
+    # Slice 15: the Deep Drill. Its jar lang name is "Bedrock Extractor"
+    # (`block.oritech.deep_drill_block`); its jar blockstate is the same
+    # GeckoLib placeholder as the other machines, so the cube model and item
+    # model are authored here; the base texture is carried. Twenty-six cores
+    # assemble it.
+    "deep_drill_block": {
+        "name": "Bedrock Extractor",
+        "texture": "oritech:block/models/deep_drill_block",
+    },
 }
 CORE_NAMES = [
     "Primitive Machine Core",
@@ -517,6 +601,7 @@ def authored() -> dict[str, str]:
     }
     lang |= {f"item.{NS}.{item}": name for item, (name, _) in ITEMS.items()}
     lang |= {f"block.{NS}.{ore}": name for ore, (name, _, _) in ORES.items()}
+    lang |= {f"block.{NS}.{node}": name for node, name in NODES.items()}
     # Upstream's `ItemGroups.MACHINE_GROUP` title key.
     lang["itemgroup.oritech.machines"] = "Oritech Machines"
     # Slice 7: `ItemGroups.COMPONENT_GROUP`.
@@ -623,6 +708,27 @@ def authored() -> dict[str, str]:
                 "random_sequence": f"{NS}:blocks/{ore}",
             },
         )
+
+    # Slice 15: the resource-node blocks. Their assets are carried (above);
+    # authored here are the 26.3 item definition and the block declaration
+    # copying `minecraft:bedrock` (upstream's copy). No loot file: the jar has
+    # none for any node, and vanilla bedrock drops nothing by absence. The
+    # `oritech:resource_nodes` tag is the jar's tag file values in 26.3 shape —
+    # the set `DeepDrillEntity.loadOreBlocks` tests (the port's runtime keeps
+    # the same list, `RESOURCE_NODES`).
+    for node in NODES:
+        put(
+            f"assets/{NS}/items/{node}.json",
+            {"model": {"type": "minecraft:model", "model": f"{NS}:item/{node}"}},
+        )
+        put(
+            f"data/{NS}/horizon/block/{node}.json",
+            {"template": "minecraft:bedrock", "item": True},
+        )
+    put(
+        f"data/{NS}/tags/block/resource_nodes.json",
+        {"values": [f"{NS}:{node}" for node in RESOURCE_NODE_TAG_ORDER]},
+    )
 
     # Slice 14: the ore worldgen, upgraded from the jar's 1.21.1 files to the
     # shapes pin 11cd443 decodes. The folder is 26.3's `worldgen/feature`

@@ -2,7 +2,7 @@
 # Cargo's package name and version are not the mod's.
 id = "oritech"
 name = "Oritech"
-version = "0.2.22"
+version = "0.2.23"
 description = """A port of Oritech 1.2.13 for Horizon, slices 1 to 10: the Basic Generator, the Pulverizer, the Powered
 Furnace multiblock, the Industrial Chiller, the Lava Generator, the machine addon system, the Control
 Unit Addon, the material and component chain, the Assembler, the Centrifuge and the Foundry. The generator burns any fuel the game's fuel table knows for 32 FE a tick into a 50,000 FE
@@ -55,8 +55,11 @@ the oil chain (the refinery's other 21 files: still_*-input and `#c:`-tag recipe
 addons (the control unit's four comparator modes, proxy, extender), the other multiblock
 machines. The nickel and platinum ores generate as placed minecraft:ore features since 0.2.22, with
 their jar loot tables giving raw nickel and raw platinum; the resource-node features behind the deep
-drill are custom Java feature types this nightly cannot decode, so the drill is still a gap, and the
-grinder remains a second route to nickel."""
+drill are custom Java feature types this nightly cannot decode, so node worldgen is still a gap, but
+since 0.2.23 the eleven resource-node blocks are carried and the Deep Drill (the jar's "Bedrock
+Extractor") drills a placed node: a controller plus twenty-six cores that spends 1,024 FE a step for
+twenty steps and grants the node's raw drop, a nickel node giving exactly one raw nickel for exactly
+20,480 FE, with the node block itself never consumed."""
 authors = ["Rearth", "AdLf0208"]
 # A native mod: Rust in src/, compiled by the launcher against the game build [native] pins, beside
 # the carried assets/ and data/. The id is the resource namespace and the only identity.

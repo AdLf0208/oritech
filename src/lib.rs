@@ -97,6 +97,12 @@ impl Hooks for Mod {
         registrar.register_recipe_type(support::REFINERY_RECIPE);
         registrar
             .register_raw_recipe_serializer(support::REFINERY_RECIPE, support::REFINERY_RECIPE);
+        // The deep drill's eleven files name `oritech:deep_drill`; without its
+        // type and raw serializer the game refuses them at load (the foundry's
+        // startup crash, recorded in the notes).
+        registrar.register_recipe_type(support::DEEP_DRILL_RECIPE);
+        registrar
+            .register_raw_recipe_serializer(support::DEEP_DRILL_RECIPE, support::DEEP_DRILL_RECIPE);
         // 0.2.20: the mod's own tank fluids the carried recipes consume —
         // `oritech:still_steam` (cooler `snow`) and `oritech:still_sheol_fire`
         // (lavagen `sheolfire`). Tank-only declarations: a declared key is
@@ -120,6 +126,7 @@ impl Hooks for Mod {
             support::GRINDER,
             support::ATOMIC,
             support::REFINERY,
+            support::DEEP_DRILL,
         ] {
             let key = registrar.block_key(block);
             if let Some(container) = support::container(block) {
@@ -176,6 +183,10 @@ impl Hooks for Mod {
             .block_entity_type(support::REFINERY_TYPE)
             .blocks(&[support::REFINERY])
             .build();
+        let deep_drill = registrar
+            .block_entity_type(support::DEEP_DRILL_TYPE)
+            .blocks(&[support::DEEP_DRILL])
+            .build();
         if let Err(error) = registrar.block_entity_part(&generator, GeneratorPart) {
             context.refuse(&error.to_string());
         }
@@ -207,6 +218,9 @@ impl Hooks for Mod {
             context.refuse(&error.to_string());
         }
         if let Err(error) = registrar.block_entity_part(&refinery, RefineryPart) {
+            context.refuse(&error.to_string());
+        }
+        if let Err(error) = registrar.block_entity_part(&deep_drill, DeepDrillPart) {
             context.refuse(&error.to_string());
         }
     }
@@ -359,6 +373,8 @@ struct GrinderPart;
 struct AtomicPart;
 /// The Refinery's block entity: the nine-core fluid-output machine.
 struct RefineryPart;
+/// The Deep Drill's block entity: the 26-core node-drilling machine.
+struct DeepDrillPart;
 
 #[mod_api::horizon_part]
 impl BlockPart for GeneratorPart {}
@@ -725,6 +741,39 @@ impl BlockEntityPart for RefineryPart {
         let pos = event.pos;
         let mut nbt = std::mem::take(&mut event.entity.nbt);
         let changed = support::tick_refinery(host, level, pos, &mut nbt, &mut event.entity.items);
+        event.entity.nbt = nbt;
+        if !changed {
+            *event.reply = BlockEntityTickReply::Unchanged;
+        }
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for DeepDrillPart {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for DeepDrillPart {
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        Some(Compound::new())
+    }
+
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    /// One server tick: the 26-core assembly gate, then one step toward the
+    /// targeted node block's output at 1,024 FE a step.
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let Some(level) = support::in_place_level(host) else {
+            return;
+        };
+        let pos = event.pos;
+        let mut nbt = std::mem::take(&mut event.entity.nbt);
+        let changed = support::tick_deep_drill(host, level, pos, &mut nbt, &mut event.entity.items);
         event.entity.nbt = nbt;
         if !changed {
             *event.reply = BlockEntityTickReply::Unchanged;
