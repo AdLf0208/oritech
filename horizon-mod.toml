@@ -2,7 +2,7 @@
 # Cargo's package name and version are not the mod's.
 id = "oritech"
 name = "Oritech"
-version = "0.2.28"
+version = "0.2.29"
 description = """A port of Oritech 1.2.13 for Horizon, slices 1 to 10: the Basic Generator, the Pulverizer, the Powered
 Furnace multiblock, the Industrial Chiller, the Lava Generator, the machine addon system, the Control
 Unit Addon, the material and component chain, the Assembler, the Centrifuge and the Foundry. The generator burns any fuel the game's fuel table knows for 32 FE a tick into a 50,000 FE
@@ -64,7 +64,7 @@ drill: a controller plus one core, a 20,000 FE buffer, aimed at a machine it han
 past the drill's 0 insert limit, as upstream's laser transfer does — so a generator beside the arm
 drills one raw nickel for exactly 20,480 FE through the arm, with no cable able to feed the drill at all. Since 0.2.25 the Target Designator aims that arm:
 clicking any block stores its position on the designator itself (`oritech:target_position`), clicking the arm then aims it there, and clicking air stores
-nothing — the arm-fed drill runs with no harness command in the leg. Since 0.2.26 the arm also mines the block it is aimed at when that block holds no FE buffer: at 128 FE a firing it spends the jar's hardness-scaled cost (a stone block its (int)(1024 * sqrt(1.5)) = 1254 progress, ten firings, exactly 1280 FE) into its three slots, so a generator-fed arm aimed at a lone stone leaves one cobblestone in slot 0 and air where the stone stood; unbreakable blocks are refused at the aim and inert at the firing. Since 0.2.28 a Hunter Addon in the arm's slot makes it hunt instead: it scans 4.5 blocks around its head for the nearest living hostile it can see and fires lightning at it for 2.0 damage every tenth tick at 128 FE a firing (3.0 at 192 FE under a speed addon), and an aimed budding amethyst is energized — random-ticked every firing but the fortieth — instead of mined."""
+nothing — the arm-fed drill runs with no harness command in the leg. Since 0.2.26 the arm also mines the block it is aimed at when that block holds no FE buffer: at 128 FE a firing it spends the jar's hardness-scaled cost (a stone block its (int)(1024 * sqrt(1.5)) = 1254 progress, ten firings, exactly 1280 FE) into its three slots, so a generator-fed arm aimed at a lone stone leaves one cobblestone in slot 0 and air where the stone stood; unbreakable blocks are refused at the aim and inert at the firing. Since 0.2.28 a Hunter Addon in the arm's slot makes it hunt instead: it scans 4.5 blocks around its head for the nearest living hostile it can see and fires lightning at it for 2.0 damage every tenth tick at 128 FE a firing (3.0 at 192 FE under a speed addon), and an aimed budding amethyst is energized — random-ticked every firing but the fortieth — instead of mined. Since 0.2.29 the arm's four special addons work in its slot: a Quarry Addon mines the half-open cube around its aim queue-first, a Yield Addon breaks blocks with a fortune tool (at most fortune 3), a Silk Touch Addon breaks them with a silk-touch tool instead — a stone comes back as stone, not cobblestone — taking priority over yield, and a Crop Filter Addon refuses immature age-bearing crops outright, paying nothing until they mature."""
 authors = ["Rearth", "AdLf0208"]
 # A native mod: Rust in src/, compiled by the launcher against the game build [native] pins, beside
 # the carried assets/ and data/. The id is the resource namespace and the only identity.

@@ -11,11 +11,11 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use mod_api::{
-    BlockUpdateFlags, Component, Compound, Direction, ENERGY, FLUIDS, Flow, FluidResource,
-    FluidStack, Host, HostBlockStates, HostSide, HostTransaction, Identifier, Ingredient,
-    InteractionResult, ItemPlace, ItemResource, ItemStack, LevelRef, MobCategory, ModContainer,
-    ModEnergyBuffer, ModFluidTanks, RightClickBlockEvent, ServerHost, Tag, Text, UseOnEvent,
-    fluid_util, move_energy,
+    BlockUpdateFlags, Component, ComponentId, Compound, Direction, ENERGY, FLUIDS, Flow,
+    FluidResource, FluidStack, Host, HostBlockStates, HostSide, HostTransaction, Identifier,
+    Ingredient, InteractionResult, ItemPlace, ItemResource, ItemStack, LevelRef, MobCategory,
+    ModContainer, ModEnergyBuffer, ModFluidTanks, RightClickBlockEvent, ServerHost, Tag, Text,
+    UseOnEvent, fluid_util, move_energy,
 };
 
 use crate::runtime::{
@@ -25,31 +25,33 @@ use crate::runtime::{
     Addons, Assembler, AssemblerRecipe, AtomicForge, AtomicForgeRecipe, Burst, CENTRIFUGE_CAPACITY,
     CENTRIFUGE_CORE_OFFSET, CENTRIFUGE_ENERGY_PER_TICK, CENTRIFUGE_MAX_INSERT, CENTRIFUGE_SLOTS,
     CENTRIFUGE_TANK, COOLER_CAPACITY, COOLER_CORE_OFFSET, COOLER_ENERGY_PER_TICK,
-    COOLER_MAX_INSERT, COOLER_TANK, CORE_OFFSET, Centrifuge, CentrifugeInstall, CentrifugeRecipe,
-    Cooler, CoolerRecipe, DEEP_DRILL_CAPACITY, DEEP_DRILL_CORE_OFFSETS, DEEP_DRILL_ENERGY_PER_STEP,
-    DEEP_DRILL_MAX_INSERT, DEEP_DRILL_SLOTS, DEEP_DRILL_STEPS_PER_ORE, DeepDrill, DeepDrillRecipe,
-    DesignatorAction, EnergyTarget, FLUID_ADDON, FOUNDRY_CAPACITY, FOUNDRY_CORE_OFFSETS,
-    FOUNDRY_ENERGY_PER_TICK, FOUNDRY_INPUTS, FOUNDRY_MAX_INSERT, FOUNDRY_SLOTS, FURNACE_CAPACITY,
-    FURNACE_ENERGY_PER_TICK, FURNACE_MAX_INSERT, FURNACE_SPEED, FluidInput, Foundry, FoundryRecipe,
-    Furnace, GENERATOR_CAPACITY, GENERATOR_MAX_EXTRACT, GRINDER_CAPACITY, GRINDER_CORE_OFFSETS,
-    GRINDER_ENERGY_PER_TICK, GRINDER_MAX_INSERT, GRINDER_OUTPUTS, GRINDER_SLOTS, Generator,
-    Grinder, GrinderInstall, GrinderRecipe, HUNTER_ADDON, LASER_ARM_CAPACITY,
-    LASER_ARM_CORE_OFFSET, LASER_ARM_MAX_INSERT, LASER_ARM_RANGE, LASER_ARM_SLOTS, LAVA_CAPACITY,
-    LAVA_CORE_OFFSET, LAVA_ENERGY_PER_TICK, LAVA_MAX_EXTRACT, LAVA_TANK, LaserFeed, LavaGenRecipe,
-    LavaGenerator, MACHINE_ENERGY_PER_TICK, PULVERIZER_CAPACITY, PULVERIZER_MAX_INSERT, Pulverizer,
-    PulverizerRecipe, REDSTONE_ADDON, REFINERY_CAPACITY, REFINERY_CORE_OFFSETS,
-    REFINERY_ENERGY_PER_TICK, REFINERY_MAX_INSERT, REFINERY_MODULE_CORE_OFFSETS, REFINERY_SLOTS,
-    REFINERY_TANK_CAPACITIES, RecipeResult, Refinery, RefineryRecipe, SmeltingRecipe, Step,
-    TankAfter, Work, addon_names, addon_settings, addon_slots, after_consuming, after_draining,
+    COOLER_MAX_INSERT, COOLER_TANK, CORE_OFFSET, CROP_FILTER_ADDON, Centrifuge, CentrifugeInstall,
+    CentrifugeRecipe, Cooler, CoolerRecipe, DEEP_DRILL_CAPACITY, DEEP_DRILL_CORE_OFFSETS,
+    DEEP_DRILL_ENERGY_PER_STEP, DEEP_DRILL_MAX_INSERT, DEEP_DRILL_SLOTS, DEEP_DRILL_STEPS_PER_ORE,
+    DeepDrill, DeepDrillRecipe, DesignatorAction, EnergyTarget, FLUID_ADDON, FOUNDRY_CAPACITY,
+    FOUNDRY_CORE_OFFSETS, FOUNDRY_ENERGY_PER_TICK, FOUNDRY_INPUTS, FOUNDRY_MAX_INSERT,
+    FOUNDRY_SLOTS, FURNACE_CAPACITY, FURNACE_ENERGY_PER_TICK, FURNACE_MAX_INSERT, FURNACE_SPEED,
+    FluidInput, Foundry, FoundryRecipe, Furnace, GENERATOR_CAPACITY, GENERATOR_MAX_EXTRACT,
+    GRINDER_CAPACITY, GRINDER_CORE_OFFSETS, GRINDER_ENERGY_PER_TICK, GRINDER_MAX_INSERT,
+    GRINDER_OUTPUTS, GRINDER_SLOTS, Generator, Grinder, GrinderInstall, GrinderRecipe,
+    HUNTER_ADDON, LASER_ARM_CAPACITY, LASER_ARM_CORE_OFFSET, LASER_ARM_MAX_INSERT, LASER_ARM_RANGE,
+    LASER_ARM_SLOTS, LAVA_CAPACITY, LAVA_CORE_OFFSET, LAVA_ENERGY_PER_TICK, LAVA_MAX_EXTRACT,
+    LAVA_TANK, LaserFeed, LavaGenRecipe, LavaGenerator, MACHINE_ENERGY_PER_TICK,
+    PULVERIZER_CAPACITY, PULVERIZER_MAX_INSERT, Pulverizer, PulverizerRecipe, QUARRY_ADDON,
+    REDSTONE_ADDON, REFINERY_CAPACITY, REFINERY_CORE_OFFSETS, REFINERY_ENERGY_PER_TICK,
+    REFINERY_MAX_INSERT, REFINERY_MODULE_CORE_OFFSETS, REFINERY_SLOTS, REFINERY_TANK_CAPACITIES,
+    RecipeResult, Refinery, RefineryRecipe, SILK_ADDON, SmeltingRecipe, Step, TankAfter, Work,
+    YIELD_ADDON, addon_names, addon_settings, addon_slots, after_consuming, after_draining,
     atomic_forge_charge, can_output, centrifuge_can_run_where, centrifuge_install_where,
     centrifuge_output_fits, clamp_energy, cooler_output_fits, core_quality, craft_plan,
     designator_click, efficiency_multiplier, energy_usage, first_node_in_column,
     generator_burn_ticks, generator_output, grinder_install, grinder_output_fits, insert_slot,
-    is_fuel, laser_accelerated, laser_energize_due, laser_firing_energy, laser_hunter_damage_due,
+    is_fuel, laser_accelerated, laser_area_offsets, laser_area_size, laser_crop_skips,
+    laser_drop_enchant, laser_energize_due, laser_firing_energy, laser_hunter_damage_due,
     laser_hunter_damage_tick, laser_hunter_range, laser_in_range, laser_minable, laser_mining_step,
-    laser_redstone_disables, laser_transfer, lava_output_targets, output_fits, processing_ticks,
-    redstone_disables, refinery_add_outputs, refinery_can_output, refinery_item_multiplier,
-    refinery_outputs, speed_multiplier, tank_matches_where,
+    laser_redstone_disables, laser_scan_distance, laser_transfer, lava_output_targets, output_fits,
+    processing_ticks, redstone_disables, refinery_add_outputs, refinery_can_output,
+    refinery_item_multiplier, refinery_outputs, speed_multiplier, tank_matches_where,
 };
 
 use crate::json::Value;
@@ -287,6 +289,48 @@ const KEY_TARGET: &str = "target_position";
 /// transient field there; saved here so a reload does not lose a half-mined
 /// block — deviation recorded in notes.md slice 18).
 const KEY_MINING_PROGRESS: &str = "blockBreakProgress";
+/// The laser arm's quarry queue (`LaserArmBlockEntity`'s `pendingPositions`
+/// long array, `:579-610`): saved here as a flat int list, three per cell,
+/// the port's saved shape for a position list as for `KEY_TARGET`.
+const KEY_PENDING: &str = "pendingPositions";
+/// Whether the arm's queue for its current aim was built (upstream's
+/// `pendingArea != null`; see [`LaserArmSaved::area_built`]).
+const KEY_AREA_BUILT: &str = "areaBuilt";
+
+/// The flat int list a saved queue reads back from.
+fn read_pending(nbt: &Compound) -> Vec<[i32; 3]> {
+    let Some(Tag::List(entries)) = nbt.get(&KEY_PENDING.into()) else {
+        return Vec::new();
+    };
+    let mut cells = Vec::new();
+    let mut cell = [0; 3];
+    for (index, entry) in entries.iter().enumerate() {
+        match entry {
+            Tag::Int(value) => cell[index % 3] = *value,
+            _ => return Vec::new(),
+        }
+        if index % 3 == 2 {
+            cells.push(cell);
+        }
+    }
+    cells
+}
+
+/// The saved shape of a quarry queue (see [`read_pending`]).
+fn pending_tag(cells: &[[i32; 3]]) -> Tag {
+    Tag::List(
+        cells
+            .iter()
+            .flat_map(|cell| cell.iter().map(|value| Tag::Int(*value)))
+            .collect(),
+    )
+}
+
+/// Write the queue and its built marker into a merge patch.
+fn write_area_patch(patch: &mut Compound, saved: &LaserArmSaved) {
+    patch.insert(KEY_PENDING.into(), pending_tag(&saved.pending_area));
+    write_bool(patch, KEY_AREA_BUILT, saved.area_built);
+}
 
 /// Rebuild the parsed recipe cache this often (ticks); a `/reload` lands within
 /// two seconds, and the pure parser cost is paid once.
@@ -579,13 +623,19 @@ fn addon_ids(found: &[Option<&'static str>]) -> [&'static str; MAX_ADDON_SLOTS] 
 /// How many Hunter Addons the arm's slots hold (`hunterAddons`,
 /// `LaserArmBlockEntity.java:488-489`): each one widens the scan
 /// (`hunterRange`, `:323-327`).
-fn hunter_addons(found: &[Option<&'static str>]) -> i32 {
+/// How many of one addon block the arm's slots hold (the counters upstream
+/// gathers in `getAdditionalStatFromAddon`, `LaserArmBlockEntity.java:486-495`).
+fn addon_count(found: &[Option<&'static str>], block: &str) -> i32 {
     found
         .iter()
-        .filter(|block| **block == Some(HUNTER_ADDON))
+        .filter(|candidate| **candidate == Some(block))
         .count()
         .try_into()
         .unwrap_or(i32::MAX)
+}
+
+fn hunter_addons(found: &[Option<&'static str>]) -> i32 {
+    addon_count(found, HUNTER_ADDON)
 }
 
 /// `MachineAddonController.gatherAddonStats` over the blocks in the slots.
@@ -1219,6 +1269,15 @@ pub(crate) struct LaserArmSaved {
     /// `redstone`, `:566`): while true the arm does not fire (`serverTick`,
     /// `:161`). Saved here under the shared `oritech.redstone` key (slice 6).
     pub(crate) redstone_disabled: bool,
+    /// `pendingArea` upstream (`LaserArmBlockEntity.java:579-610`, saved as
+    /// `pendingPositions`): the quarry queue behind the current aim, nearest
+    /// the arm first. Empty until a quarry scan builds it.
+    pub(crate) pending_area: Vec<[i32; 3]>,
+    /// Whether the queue for the current aim was already built. Upstream
+    /// reads `pendingArea != null` for this; the port's saved list cannot
+    /// tell "not built" from "built and drained", so the marker is saved
+    /// beside it (slice 21 deviation).
+    pub(crate) area_built: bool,
     /// The assembly: assembled flag, core offset, core quality.
     pub(crate) assembly: Assembly,
 }
@@ -1242,6 +1301,8 @@ pub(crate) fn laser_arm_state(nbt: &Compound, capacity: i32) -> LaserArmSaved {
         target,
         mining_progress: read_int(nbt, KEY_MINING_PROGRESS).max(0),
         redstone_disabled: redstone_state(nbt),
+        pending_area: read_pending(nbt),
+        area_built: read_bool(nbt, KEY_AREA_BUILT),
         assembly: multiblock_state(nbt),
     }
 }
@@ -1251,6 +1312,7 @@ pub(crate) fn store_laser_arm(nbt: &mut Compound, saved: &LaserArmSaved) {
     write_int(nbt, KEY_ENERGY, saved.energy);
     write_int(nbt, KEY_MINING_PROGRESS, saved.mining_progress.max(0));
     store_redstone(nbt, saved.redstone_disabled);
+    write_area_patch(nbt, saved);
     match saved.target {
         Some(pos) => {
             nbt.insert(
@@ -3749,22 +3811,90 @@ fn energize_budding(
     true
 }
 
+/// The sample tool a mining finish breaks the block with
+/// (`DestroyerBlockEntity.getSilkTouchDrops` / `getLootDrops`, `:251-278`):
+/// one netherite pickaxe carrying the fitted enchantment, or `None` — the
+/// empty tool upstream's unfitted branch passes (`:238`) — when no silk or
+/// yield addon is fitted. The enchantments ride the stack's
+/// `minecraft:enchantments` component (`{id: level}`, the shape
+/// `actuallyadditions`' disenchanting lens writes), and the pin's loot roll
+/// reads the tool's enchantment levels from exactly that component.
+fn laser_tool(host: &dyn Host, silk_touch: bool, yield_addons: i32) -> Option<ItemStack> {
+    let (enchantment, level) = laser_drop_enchant(silk_touch, yield_addons)?;
+    let id = Identifier::parse("minecraft:netherite_pickaxe").ok()?;
+    let key = host.item_key(&id)?;
+    let mut levels = Compound::new();
+    levels.insert(enchantment.into(), Tag::Int(i32::try_from(level).ok()?));
+    let component = ComponentId::new("minecraft:enchantments")?;
+    ItemResource::of(&ItemStack::of(key))
+        .with_component(host, &component, Tag::Compound(levels))
+        .ok()?
+        .to_stack(1)
+}
+
+/// The `age` of the block at `pos`, when it has one and it parses
+/// (`BlockStates::property`): the crop filter's only state read.
+fn block_age(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<i32> {
+    level
+        .block_property(host, pos, "age")
+        .and_then(|age| age.parse().ok())
+}
+
+/// Whether `pos` may enter or leave the quarry queue: a real minable block
+/// in range that the crop filter does not refuse (`trySetNewTarget`'s range
+/// and hardness tests, `:535-539`, at pop time `:295-300`, plus the crop
+/// branch the behaviour runs before mining, `LaserArmBlockBehavior.java:31`).
+fn laser_cell_ok(
+    host: &dyn Host,
+    level: LevelRef,
+    arm: [i32; 3],
+    pos: [i32; 3],
+    crop_filter: bool,
+) -> bool {
+    if pos == arm || !laser_in_range(arm, pos) {
+        return false;
+    }
+    let Some(name) = block_at(host, level, pos) else {
+        return false;
+    };
+    let Some(state) = level.block_state(host, pos) else {
+        return false;
+    };
+    if !laser_minable(&name, host.block_states().destroy_speed(state)) {
+        return false;
+    }
+    let age = state
+        .property(&host.block_states(), "age")
+        .ok()
+        .flatten()
+        .and_then(|age| age.parse().ok());
+    !laser_crop_skips(crop_filter, &name, age)
+}
+
 /// One mining firing at a target with no FE buffer
 /// (`LaserArmBlockBehavior.fireAtBlock:50-53`): read the block's hardness
 /// (`BlockStates::destroy_speed`), refuse what [`laser_minable`] refuses,
 /// advance one [`laser_mining_step`]. On a finish the block is destroyed
-/// through the pin's one drop path with an empty tool (upstream's
-/// `ItemStack.EMPTY`, `:238`) and the collected stacks go into the arm's
-/// three slots discarding overflow (`:249-252`); the arm then pays the whole
-/// firing (`:181-183`) and keeps the overshoot progress (`:226`).
+/// through the pin's one drop path with the fitted `tool` (upstream's silk,
+/// fortune or empty sample tool, `:233-239`) and the collected stacks go
+/// into the arm's three slots discarding overflow (`:249-252`); the arm then
+/// pays the whole firing (`:181-183`), keeps the overshoot progress
+/// (`:226`), and aims at the next queued quarry cell (`:263`).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the arm's own firing reads the same facts as fire_hunter"
+)]
 fn mine_block(
     host: &mut dyn ServerHost,
     level: LevelRef,
     entity: &mod_api::BlockEntityRef,
     saved: &mut LaserArmSaved,
+    arm: [i32; 3],
     target: [i32; 3],
     target_name: &str,
     addons: &Addons,
+    tool: Option<ItemStack>,
+    crop_filter: bool,
 ) {
     let Some(state) = level.block_state(&*host, target) else {
         return;
@@ -3789,7 +3919,7 @@ fn mine_block(
         return;
     }
     if step.finished {
-        let Ok(Some(drops)) = level.destroy_block(host, target, true, None, true) else {
+        let Ok(Some(drops)) = level.destroy_block(host, target, true, tool.as_ref(), true) else {
             // Nothing broke (a refused write): the firing is not paid for
             // and the reached progress is kept, as if the block still stood.
             saved.mining_progress = reached;
@@ -3799,11 +3929,31 @@ fn mine_block(
             return;
         };
         insert_drops(host, entity, drops);
+        // `findNextBlockBreakTarget` after the finish (`:263`): pop the
+        // queue (upstream `:295-300`) to the next cell that still holds a
+        // minable, unrefused block; cells emptied or refused since the scan
+        // are passed over, as upstream's `trySetNewTarget` refuses them.
+        while !saved.pending_area.is_empty() {
+            let next = saved.pending_area.remove(0);
+            if laser_cell_ok(&*host, level, arm, next, crop_filter) {
+                saved.target = Some(next);
+                break;
+            }
+        }
     }
     saved.mining_progress = step.progress;
     let mut patch = Compound::new();
     write_int(&mut patch, KEY_ENERGY, (saved.energy - step.cost).max(0));
     write_int(&mut patch, KEY_MINING_PROGRESS, saved.mining_progress);
+    if step.finished {
+        if let Some(pos) = saved.target {
+            patch.insert(
+                KEY_TARGET.into(),
+                Tag::List(pos.iter().map(|value| Tag::Int(*value)).collect()),
+            );
+        }
+        write_area_patch(&mut patch, saved);
+    }
     let _ = entity.merge_data(host, patch);
 }
 
@@ -3919,6 +4069,15 @@ fn fire_lasers(host: &mut dyn ServerHost, level: LevelRef, arms: Vec<[i32; 3]>) 
         if target_name == "minecraft:air" {
             continue;
         }
+        // The crop filter refuses before every other branch
+        // (`LaserArmBlockBehavior.java:31-32`): no firing is paid for, no
+        // progress moves, and the immature crop stands. Upstream then scans
+        // for its next target; this port's aim has no rescan (slice 18), so
+        // the arm holds its aim until the crop matures or is re-aimed.
+        let crop_filter = found.contains(&Some(CROP_FILTER_ADDON));
+        if laser_crop_skips(crop_filter, &target_name, block_age(&*host, level, target)) {
+            continue;
+        }
         let Some(buffer) = battery(&target_name) else {
             // No FE buffer to feed: a `laser_accelerated` budding block is
             // energized instead of mined (`LaserArmBlockBehavior.java:42-44`),
@@ -3928,14 +4087,51 @@ fn fire_lasers(host: &mut dyn ServerHost, level: LevelRef, arms: Vec<[i32; 3]>) 
                 energize_budding(host, level, &entity, &mut saved, target, firing);
                 continue;
             }
+            // The quarry queue for this aim, built once on the first mining
+            // firing (`findNextBlockBreakTarget`, `:311-314`): the half-open
+            // cube around the aim, minable cells only, nearest the arm
+            // first (`:408`). The centre itself is already the aim.
+            if !saved.area_built {
+                saved.area_built = true;
+                let scan = laser_scan_distance(
+                    laser_area_size(addon_count(&found, QUARRY_ADDON)),
+                    pos,
+                    target,
+                );
+                if scan > 1 {
+                    let mut cells: Vec<[i32; 3]> = laser_area_offsets(scan)
+                        .into_iter()
+                        .map(|offset| offset_pos(target, offset))
+                        .filter(|cell| laser_cell_ok(&*host, level, pos, *cell, crop_filter))
+                        .collect();
+                    cells.sort_by_key(|cell| {
+                        cell.iter()
+                            .zip(pos.iter())
+                            .map(|(from, to)| i64::from(*from - *to).abs())
+                            .sum::<i64>()
+                    });
+                    saved.pending_area = cells;
+                }
+                let mut patch = Compound::new();
+                write_area_patch(&mut patch, &saved);
+                let _ = entity.merge_data(host, patch);
+            }
+            let tool = laser_tool(
+                &*host,
+                found.contains(&Some(SILK_ADDON)),
+                addon_count(&found, YIELD_ADDON),
+            );
             mine_block(
                 host,
                 level,
                 &entity,
                 &mut saved,
+                pos,
                 target,
                 &target_name,
                 &addons,
+                tool,
+                crop_filter,
             );
             continue;
         };
@@ -5096,6 +5292,10 @@ fn aim_arm(host: &mut dyn ServerHost, pos: [i32; 3], target: [i32; 3]) -> AimOut
         KEY_TARGET.into(),
         Tag::List(target.iter().map(|value| Tag::Int(*value)).collect()),
     );
+    // A new aim drops the old aim's quarry queue (`pendingArea = null` when
+    // the designator also sets the direction, `LaserArmBlockEntity.java:550`).
+    patch.insert(KEY_PENDING.into(), pending_tag(&[]));
+    write_bool(&mut patch, KEY_AREA_BUILT, false);
     match entity.merge_data(host, patch) {
         Ok(_) => AimOutcome::Aimed(format!("{name} at {pos:?}: target {target:?}.")),
         Err(_) => AimOutcome::NotAnArm,
@@ -7665,7 +7865,7 @@ mod tests {
 
     #[test]
     fn the_fluid_addon_is_the_eighth_addon_and_gates_the_fluid_table() {
-        assert_eq!(ADDON_BLOCKS.len(), 9);
+        assert_eq!(ADDON_BLOCKS.len(), 13);
         assert_eq!(ADDON_BLOCKS[7], FLUID_ADDON);
         let settings = addon_settings(FLUID_ADDON).expect("the Fluid Addon has neutral settings");
         assert_eq!((settings.speed, settings.efficiency), (1.0, 1.0));
@@ -8436,6 +8636,8 @@ mod tests {
             target: Some([36, 100, 18]),
             mining_progress: 26,
             redstone_disabled: false,
+            pending_area: Vec::new(),
+            area_built: false,
             assembly: Assembly {
                 assembled: true,
                 cores: vec![LASER_ARM_CORE_OFFSET],
@@ -8460,6 +8662,8 @@ mod tests {
             target: Some([36, 100, 18]),
             mining_progress: 26,
             redstone_disabled: false,
+            pending_area: Vec::new(),
+            area_built: false,
             assembly: Assembly {
                 assembled: true,
                 cores: vec![LASER_ARM_CORE_OFFSET],
@@ -8547,6 +8751,51 @@ mod tests {
             AddonView::of_laser(&[Some(HUNTER_ADDON)], false).text(),
             "addons hunter"
         );
+    }
+
+    #[test]
+    fn the_special_addon_counts_read_the_connected_blocks() {
+        // `getAdditionalStatFromAddon` (`LaserArmBlockEntity.java:486-495`):
+        // one count per connected block of each special kind.
+        assert_eq!(addon_count(&[None], QUARRY_ADDON), 0);
+        assert_eq!(addon_count(&[Some(QUARRY_ADDON)], QUARRY_ADDON), 1);
+        assert_eq!(
+            addon_count(
+                &[Some(YIELD_ADDON), Some(SPEED_ADDON), Some(YIELD_ADDON)],
+                YIELD_ADDON
+            ),
+            2
+        );
+        assert_eq!(addon_count(&[Some(SILK_ADDON)], SILK_ADDON), 1);
+        assert_eq!(
+            addon_count(&[Some(CROP_FILTER_ADDON)], CROP_FILTER_ADDON),
+            1
+        );
+        assert_eq!(
+            AddonView::of_laser(&[Some(QUARRY_ADDON)], false).text(),
+            "addons quarry"
+        );
+        assert_eq!(
+            AddonView::of_laser(&[Some(SILK_ADDON)], false).text(),
+            "addons silk"
+        );
+    }
+
+    #[test]
+    fn the_laser_area_queue_round_trips_through_its_compound() {
+        // `pendingArea`, saved upstream as the `pendingPositions` long array
+        // (`LaserArmBlockEntity.java:579-610`): the queue and its built
+        // marker come back exactly as written.
+        let mut nbt = Compound::new();
+        let saved = LaserArmSaved {
+            pending_area: vec![[46, 102, 15], [47, 102, 15]],
+            area_built: true,
+            ..LaserArmSaved::default()
+        };
+        store_laser_arm(&mut nbt, &saved);
+        let back = laser_arm_state(&nbt, LASER_ARM_CAPACITY);
+        assert_eq!(back.pending_area, saved.pending_area);
+        assert!(back.area_built);
     }
 
     // Slice 17: the target designator (`oritech:target_designator`)

@@ -222,6 +222,15 @@ ADDON_NAMES = {
     # "Hunter Addon" in the jar's lang), whose neutral settings switch the
     # laser arm to its living-target scan.
     "machine_hunter_addon": "Hunter Addon",
+    # Slice 21: the laser arm's four special addons (jar lang names below).
+    # Their crafting recipes stay uncarried: quarry/yield/silk take
+    # `c:plates/plastic` and crop filter takes `oritech:processing_unit`,
+    # both of the plastic chain this package does not carry (the hunter
+    # deviation, slice 20 dev 8).
+    "quarry_addon": "Quarry Addon",
+    "machine_yield_addon": "Yield Addon",
+    "machine_silk_touch_addon": "Silk Touch Addon",
+    "crop_filter_addon": "Crop Filter Addon",
 }
 ADDON_ASSETS = [
     f"assets/oritech/{kind}/{path}"

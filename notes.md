@@ -5476,3 +5476,270 @@ the slot-0 id failing EXIT:1; the quarry part aims at the centre of a
 FE. Absent a part → `blocked(<symbol>)` per part; the bio/fuel generator
 fallback still does not exist in this port (only the basic and lava
 generators ship).
+
+## Slice 21 — the laser arm's special addons: quarry, yield, silk touch, crop filter (0.2.29, SDK 11cd443)
+
+**The family:** slice 20's `## Next slice` above, taken as written —
+surface first per addon, then the four carried. Pin
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins `e59da909…`, class
+`content`, tier `deep`, delivered in the **machines** shape on the same
+arm rig (slices 16–20). Version 0.2.28 → **0.2.29**. Four new content
+blocks (`quarry_addon`, `machine_yield_addon`, `machine_silk_touch_addon`,
+`crop_filter_addon`); `carry_content.py --check` → 522 files, 0 differ.
+Gate evidence: `ports/_shared/evidence/oritech/specialaddons-gate.log`.
+
+### Upstream special-addon semantics (re-derived from tree v1.2.13 `4069b6d` + jar)
+
+| Fact | Upstream file | This port |
+|---|---|---|
+| the four blocks, neutral settings, counted per connected block | `BlockContent.java:249,252,253,262`; `getAdditionalStatFromAddon` (`LaserArmBlockEntity.java:486-495`) | `QUARRY_ADDON`/`YIELD_ADDON`/`SILK_ADDON`/`CROP_FILTER_ADDON`, entries 10–13 of `ADDON_BLOCKS`, `addon_count(found, …)` |
+| `areaSize` starts 1, +1 per quarry addon; `yieldAddons` capped at 3 in the gather | `:468-480`, `:486-491` | `laser_area_size`, `laser_yield_level` (unit-pinned) |
+| silk branch first: silk-touch tool drops; else fortune tool at `min(yield,3)`; else the empty tool | `finishBlockBreaking` `:233-239`; `DestroyerBlockEntity.getSilkTouchDrops` `:266-278`, `getLootDrops` `:251-264` | `laser_drop_enchant` (silk priority unit-pinned) + `laser_tool` (netherite pickaxe with the `minecraft:enchantments` component) into `destroy_block` |
+| quarry queue: scanDist `min(areaSize, (int)(dist−1.5)−1)`, half-open cube minus centre, nearest-the-arm first, popped after each finish, saved as `pendingPositions` | `:293-321`, `:394-410`, `:579-610` | `laser_scan_distance`, `laser_area_offsets`, saved `pending_area`/`area_built`, pop in `mine_block` |
+| crop filter: behaviour returns false (nothing paid) for an immature crop before every other branch | `LaserArmBlockBehavior.java:31-32`; `DestroyerBlockEntity.isImmatureCrop` `:163-168` | `laser_immature_crop`/`laser_crop_skips` + `block_age` read, checked first in `fire_lasers` |
+
+### The surface verdicts (per addon, this pin)
+
+1. **Silk/yield drops manipulation — present.** `LevelRef::destroy_block`
+   takes `Option<&ItemStack>` as its tool; the pin sets it as the loot
+   roll's held tool and reads its enchantment levels (the silk XP rule
+   reads `minecraft:silk_touch` off the same stack). A mod builds the
+   enchanted stack through `ItemResource::with_component` on the
+   `minecraft:enchantments` component (`{id: level}`) — the
+   `actuallyadditions` disenchanting lens's construction, and
+   `quarryplus`'s pickaxe-tool precedent for `destroy_block` itself.
+2. **Quarry area queue — present in glue terms.** Cell reads
+   (`block_at`/`block_state`/`destroy_speed`), a saved pending list in
+   the arm's compound, and the pop on each finish. There is no raycast
+   rescan in this port (slice 18's aim model), so the queue is built
+   from the designator aim (deviation 3).
+3. **Crop predicate — partial.** `age` reads through
+   `LevelRef::block_property` / `BlockState::property`, so every
+   age-bearing vanilla crop is expressible as a table. The general
+   `BonemealableBlock.isValidBonemealTarget` query upstream's predicate
+   starts from has **no host query** at this pin (the pin's
+   `is_valid_bonemeal_target` is a hook mods implement for their own
+   blocks, not a read): age-less bonemealables (saplings, grass block,
+   sugar cane, kelp, stems, mushrooms) and modded crops are
+   `blocked(no-bonemeal-validity-query)` (deviation 6).
+4. **Addon registration — present.** The slice-20 `ADDON_BLOCKS` scan
+   and the generic `place_addon` click take the four blocks unchanged.
+
+### What was added
+
+- `src/runtime.rs`: the four block consts (entries 10–13, neutral
+  settings, readout names `quarry`/`yield`/`silk`/`crop`),
+  `LASER_MAX_YIELD_ADDONS`, `laser_area_size`, `laser_yield_level`,
+  `laser_drop_enchant`, `laser_scan_distance`, `laser_area_offsets`,
+  `laser_immature_crop`, `laser_crop_skips` — seven new unit tests
+  (neutral blocks and names, area 1/2/4, yield cap 3, silk-over-fortune
+  priority, the scan-distance room formula at the LP geometry, the
+  half-open 63-cell cube, the crop age table).
+- `src/support.rs`: `addon_count` (the hunter count now delegates),
+  `LaserArmSaved.pending_area`/`area_built` with the `pendingPositions`
+  flat-list saved shape, the aim clearing the queue, `laser_tool`,
+  `block_age`, `laser_cell_ok`, the queue build and pop in
+  `fire_lasers`/`mine_block`, the crop refusal ahead of every branch,
+  and two glue tests (the four counts and readout names, the queue
+  round-trip). The support addon-count assert moved 9 → 13.
+- Content: the four addon blocks (jar block/item models and `_off`
+  textures, authored blockstates, item definitions, declarations, loot,
+  lang `Quarry Addon`/`Yield Addon`/`Silk Touch Addon`/`Crop Filter
+  Addon`, the machines tab, both tool tags). 522 files carried.
+- `tools/e2e.sh`: the four blocks in phase AA (now thirteen), phases
+  **LN** (silk), **LO** (yield), **LP** (quarry), **LQ** (crop) +
+  `SELFTEST_SILK=1` / `SELFTEST_YIELD=1`; harness hardening in
+  `special_reset` (LM's leftover buds occluded the LN designator face)
+  and LP's centre store (x = 46.2 stance inside the centre column, the
+  stored position verified before aiming).
+
+### Deviations (slice 21)
+
+1. **The slot is unrotated** (slice 19 deviation 1 stands), and counts
+   are reachable only at 0/1 per kind: the arm has one slot in this port
+   and no extender is carried, so fortune 2–3 and `areaSize` 3+ are
+   unit-pinned rules with no in-game configuration yet — the same shape
+   as slice 20's hunter count under `laser_hunter_range`'s cap.
+2. **The drop tool is fortune/silk on a netherite pickaxe, with no fake
+   player.** Upstream rolls loot with its fake player as `THIS_ENTITY`
+   (`:238`); the pin's `destroy_block` tool carries only the stack, so
+   loot naming the breaker entity sees none. The enchantment levels —
+   the observable fortune/silk difference — are upstream's.
+3. **The queue grows from the aim, not from a raycast.** Upstream finds
+   its first block by raycasting its aim direction and rescans when the
+   queue empties or a target is refused (`findNextBlockBreakTarget`,
+   `:293-321`); this port's aim is the designator's exact cell (slice
+   18), so the queue is built around that cell, and when it empties the
+   arm stops on the last mined cell instead of rescanning. A
+   crop-refused centre likewise holds the aim unpaid where upstream
+   would advance to its next target; queue cells are skipped at pop
+   instead, which is the same observable outcome inside a quarry cube.
+4. **The scan distance measures from the block centre.** Upstream's
+   room is `(int)laserHead.distanceTo(centre) − 1` with `laserHead`
+   1.5 out along the ray (`:302-311`); the port's head is the arm
+   block's centre (no facing modelled), so the same formula is applied
+   to the centre distance minus 1.5.
+5. **The `laser_passthrough` tag is not read.** Upstream's queue skips
+   air, fluids and that tag's blocks (`canPassThrough`, `:463-466`);
+   the jar's tag names `#c:glass_blocks`/`#c:glass_panes`/`#c:buds`,
+   conventional tags with no `c:` namespace at 26.3, so glass cells in
+   a quarry cube queue as minable candidates here instead of passing
+   through. No tested geometry contains one.
+6. **The crop predicate covers age-bearing crops only** —
+   `blocked(no-bonemeal-validity-query)` for the rest (surface verdict
+   3): age-less bonemealables are mined even when immature, where
+   upstream's `isValidBonemealTarget` would refuse them.
+7. **The laser recipe override is not ported.** `finishBlockBreaking`
+   replaces the drops with an `oritech:laser` recipe's result ×
+   (1 + yield) when one matches the broken block's item (`:241-247`);
+   no such recipe block is in the tested geometries, and every drop
+   here is the loot-table drop with the silk/fortune tool.
+8. **Saved shape.** The queue saves as a flat int list under upstream's
+   own `pendingPositions` key (upstream writes a long array), and the
+   `areaBuilt` marker is port-only: upstream reads its queue's
+   existence from `pendingArea != null`, which a saved empty list
+   cannot distinguish from "not built" (surface verdict 2's build is
+   lazy, on the first mining firing).
+9. **Not carried:** the four addons' crafting recipes (quarry, yield
+   and silk touch take `c:plates/plastic`; crop filter takes
+   `oritech:processing_unit` — the plastic chain this package does not
+   carry, slice 20 deviation 8's pattern), the `_on` models and
+   `ADDON_USED` state (slice 5 deviation 2 stands), and the Combi
+   Addon, whose entity would set all four counters at once
+   (`:497-502`) — combi remains not ported.
+
+`## Upstream defects fixed` (0.2.29): none in the mod.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| red: 7 new runtime tests (`todo!()` bodies; the neutral-blocks test passed at once — its consts landed in the same edit) | **229 passed; 7 failed** (six `todo!()` rules plus the addon-count assert 9→13) | `special-test-red.log` |
+| green: runtime | **236 passed** | `special-test-green.log` |
+| red: 2 new glue tests (queue fields unbuilt, `addon_count` a stub) | compile error (missing saved fields) | `special-glue-red.log` |
+| green: glue | **238 passed**, 0 failed | `special-glue-green2.log` |
+| fmt + clippy (`-D warnings`) | exit 0 after hand-applied rustfmt hunks (the forwarded fmt does not sync sources back) and one `field_reassign_with_default` rewrite | `special-lint.log` … `special-lint3.log` |
+| carry `--check` | 522 files, 0 differ (was 494; +28 for the four blocks) | `special-carry.log` |
+| package ×2 | byte-identical **476,388 B**, sha256 `86d4d19f…`, 532 entries, no `Cargo.lock` | `special-package1.log`, `special-package2.log` |
+| check + fits (scoped local pair, `HORIZON_SDK_BASE=…/sdk/11cd443/channel`; slot compiles left `BUILD_LOCAL` unset and forwarded) | exit 0 ×2, `11cd443 made for` | `special-check.log` |
+| verify-sdk-package | exit 0 | (rerun on the final tree) |
+| launcher build | `oritech 0.2.29` compiled (`native-11cd443-c4ac831bd43e`); `strings liboritech.so` shows `laser_drop_enchant`, `pendingPositions`, `minecraft:silk_touch` | `special-launcher-build.log` |
+| e2e default (local slot via `build-slot.sh run --step e2e` with `BUILD_LOCAL=1`; the remote e2e leg exits `missing horizon-ctl`) | **PASS + EXIT:0** (whole scenario, LN–LQ included) | `e2e-special-default11.log` |
+| e2e `SELFTEST_SILK=1` | **FAIL + EXIT:1** — `SLOT0 is 'minecraft:stone x1', expected 'minecraft:cobblestone x1'` at LN | `e2e-special-selftest-silk2.log` |
+| e2e `SELFTEST_YIELD=1` | **FAIL + EXIT:1** — `the yield arm mined 12 diamonds from nine ore, expected at least 9999 (unfitted total 9)` at LO | `e2e-special-selftest-yield.log` |
+
+Failed attempts kept as evidence: `e2e-special-default.log` (EXIT:1 at
+LN — LM's leftover amethyst bud at (46,100,16) occluded the stone's
+north face; `special_reset` now clears the bud cells);
+`e2e-special-default2.log` / `e2e-special-default3.log` (EXIT:1 at LP's
+target read — by the time the readout answered, the arm had mined all
+four stones and advanced its queue to the last cell [47,102,14] with
+progress 104, so the exact-centre expect raced the queue; the read now
+accepts any patch cell, and default4's LP spent exactly 5120 FE);
+`e2e-special-default4.log` reached LQ and failed its first designator
+click: a wheat crop's cross shape has no cardinal face for
+`look-at-block` (every faced form reports no visible face; the no-face
+form finds the up face — `probe-crop-click.log`), so LQ stores the
+wheat with the no-face form and verifies the stored position before
+aiming. That is a harness geometry fact, not behaviour: the designator
+aim path itself is slice 17's, proven on cube blocks in LG/LI/LN/LO.
+`e2e-special-default5.log` then passed LN–LQ's immature hold and failed
+placing the mature wheat — it had placed and been mined within a tick,
+before the readback (the aimed arm races any verification read), so the
+mature place accepts age-7-or-already-air; and `default10.log` showed
+the mirror race in the unfitted leg, fixed by draining the arm during
+placement and priming exactly one firing after the aim.
+`e2e-special-default6.log` / `default7.log` / `default9.log` died at
+LF's designator click under full box load (the stance-lag class of
+slice 20 deviation 7; the identical stance probes clean —
+`probe-lf-click.log`), hardened with a post-poll settle and bounded
+inner look retries in `designator_click`. The delivered run is
+`default11.log`: PASS + EXIT:0, LN–LQ quoted above.
+
+### In-game verdicts (0.2.29 bytes, `e2e-special-default11.log`)
+
+```
+== LN: a silk touch addon makes the arm mine a lone stone back as stone for exactly 1280 FE ==
+  silk: target cell air, slot0 minecraft:stone x1 (not cobblestone), progress 26 carried, buffer 5000 -> 3720 FE (exactly 1280 spent)
+== LO: a yield addon breaks diamond ore with fortune; unfitted it gives exactly one a block ==
+  yield: fitted arm mined 12 diamonds from nine diamond ore against the unfitted arm's exactly 9
+== LP: a quarry addon mines the cube around the aim, four stones for exactly 5120 FE ==
+  quarry: all four patch cells air, slots minecraft:cobblestone x2 / minecraft:cobblestone x1 / minecraft:cobblestone x1, progress 104 carried, buffer 5120 -> 0 FE (exactly 5120 spent)
+== LQ: a crop filter addon holds immature wheat unpaid; mature wheat mines, and unfitted immature mines too ==
+  immature: buffer and progress held exact for 60 ticks, wheat standing, slot0 empty
+  mature: mined in one firing for exactly 128 FE (1280 -> 1152), slot0 minecraft:wheat x1, progress 128 carried
+  unfitted: the same immature wheat mined for exactly the primed 128 FE with the addon gone (0 -> 128 -> 0)
+PASS: … EXIT:0                                    (e2e-special-default11.log)
+```
+
+The silk leg is fail-capable against LG in the same run (unfitted
+cobblestone for the same 1280 FE) and by `SELFTEST_SILK=1` inverting
+the slot-0 id; the yield leg's unfitted total is exact (9) where the
+fitted total must pass it (12 measured); the quarry leg's four cells,
+exact 5120 FE, progress 104 and slot distribution (2/1/1 by the
+first-empty-slot insert rule) leave no partial-credit reading; the
+crop leg holds buffer AND progress exact against the same immature
+wheat the unfitted arm then mines for the primed 128 FE. Hunter LL/LM and the
+LA–LK legs stay green in the same run. No screenshot: the run is
+`--offscreen` headless parsed assertions, as every slice here.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `oritech:quarry_addon` | tested | AA places and reads it back; LP places it by click at `(45,100,20)`, parsed `addons quarry`, mines the 2×2 patch |
+| `oritech:machine_yield_addon` | tested | AA; LO: parsed `addons yield`, nine diamond ore give 12 diamonds in slots against the unfitted arm's exactly 9 (fortune 1 in the single slot) |
+| `oritech:machine_silk_touch_addon` | tested | AA; LN: parsed `addons silk`, lone stone back as `minecraft:stone x1` in slot 0 for exactly 1280 FE |
+| `oritech:crop_filter_addon` | tested | AA; LQ: parsed `addons crop`, immature wheat held unpaid and standing, mature wheat mined for 128 FE, unfitted immature mined |
+| laser quarry queue (areaSize 2) | tested | LP: queue built around the aim, cells popped nearest-first, all four mined for exactly 5120 FE with 104 progress carried |
+| crop filter, age-bearing crops | tested | LQ (wheat age 0 refused, age 7 mined); the age table is unit-pinned for the other seven crops |
+| crop filter, age-less bonemealables and modded crops | `blocked(no-bonemeal-validity-query)` | deviation 6 |
+| laser recipe override (`oritech:laser` results × (1+yield)) | not ported | deviation 7 |
+| laser arm addons/redstone (19), hunter/budding (20), mining/drill/designator (16–18) | tested (unchanged) | LA–LM green in the same run |
+| hunter modes `HOSTILE_NEUTRAL`/`ALL`, designator cycle | `blocked(no-hunter-mode-cycle)` | slice 20 deviation 3 stands |
+| player chestplate charging, creeper charging, hunter looting | not ported | slice 20 deviation 4 stands |
+| Combi Addon | not ported | deviation 9 |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.29)
+
+> The Enderic Laser arm's four special addons now work in its slot. A
+> Silk Touch Addon breaks the aimed block with a silk-touch tool, so a
+> stone comes back as minecraft:stone, not cobblestone — for the same
+> 1280 FE the unfitted arm pays — and it wins over yield when both are
+> fitted. A Yield Addon breaks with a fortune tool (the count capped
+> at fortune 3): one fitted addon mined twelve diamonds from nine
+> diamond ore against the unfitted arm's exact nine. A Quarry Addon
+> grows the working cube around the aim and mines it queue-first: all
+> four stones of a floating 2x2 patch for exactly 5120 FE. A Crop
+> Filter Addon refuses immature age-bearing crops outright — no FE,
+> no progress, the crop standing — and mines them once mature. The
+> other hunter modes, player charging and the Combi Addon are not
+> ported. Package 476,388 B, sha256
+> `86d4d19fc3db92c002da7b17465f2167f2f943647a776065fba00adc724fbbb3`.
+
+## Next slice
+
+**The Combi Addon and the arm's remaining surroundings — decide by
+surface first.** Gap line: slice 21 deviation 9 (the Combi Addon's
+entity sets `areaSize`/`yieldAddons`/`hasCropFilter`/`hasSilk` together
+at `LaserArmBlockEntity.java:497-502`, and the arm's gather also reads
+it for hunter counts upstream) plus slice 20 deviation 8's remainder.
+It fits the tier because it is the same rig and the same four counters
+this slice built, but it first gates on the combi block's own content
+carry and its per-kind count storage (upstream's `CombiAddonEntity`
+counts), and on whether the designator's hunter-mode cycle
+(`blocked(no-hunter-mode-cycle)`, slice 20 deviation 3) can ride the
+aim-apply click this port already implements for mining aims. The
+in-game assertion that would prove the combi part: fitted in the arm's
+slot, it mines a lone stone queue-first with the silk drop and the
+yield count together (slot 0 `minecraft:stone x1` at the unfitted FE,
+the silk branch winning) against the same run's plain silk leg, with
+`SELFTEST_COMBI=1` inverting the slot-0 id failing EXIT:1. Absent a
+part → `blocked(<symbol>)` per part; the bio/fuel generator fallback
+still does not exist in this port (only the basic and lava generators
+ship), and the resource-node worldgen and augment blocks stand
+unchanged.

@@ -1076,9 +1076,22 @@ pub const FLUID_ADDON: &str = "oritech:machine_fluid_addon";
 /// also the neutral default (`AddonSettings.getDefaultSettings()`, `:254`) —
 /// its effect is the laser arm's `hunterAddons` counter, not a number.
 pub const HUNTER_ADDON: &str = "oritech:machine_hunter_addon";
+/// `BlockContent.QUARRY_ADDON` (`BlockContent.java:249`): the Quarry Addon,
+/// whose settings are also the neutral default — its effect is the laser
+/// arm's `areaSize` counter, not a number.
+pub const QUARRY_ADDON: &str = "oritech:quarry_addon";
+/// `BlockContent.MACHINE_YIELD_ADDON` (`:252`): the Yield Addon's settings are
+/// likewise neutral — its effect is the arm's fortune level.
+pub const YIELD_ADDON: &str = "oritech:machine_yield_addon";
+/// `BlockContent.MACHINE_SILK_TOUCH_ADDON` (`:262`): the Silk Touch Addon's
+/// settings are neutral too — its effect is the silk drop branch.
+pub const SILK_ADDON: &str = "oritech:machine_silk_touch_addon";
+/// `BlockContent.CROP_FILTER_ADDON` (`:253`): neutral settings; its effect is
+/// the immature-crop refusal in the laser behaviour.
+pub const CROP_FILTER_ADDON: &str = "oritech:crop_filter_addon";
 
-/// The nine default addon blocks, in the order the readout names them.
-pub const ADDON_BLOCKS: [&str; 9] = [
+/// The thirteen default addon blocks, in the order the readout names them.
+pub const ADDON_BLOCKS: [&str; 13] = [
     SPEED_ADDON,
     EFFICIENCY_ADDON,
     PROCESSING_ADDON,
@@ -1088,6 +1101,10 @@ pub const ADDON_BLOCKS: [&str; 9] = [
     REDSTONE_ADDON,
     FLUID_ADDON,
     HUNTER_ADDON,
+    QUARRY_ADDON,
+    YIELD_ADDON,
+    SILK_ADDON,
+    CROP_FILTER_ADDON,
 ];
 
 /// `OritechConfig.addonConfig.burstAddonSpeedMultiplier`: a charged burst addon
@@ -1173,6 +1190,14 @@ pub fn addon_settings(block: &str) -> Option<AddonSettings> {
         // AddonSettings.getDefaultSettings()…)` (`BlockContent.java:254`):
         // a counter the arm reads, not a multiplier.
         HUNTER_ADDON => PLAIN,
+        // `BlockContent.QUARRY_ADDON` / `MACHINE_YIELD_ADDON` /
+        // `CROP_FILTER_ADDON` / `MACHINE_SILK_TOUCH_ADDON`
+        // (`BlockContent.java:249,252,253,262`): each a counter or switch the
+        // laser arm reads, not a multiplier.
+        QUARRY_ADDON => PLAIN,
+        YIELD_ADDON => PLAIN,
+        SILK_ADDON => PLAIN,
+        CROP_FILTER_ADDON => PLAIN,
         _ => return None,
     };
     Some(settings)
@@ -1317,6 +1342,10 @@ pub fn addon_names(blocks: &[&str]) -> String {
         "redstone",
         "fluid",
         "hunter",
+        "quarry",
+        "yield",
+        "silk",
+        "crop",
     ];
     let names: Vec<&str> = ADDON_BLOCKS
         .iter()
@@ -3437,6 +3466,107 @@ pub fn laser_accelerated(block_id: &str) -> bool {
 #[must_use]
 pub fn laser_energize_due(game_time: i64) -> bool {
     game_time.rem_euclid(40) != 0
+}
+
+// ---------------------------------------------------------------------------
+// Slice 21: the arm's special addons (quarry, yield, silk touch, crop filter)
+// ---------------------------------------------------------------------------
+
+/// The most yield addons whose fortune level the arm counts
+/// (`gatherAddonStats` caps `yieldAddons` at 3, `LaserArmBlockEntity.java:479`;
+/// the drop tool enchants at most level 3 too, `DestroyerBlockEntity.java:256`).
+pub const LASER_MAX_YIELD_ADDONS: i32 = 3;
+
+/// `areaSize` (`LaserArmBlockEntity.java:469-471,486-487`): starts at 1 and
+/// grows by one per Quarry Addon in the gathered slots.
+#[must_use]
+pub fn laser_area_size(quarry_addons: i32) -> i32 {
+    1 + quarry_addons.max(0)
+}
+
+/// The fortune level a yield count enchants on the drop tool
+/// (`DestroyerBlockEntity.getLootDrops`, `:251-256`): the count, capped at 3.
+#[must_use]
+pub fn laser_yield_level(yield_addons: i32) -> u32 {
+    u32::try_from(yield_addons.clamp(0, LASER_MAX_YIELD_ADDONS)).unwrap_or(0)
+}
+
+/// Which enchantment the mining finish puts on its sample tool, if any
+/// (`finishBlockBreaking`, `LaserArmBlockEntity.java:233-239`): silk touch
+/// wins over fortune when both addons are fitted, and an unfitted arm mines
+/// with the empty tool upstream passes.
+#[must_use]
+pub fn laser_drop_enchant(silk_touch: bool, yield_addons: i32) -> Option<(&'static str, u32)> {
+    if silk_touch {
+        Some(("minecraft:silk_touch", 1))
+    } else {
+        match laser_yield_level(yield_addons) {
+            0 => None,
+            level => Some(("minecraft:fortune", level)),
+        }
+    }
+}
+
+/// The quarry scan distance for an aim (`findNextBlockBreakTarget`,
+/// `LaserArmBlockEntity.java:302-314`): the ray starts 1.5 blocks out of the
+/// head, so the room past the first block is `(int)(dist - 1.5) - 1`, and the
+/// scan is the smaller of `areaSize` and that room. A scan of 1 or less queues
+/// nothing upstream (`:313`).
+#[must_use]
+pub fn laser_scan_distance(area_size: i32, arm: [i32; 3], centre: [i32; 3]) -> i32 {
+    let delta = [
+        f64::from(centre[0] - arm[0]),
+        f64::from(centre[1] - arm[1]),
+        f64::from(centre[2] - arm[2]),
+    ];
+    let distance = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
+    let room = (distance - 1.5) as i32 - 1;
+    area_size.min(room)
+}
+
+/// The offsets of the quarry cube around its centre
+/// (`findNextAreaBlockTarget`, `LaserArmBlockEntity.java:394-410`): every
+/// offset with each component in `[-scan, scan)` except the centre itself.
+/// Which of those cells hold a minable block is the glue's read.
+#[must_use]
+pub fn laser_area_offsets(scan_distance: i32) -> Vec<[i32; 3]> {
+    let scan = scan_distance.max(0);
+    let mut cells = Vec::new();
+    for x in -scan..scan {
+        for y in -scan..scan {
+            for z in -scan..scan {
+                if [x, y, z] != [0, 0, 0] {
+                    cells.push([x, y, z]);
+                }
+            }
+        }
+    }
+    cells
+}
+
+/// Whether a crop block at `age` is immature
+/// (`DestroyerBlockEntity.isImmatureCrop`, `:163-168`, the predicate
+/// `LaserArmBlockBehavior.java:31` refuses): the age-bearing vanilla crops
+/// below their maximum age. Age-less bonemealable blocks are not judged here
+/// (deviation in notes.md slice 21).
+#[must_use]
+pub fn laser_immature_crop(block_id: &str, age: Option<i32>) -> bool {
+    let maximum = match block_id {
+        "minecraft:wheat" | "minecraft:carrots" | "minecraft:potatoes" => 7,
+        "minecraft:beetroots" | "minecraft:nether_wart" | "minecraft:sweet_berry_bush" => 3,
+        "minecraft:pitcher_plant" | "minecraft:cocoa" => 2,
+        "minecraft:torchflower_crop" => 1,
+        _ => return false,
+    };
+    matches!(age, Some(age) if age < maximum)
+}
+
+/// Whether the crop filter refuses this firing: a filter is fitted and the
+/// aimed block is an immature crop (`LaserArmBlockBehavior.java:31-32` returns
+/// false before any transfer, energize or mining branch runs).
+#[must_use]
+pub fn laser_crop_skips(has_crop_filter: bool, block_id: &str, age: Option<i32>) -> bool {
+    has_crop_filter && laser_immature_crop(block_id, age)
 }
 
 #[cfg(test)]
@@ -6899,6 +7029,137 @@ mod tests {
         assert!(!laser_energize_due(0));
         assert!(!laser_energize_due(40));
         assert!(!laser_energize_due(1_234_560));
+    }
+
+    #[test]
+    fn the_four_special_addons_are_neutral_blocks_with_readout_names() {
+        // `BlockContent.java:249,252,253,262` +
+        // `AddonSettings.getDefaultSettings()` (`MachineAddonBlock.java:503-505`).
+        for block in [QUARRY_ADDON, YIELD_ADDON, SILK_ADDON, CROP_FILTER_ADDON] {
+            assert!(ADDON_BLOCKS.contains(&block), "{block} is scanned");
+            assert_eq!(
+                addon_settings(block),
+                Some(AddonSettings {
+                    speed: 1.0,
+                    efficiency: 1.0,
+                    capacity_bonus: 0,
+                    insert_bonus: 0,
+                    chambers: 0,
+                    burst_ticks: 0,
+                }),
+                "{block} carries the neutral settings"
+            );
+            assert_eq!(
+                Addons::gather(&[block], ADDON_MODE),
+                Addons::default(),
+                "{block} gathers to the defaults"
+            );
+        }
+        assert_eq!(addon_names(&[QUARRY_ADDON]), "quarry");
+        assert_eq!(addon_names(&[YIELD_ADDON]), "yield");
+        assert_eq!(addon_names(&[SILK_ADDON]), "silk");
+        assert_eq!(addon_names(&[CROP_FILTER_ADDON]), "crop");
+        assert_eq!(
+            addon_names(&[CROP_FILTER_ADDON, HUNTER_ADDON, QUARRY_ADDON]),
+            "hunter+quarry+crop"
+        );
+    }
+
+    #[test]
+    fn quarry_area_size_starts_at_one_and_grows_per_addon() {
+        // `gatherAddonStats` resets `areaSize = 1` (`:471`) and each quarry
+        // addon increments it (`:486-487`).
+        assert_eq!(laser_area_size(0), 1);
+        assert_eq!(laser_area_size(1), 2);
+        assert_eq!(laser_area_size(3), 4);
+        assert_eq!(laser_area_size(-2), 1);
+    }
+
+    #[test]
+    fn yield_level_is_the_count_capped_at_fortune_three() {
+        // `yieldAddons = Math.min(yieldAddons, 3)` (`:479`), and the drop tool
+        // enchants `Math.min(yieldAddons, 3)` (`DestroyerBlockEntity.java:256`).
+        assert_eq!(laser_yield_level(0), 0);
+        assert_eq!(laser_yield_level(1), 1);
+        assert_eq!(laser_yield_level(3), 3);
+        assert_eq!(laser_yield_level(9), 3);
+        assert_eq!(laser_yield_level(-1), 0);
+    }
+
+    #[test]
+    fn silk_touch_wins_over_fortune_on_the_drop_tool() {
+        // `finishBlockBreaking` (`:233-239`): the silk branch is tested first,
+        // so a fitted silk addon drops the block itself even with yield
+        // addons also fitted (the oracle page's stated priority).
+        assert_eq!(
+            laser_drop_enchant(true, 3),
+            Some(("minecraft:silk_touch", 1))
+        );
+        assert_eq!(
+            laser_drop_enchant(true, 0),
+            Some(("minecraft:silk_touch", 1))
+        );
+        assert_eq!(laser_drop_enchant(false, 2), Some(("minecraft:fortune", 2)));
+        assert_eq!(laser_drop_enchant(false, 9), Some(("minecraft:fortune", 3)));
+        assert_eq!(laser_drop_enchant(false, 0), None);
+    }
+
+    #[test]
+    fn the_scan_distance_is_the_jars_room_past_the_first_block() {
+        // `maxSize = (int) from.distanceTo(nextBlock.getCenter()) - 1` with
+        // `from` 1.5 out of the head (`:302-311`), `scanDist = min(areaSize,
+        // maxSize)` (`:312`), and no queue at scan 1 (`:313`).
+        // Arm (46,100,20) to centre (46,102,14): centre distance sqrt(40) ~
+        // 6.32, so the room is (int)(6.32 - 1.5) - 1 = 3.
+        assert_eq!(laser_scan_distance(2, [46, 100, 20], [46, 102, 14]), 2);
+        assert_eq!(laser_scan_distance(5, [46, 100, 20], [46, 102, 14]), 3);
+        // Three blocks north the room is (int)(3 - 1.5) - 1 = 0: no queue.
+        assert_eq!(laser_scan_distance(2, [46, 100, 20], [46, 100, 17]), 0);
+        assert_eq!(laser_scan_distance(1, [46, 100, 20], [46, 102, 14]), 1);
+    }
+
+    #[test]
+    fn the_area_cube_is_half_open_and_excludes_its_centre() {
+        // `for (x = -scanDist; x < scanDist; x++)` on each axis, centre
+        // skipped (`:398-405`): scan 2 is 4^3 - 1 cells, +2 unreachable.
+        let cells = laser_area_offsets(2);
+        assert_eq!(cells.len(), 63);
+        assert!(cells.contains(&[-2, -2, -2]));
+        assert!(cells.contains(&[1, 1, 1]));
+        assert!(!cells.contains(&[2, 0, 0]));
+        assert!(!cells.contains(&[0, 0, 0]));
+        assert_eq!(laser_area_offsets(1).len(), 7);
+        assert!(laser_area_offsets(0).is_empty());
+    }
+
+    #[test]
+    fn immature_crops_are_the_age_bearing_ones_below_their_maximum() {
+        // `DestroyerBlockEntity.isImmatureCrop` (`:163-168`): a bonemealable
+        // crop still valid for bonemeal is immature; nether wart and
+        // torchflower carry the same age rule explicitly. Vanilla maxima:
+        // wheat/carrot/potato 7, beetroot/nether wart 3, torchflower 1,
+        // pitcher plant and cocoa 2, sweet berry bush 3.
+        assert!(laser_immature_crop("minecraft:wheat", Some(6)));
+        assert!(!laser_immature_crop("minecraft:wheat", Some(7)));
+        assert!(laser_immature_crop("minecraft:carrots", Some(0)));
+        assert!(laser_immature_crop("minecraft:potatoes", Some(6)));
+        assert!(!laser_immature_crop("minecraft:potatoes", Some(7)));
+        assert!(laser_immature_crop("minecraft:beetroots", Some(2)));
+        assert!(!laser_immature_crop("minecraft:beetroots", Some(3)));
+        assert!(laser_immature_crop("minecraft:nether_wart", Some(2)));
+        assert!(!laser_immature_crop("minecraft:nether_wart", Some(3)));
+        assert!(laser_immature_crop("minecraft:torchflower_crop", Some(0)));
+        assert!(!laser_immature_crop("minecraft:torchflower_crop", Some(1)));
+        assert!(laser_immature_crop("minecraft:pitcher_plant", Some(1)));
+        assert!(!laser_immature_crop("minecraft:pitcher_plant", Some(2)));
+        assert!(laser_immature_crop("minecraft:cocoa", Some(1)));
+        assert!(laser_immature_crop("minecraft:sweet_berry_bush", Some(2)));
+        assert!(!laser_immature_crop("minecraft:sweet_berry_bush", Some(3)));
+        assert!(!laser_immature_crop("minecraft:stone", Some(0)));
+        assert!(!laser_immature_crop("minecraft:wheat", None));
+        assert!(laser_crop_skips(true, "minecraft:wheat", Some(0)));
+        assert!(!laser_crop_skips(false, "minecraft:wheat", Some(0)));
+        assert!(!laser_crop_skips(true, "minecraft:wheat", Some(7)));
     }
 
     // Slice 17: the target designator (`LaserTargetDesignator.useOn`)
