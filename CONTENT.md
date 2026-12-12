@@ -311,3 +311,19 @@ the other machines (`BlockContent.LASER_ARM_BLOCK`:
 `ofFullCopy(Blocks.IRON_BLOCK).noOcclusion()`).
 
 `carry_content.py --check` writes **482 files**, 0 differ.
+
+## Slices 17–22 (the designator to the Combi Addon; 529 total)
+
+Slices 17–21 are recorded in `notes.md` (494 files after slice 20's Hunter
+Addon, 522 after slice 21's four special addons). Slice 22 adds the Combi
+Addon block (`machine_combi_addon`, lang `Heart of the Machine (Addon)`):
+its block and item models byte for byte from the jar, its only texture
+`machine_combi_addon_on.png` (both jar block models name it; there is no
+`_off`), an authored one-variant blockstate, the 26.3 item definition, the
+iron-block declaration with `occludes: false`, the plain self-drop loot
+table (the jar's `oritech:nbt_block_loot_function` copy onto the dropped
+stack is not ported — see `notes.md` slice 22), lang, machines-tab and
+tool-tag membership. It has no crafting recipe in the jar (the Addon
+Splicer produces it); none is invented.
+
+`carry_content.py --check` writes **529 files**, 0 differ.

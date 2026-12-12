@@ -37,7 +37,8 @@
     "oritech:quarry_addon",
     "oritech:machine_yield_addon",
     "oritech:machine_silk_touch_addon",
-    "oritech:crop_filter_addon"
+    "oritech:crop_filter_addon",
+    "oritech:machine_combi_addon"
   ],
   "title": "itemgroup.oritech.machines"
 }

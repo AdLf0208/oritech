@@ -231,6 +231,11 @@ ADDON_NAMES = {
     "machine_yield_addon": "Yield Addon",
     "machine_silk_touch_addon": "Silk Touch Addon",
     "crop_filter_addon": "Crop Filter Addon",
+    # Slice 22: the Combi Addon (jar lang name). It has no crafting recipe in
+    # the jar -- the Addon Splicer produces it -- and its only texture is
+    # `machine_combi_addon_on.png`, which BOTH its block models name (the jar
+    # ships no `_off` for it).
+    "machine_combi_addon": "Heart of the Machine (Addon)",
 }
 ADDON_ASSETS = [
     f"assets/oritech/{kind}/{path}"
@@ -238,7 +243,10 @@ ADDON_ASSETS = [
     for kind, path in (
         ("models/block", f"{block}.json"),
         ("models/item", f"{block}.json"),
-        ("textures/block", f"{block}_off.png"),
+        (
+            "textures/block",
+            f"{block}_on.png" if block == "machine_combi_addon" else f"{block}_off.png",
+        ),
     )
 ] + ["assets/oritech/textures/block/machine_particle_texture.png"]
 CARRIED += ADDON_ASSETS

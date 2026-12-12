@@ -5743,3 +5743,237 @@ part → `blocked(<symbol>)` per part; the bio/fuel generator fallback
 still does not exist in this port (only the basic and lava generators
 ship), and the resource-node worldgen and augment blocks stand
 unchanged.
+
+## Slice 22 — the Combi Addon (0.2.30, SDK 11cd443)
+
+**The family:** slice 21's `## Next slice` above, taken as written —
+surface first, then the combi block on the same arm rig. Pin
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins `e59da909…`, class
+`content`, tier `deep`, delivered in the **machines** shape (slices 16–21).
+Version 0.2.29 → **0.2.30**. One new content block
+(`machine_combi_addon`); `carry_content.py --check` → 529 files, 0 differ.
+Gate evidence: `ports/_shared/evidence/oritech/combiaddon-gate.log`.
+
+### Upstream combi semantics (re-derived from tree v1.2.13 `4069b6d` + jar)
+
+| Fact | Upstream file | This port |
+|---|---|---|
+| the block: neutral settings, `Heart of the Machine (Addon)` | `BlockContent.java:268` (`AddonSettings.getDefaultSettings()`) | `COMBI_ADDON`, 14th `ADDON_BLOCKS` entry, plain settings |
+| the stored tally: `ShrunkAddonData(data, fluid, quarryCount, yieldCount, cropFilter, silk)` | `ShrinkerBlockEntity.java:446-456` (codec); splicer collects it `:148-173` | `runtime::ShrunkAddonData` + `CombiBase`, component `oritech:addon_data` |
+| placement stores the stack's component; none → zero tally | `CombiAddonBlock.java:36-42`; `CombiAddonEntity.java:67-90` | `place_addon` merges the held stack's component into the combi BE (`data` key, `:24-32`) |
+| laser branch assigns all four counters from the entity | `LaserArmBlockEntity.java:497-502` | `laser_counters(..., combi)` — assignment, area through `laser_area_size` (defect fix below) |
+| combi applies only as first/only addon | `MachineAddonController.java:197-201,217-222`; lang `combi_addon_desc` | by construction: the arm has one slot (deviation 2) |
+| hunter can never be compacted into a combi | `machine_combi_addon.mdx`; shrinker collects only fluid/quarry/yield/crop/silk | no hunter part: a fitted combi leaves `hunterAddons` at 0 |
+
+### The surface verdicts (per part, this pin)
+
+All present — no part `blocked(<symbol>)` (`combiaddon-gate.log`):
+content carry (the `_on`-only texture wrinkle is carry-tool local);
+addon registration (the slice-20/21 `ADDON_BLOCKS` scan); the stored-data
+component (`Hooks::component_types` + `Component`, the slice-17
+designator precedent) and vanilla give/`item replace` syntax to put it on
+a stack; entity storage (`Registrar::block_entity_type` on the iron
+template, neighbour BE read/write through `host.block_entity` +
+`merge_data`); the laser counters (slice 21's four, substituted by the
+combi tally). The Addon Splicer machine that *produces* a data-carrying
+combi is not ported (deviation 1) — it is a multiblock+GUI machine of its
+own, and every addon item in this port already enters by give with its
+recipe uncarried.
+
+### What was added
+
+- `src/runtime.rs`: `COMBI_ADDON` (14th block, neutral settings, readout
+  name `combi`), `CombiBase`, `ShrunkAddonData`, `LaserCounters`,
+  `laser_counters` — five new unit tests (neutral block and name, plain
+  counters unchanged, combi replaces all four incl. clearing, the area
+  base-one fix, the default zero tally).
+- `src/support.rs`: the `AddonData` component (codec field names, strict
+  decode), `combi_patch`/`shrunk_from_saved`/`combi_data_at`, the
+  placement store in `place_addon`, the counters wiring in `fire_lasers`
+  (crop bool, area size and drop tool all read the resolved counters),
+  the combi BE type const, and three glue tests (component round-trip +
+  refusal, saved round-trip, readout name; the addon-count assert 13→14).
+- `src/lib.rs`: the combi block-entity type + non-ticking `CombiPart`,
+  and the `oritech:addon_data` component registration.
+- Content: `oritech:machine_combi_addon` (jar block/item models and the
+  `_on` texture, authored blockstate, item definition, declaration, loot,
+  lang `Heart of the Machine (Addon)`, machines tab, both tool tags).
+  529 files carried.
+- `tools/e2e.sh`: `COMBI_ADDON` in phase AA (now fourteen), phase **LR**
+  (combi silk leg mirroring LN, combi quarry leg mirroring LP with silk
+  drops, combi crop leg mirroring LQ) + `SELFTEST_COMBI=1`.
+
+### Deviations (slice 22)
+
+1. **The Addon Splicer is not ported.** Upstream produces the combi item
+   (with its `ADDON_DATA` component) only by shrinking connected addons in
+   the `shrinker_block` multiblock on a redstone rising edge
+   (`ShrinkerBlockEntity.java:114-131`); that machine (multiblock, GUI,
+   energy-gated) is a slice of its own. A data-carrying combi therefore
+   enters this port by give/`item replace` with the component — the same
+   harness entry every addon item here already uses, recipes uncarried —
+   and no in-game production path is claimed.
+2. **First-and-only holds by construction on the laser arm.** Its one
+   slot can hold only the combi (`MachineAddonController.java:197-201`
+   stops the scan at a combi upstream); on multi-slot machines this port
+   gathers a fitted combi as a neutral block (deviation 3).
+3. **Generic-machine combi base data is stored but unused.** Upstream's
+   sole-combi gather takes `CombiAddonEntity.getBaseData()` as the whole
+   machine tally (`:217-222`): speed/efficiency/capacity/insert/chambers/
+   burst from the spliced data, and the centrifuge's fluid switch from
+   `hasFluid()`. This slice decodes and persists those fields (the shape
+   is faithful) but only the laser's four counters consume them; a combi
+   on any other machine gathers as neutral here.
+4. **Breaking a combi loses its tally.** The jar's loot runs
+   `oritech:nbt_block_loot_function`, copying the entity's data onto the
+   dropped stack; this port's loot is the plain self-drop every addon
+   here ships, so a broken data-carrying combi drops a plain combi.
+5. **The `_on` model and `ADDON_USED` state are not carried** (slice 5
+   deviation 2 stands; the jar's blockstate has 24 variants this port
+   does not declare). The carried off model names the `_on` texture
+   upstream itself uses for both states.
+
+## Upstream defects fixed (0.2.30)
+
+**The combi area assignment loses the reset base one.** Evidence:
+`gatherAddonStats` resets `areaSize = 1` (`LaserArmBlockEntity.java:471`),
+a plain Quarry Addon increments it (`:486-487`), the splicer counts
+shrunk quarry addons (`ShrinkerBlockEntity.java:166`), and the combi
+branch then assigns `areaSize = combi.getQuarryCount()` (`:498`). One
+spliced Quarry Addon therefore yields `areaSize` 1 — scan distance 1, no
+queue (`:313`) — where the plain addon it was shrunk from yields 2, and a
+combi with `quarryCount` 0 yields 0. The tally's purpose is to preserve
+the shrunk addons' effects in one block, so the loss contradicts the
+splicer's own counting. Fix (minimal): a combi's quarry count goes
+through the same `1 + count` rule as the plain addon
+(`laser_area_size`, unit-pinned in
+`the_combi_area_keeps_the_base_one_the_jars_assignment_loses`, and proven
+in game by LR's patch leg: `quarry_count` 1 mines the 2×2 patch for
+exactly 5120 FE where the jar's assignment would mine only the centre).
+The yield/crop/silk assignments are consistent (their resets are
+0/false) and are reproduced as assignments. A user would notice: a
+combi spliced from one Quarry Addon here behaves like that Quarry Addon
+(area 2); upstream's behaves like none. Not reported upstream (no
+orchestrator request).
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| red: 5 new runtime tests (`todo!()` body; the scan-entry assert failed against the 13-block list) | **238 passed; 5 failed** | `combi-test-red.log` |
+| green: runtime (the support addon-count assert 13→14 the one failure) | **242 passed; 1 failed** | `combi-test-green1.log` |
+| red: 2 new glue tests + readout name (component/saved fns unbuilt) | compile error (missing items) | `combi-glue-red.log` |
+| green: glue | **245 passed**, 0 failed | `combi-test-green.log` |
+| fmt + clippy (`-D warnings`) | exit 0 after rustfmt applied to the three sources (the forwarded fmt does not sync sources back) and dropping the now-unused `laser_area_size` import | `combi-lint.log`, `combi-lint3.log` |
+| carry `--check` | 529 files, 0 differ (was 522; +7 for the combi block) | `combi-carry-check.log` |
+| package ×2 | byte-identical **484,508 B**, sha256 `c1504274…`, 539 entries, no `Cargo.lock` | `combi-package1.log`, `combi-package2.log` |
+| check + fits (scoped local pair, `HORIZON_SDK_BASE=…/sdk/11cd443/channel`; slot compiles left `BUILD_LOCAL` unset and forwarded) | exit 0 ×2, `11cd443 made for`, `PAIR_EXIT:0` | `combi-check.log` |
+| verify-sdk-package | exit 0, 539 entries, no packed Cargo.lock, tree matches | `combi-verify.log` |
+| launcher build | `oritech 0.2.30` compiled (`native-11cd443-998b260747a3`); `strings liboritech.so` shows `laser_counters`, `oritech:addon_data`, `oritech:machine_combi_addon`, `combi_addon` | `combi-launcher-build.log` |
+| e2e default (local slot via `build-slot.sh run --step e2e` with `BUILD_LOCAL=1`; the remote e2e leg exits `missing horizon-ctl`) | **PASS + EXIT:0** (whole scenario, LR included) | `e2e-combi-default4.log` |
+| e2e `SELFTEST_COMBI=1` | **FAIL + EXIT:1** — `SLOT0 is 'minecraft:stone x1', expected 'minecraft:cobblestone x1'` at LR, `addons combi` parsed | `e2e-combi-selftest2.log` |
+
+Failed attempts kept as evidence (all harness flakes under full-box load,
+no port defect): `e2e-combi-default1.log` EXIT:1 at LO's third ore
+(designator store landed on a stale neighbour — LO now verifies each store
+like `wheat_click`); `e2e-combi-default2.log` and `e2e-combi-selftest.log`
+EXIT:1 at LF's `look-at-block 43 100 23 (north)` (the stance-lag class of
+slices 19–21; the identical stance passes in `e2e-combi-default4.log`);
+`e2e-combi-default3.log` EXIT:1 at AM (a spawned zombie slew the player) —
+root-caused to a harness defect this slice fixed: the 0.2.20 hardening
+named `do_mob_spawning`, which does not exist at pin 11cd443 (the ids are
+`spawn_monsters` and `advance_time`, `horizon-client-core/src/gamerules.rs`),
+so the command was refused silently; the harness now sets those two.
+
+### In-game verdicts (0.2.30 bytes, `e2e-combi-default4.log`)
+
+```
+== LR: the Combi Addon sets all four counters from its stored tally ==
+  combi silk: target cell air, slot0 minecraft:stone x1 (not cobblestone), progress 26 carried, buffer 5000 -> 3720 FE (exactly 1280 spent); plain silk LN in this run spent the same 1280 FE
+  combi quarry: all four patch cells air, slots minecraft:stone x2 / minecraft:stone x1 / minecraft:stone x1 (silk drops, not LP's cobblestone), progress 104 carried, buffer 5120 -> 0 FE (exactly 5120 spent)
+  combi crop: buffer and progress held exact for 60 ticks, wheat standing, slot0 empty
+  combi crop mature: mined in one firing for exactly 128 FE (1280 -> 1152), slot0 minecraft:wheat x1, progress 128 carried
+PASS: … EXIT:0                                    (e2e-combi-default4.log)
+```
+
+One placed combi (tally: quarry 1, yield 1, crop filter, silk) drove all
+three sub-legs: the silk bool won over its own yield count on the lone
+stone (the brief's assertion, against LN's plain silk leg in the same run
+at the same 1280 FE), the quarry count grew the LP queue (four cells,
+exactly 5120 FE, progress 104 — the defect-fixed area mapping of the
+section above), and the crop bool held immature wheat unpaid (buffer and
+progress exact for 60 ticks) until mature. Fail-capable against LN/LP/LQ
+in the same run and by `SELFTEST_COMBI=1` inverting the slot-0 id.
+LN–LQ, LL/LM and LA–LK stay green in the same run. No screenshot: the run
+is `--offscreen` headless parsed assertions, as every slice here.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `oritech:machine_combi_addon` | tested | AA places and reads it back; LR places it by click at `(45,100,20)` from a data-carrying stack, parsed `addons combi` |
+| combi stored tally → laser counters (area/yield/crop/silk together) | tested | LR: silk mined the lone stone back as `minecraft:stone x1` at exactly 1280 FE (silk over yield), quarry mined the 2×2 patch for exactly 5120 FE with silk drops, crop held immature wheat unpaid and mined mature |
+| combi placement component → entity storage | tested | LR's placement is the only tally source; a plain combi (no component) reads the zero tally (unit-pinned `the_default_shrunk_data_is_the_neutral_zero_value`) |
+| combi area assignment (upstream defect) | fixed + tested | LR quarry leg: spliced `quarry_count` 1 → areaSize 2 mines all four patch cells (the jar's assignment stops at the centre) |
+| Addon Splicer (`shrinker_block`) production | not ported | deviation 1; next slice |
+| generic-machine sole-combi base data, centrifuge fluid-combi | not ported | deviation 3 (fields stored, laser counters only consume) |
+| combi loot data preservation (`nbt_block_loot_function`) | not ported | deviation 4 |
+| laser arm addons/redstone (19), hunter/budding (20), special addons (21), mining/drill/designator (16–18) | tested (unchanged) | LA–LQ green in the same run |
+| hunter modes `HOSTILE_NEUTRAL`/`ALL`, designator cycle | `blocked(no-hunter-mode-cycle)` | slice 20 deviation 3 stands |
+| crop filter, age-less bonemealables and modded crops | `blocked(no-bonemeal-validity-query)` | slice 21 deviation 6 stands |
+| player chestplate charging, creeper charging, hunter looting | not ported | slice 20 deviation 4 stands |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.30)
+
+> The Enderic Laser arm's Combi Addon (Heart of the Machine) now works in
+> its slot. A combi placed from a stack carrying the spliced addon-data
+> component stores that tally in its entity, and the arm applies it as all
+> four special counters at once: one combi tally (quarry 1, yield 1, crop
+> filter, silk) mined a lone stone back as minecraft:stone for exactly
+> 1280 FE with the silk branch winning over its own yield count — the
+> plain Silk Touch Addon's cost in the same run — mined all four stones
+> of a floating 2x2 patch for exactly 5120 FE with silk drops, and held
+> immature wheat unpaid while mature wheat mined. One upstream defect is
+> fixed rather than reproduced: the jar's combi branch assigns areaSize
+> from the spliced quarry count, losing the reset base one, so a combi
+> spliced from a single Quarry Addon would gain no area; here the count
+> goes through the same 1 + count rule as the plain addon. The Addon
+> Splicer that produces such a combi, the generic-machine base-data
+> tally, and loot data preservation are not ported. Package 484,508 B,
+> sha256 `c1504274c6aea95cf104293e5ffe366b1e5a1c56cb6834fd29b551667e727f1d`.
+
+## Next slice
+
+**The Addon Splicer (`shrinker_block`) — produce the combi in game,
+surface first.** Gap line: slice 22 deviation 1 (the splicer is the only
+upstream producer of a data-carrying combi: `ShrinkerBlockEntity.doShrink`
+`:114-131` consumes its connected addons on a redstone rising edge at full
+energy and outputs one `machine_combi_addon` stack carrying
+`ADDON_DATA`; its `gatherAddonStats` `:148-173` collects the tally). It
+fits the tier because it is the same machines shape this port already
+ships repeatedly (multiblock assembly by core click, a declared container
+and FE buffer, a server tick reading the neighbour signal — no GUI, as
+every machine here), but it first gates on surfaces the port has not used
+for this machine: the splicer's own core layout and energy numbers from
+the jar config, its connected-addon scan reusing this port's
+`connected_addons`, and writing a component onto an output stack
+(`stack.set` with the `AddonData` component this slice registered — the
+designator's write path). The in-game assertion that would prove it: a
+generator-fed assembled splicer with one Silk Touch Addon (and one Yield
+Addon) connected, signalled by a redstone rising edge, consumes both
+addons and leaves exactly one `oritech:machine_combi_addon` in its output
+slot whose parsed `oritech:addon_data` component carries silk true and
+yield_count 1 (read from `ctl inventory`); then that very stack, clicked
+into a fresh laser arm's slot, mines a lone stone back as
+`minecraft:stone x1` for exactly 1280 FE (LR's assertion through the
+legitimate production path), with `SELFTEST_SHRINKER=1` inverting the
+output component's silk bool failing EXIT:1. Absent a part →
+`blocked(<symbol>)` per part; the hunter-mode cycle
+(`blocked(no-hunter-mode-cycle)`), the age-less crop query
+(`blocked(no-bonemeal-validity-query)`), the generic-machine combi base
+tally (slice 22 deviation 3) and the bio/fuel generator fallback stand
+unchanged.

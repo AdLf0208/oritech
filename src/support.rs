@@ -24,34 +24,35 @@ use crate::runtime::{
     ATOMIC_ACTIVE_CHARGE, ATOMIC_CORE_OFFSETS, ATOMIC_INPUTS, ATOMIC_MAX_INSERT, ATOMIC_SLOTS,
     Addons, Assembler, AssemblerRecipe, AtomicForge, AtomicForgeRecipe, Burst, CENTRIFUGE_CAPACITY,
     CENTRIFUGE_CORE_OFFSET, CENTRIFUGE_ENERGY_PER_TICK, CENTRIFUGE_MAX_INSERT, CENTRIFUGE_SLOTS,
-    CENTRIFUGE_TANK, COOLER_CAPACITY, COOLER_CORE_OFFSET, COOLER_ENERGY_PER_TICK,
+    CENTRIFUGE_TANK, COMBI_ADDON, COOLER_CAPACITY, COOLER_CORE_OFFSET, COOLER_ENERGY_PER_TICK,
     COOLER_MAX_INSERT, COOLER_TANK, CORE_OFFSET, CROP_FILTER_ADDON, Centrifuge, CentrifugeInstall,
-    CentrifugeRecipe, Cooler, CoolerRecipe, DEEP_DRILL_CAPACITY, DEEP_DRILL_CORE_OFFSETS,
-    DEEP_DRILL_ENERGY_PER_STEP, DEEP_DRILL_MAX_INSERT, DEEP_DRILL_SLOTS, DEEP_DRILL_STEPS_PER_ORE,
-    DeepDrill, DeepDrillRecipe, DesignatorAction, EnergyTarget, FLUID_ADDON, FOUNDRY_CAPACITY,
-    FOUNDRY_CORE_OFFSETS, FOUNDRY_ENERGY_PER_TICK, FOUNDRY_INPUTS, FOUNDRY_MAX_INSERT,
-    FOUNDRY_SLOTS, FURNACE_CAPACITY, FURNACE_ENERGY_PER_TICK, FURNACE_MAX_INSERT, FURNACE_SPEED,
-    FluidInput, Foundry, FoundryRecipe, Furnace, GENERATOR_CAPACITY, GENERATOR_MAX_EXTRACT,
-    GRINDER_CAPACITY, GRINDER_CORE_OFFSETS, GRINDER_ENERGY_PER_TICK, GRINDER_MAX_INSERT,
-    GRINDER_OUTPUTS, GRINDER_SLOTS, Generator, Grinder, GrinderInstall, GrinderRecipe,
-    HUNTER_ADDON, LASER_ARM_CAPACITY, LASER_ARM_CORE_OFFSET, LASER_ARM_MAX_INSERT, LASER_ARM_RANGE,
-    LASER_ARM_SLOTS, LAVA_CAPACITY, LAVA_CORE_OFFSET, LAVA_ENERGY_PER_TICK, LAVA_MAX_EXTRACT,
-    LAVA_TANK, LaserFeed, LavaGenRecipe, LavaGenerator, MACHINE_ENERGY_PER_TICK,
-    PULVERIZER_CAPACITY, PULVERIZER_MAX_INSERT, Pulverizer, PulverizerRecipe, QUARRY_ADDON,
-    REDSTONE_ADDON, REFINERY_CAPACITY, REFINERY_CORE_OFFSETS, REFINERY_ENERGY_PER_TICK,
-    REFINERY_MAX_INSERT, REFINERY_MODULE_CORE_OFFSETS, REFINERY_SLOTS, REFINERY_TANK_CAPACITIES,
-    RecipeResult, Refinery, RefineryRecipe, SILK_ADDON, SmeltingRecipe, Step, TankAfter, Work,
-    YIELD_ADDON, addon_names, addon_settings, addon_slots, after_consuming, after_draining,
-    atomic_forge_charge, can_output, centrifuge_can_run_where, centrifuge_install_where,
-    centrifuge_output_fits, clamp_energy, cooler_output_fits, core_quality, craft_plan,
-    designator_click, efficiency_multiplier, energy_usage, first_node_in_column,
-    generator_burn_ticks, generator_output, grinder_install, grinder_output_fits, insert_slot,
-    is_fuel, laser_accelerated, laser_area_offsets, laser_area_size, laser_crop_skips,
-    laser_drop_enchant, laser_energize_due, laser_firing_energy, laser_hunter_damage_due,
-    laser_hunter_damage_tick, laser_hunter_range, laser_in_range, laser_minable, laser_mining_step,
-    laser_redstone_disables, laser_scan_distance, laser_transfer, lava_output_targets, output_fits,
-    processing_ticks, redstone_disables, refinery_add_outputs, refinery_can_output,
-    refinery_item_multiplier, refinery_outputs, speed_multiplier, tank_matches_where,
+    CentrifugeRecipe, CombiBase, Cooler, CoolerRecipe, DEEP_DRILL_CAPACITY,
+    DEEP_DRILL_CORE_OFFSETS, DEEP_DRILL_ENERGY_PER_STEP, DEEP_DRILL_MAX_INSERT, DEEP_DRILL_SLOTS,
+    DEEP_DRILL_STEPS_PER_ORE, DeepDrill, DeepDrillRecipe, DesignatorAction, EnergyTarget,
+    FLUID_ADDON, FOUNDRY_CAPACITY, FOUNDRY_CORE_OFFSETS, FOUNDRY_ENERGY_PER_TICK, FOUNDRY_INPUTS,
+    FOUNDRY_MAX_INSERT, FOUNDRY_SLOTS, FURNACE_CAPACITY, FURNACE_ENERGY_PER_TICK,
+    FURNACE_MAX_INSERT, FURNACE_SPEED, FluidInput, Foundry, FoundryRecipe, Furnace,
+    GENERATOR_CAPACITY, GENERATOR_MAX_EXTRACT, GRINDER_CAPACITY, GRINDER_CORE_OFFSETS,
+    GRINDER_ENERGY_PER_TICK, GRINDER_MAX_INSERT, GRINDER_OUTPUTS, GRINDER_SLOTS, Generator,
+    Grinder, GrinderInstall, GrinderRecipe, HUNTER_ADDON, LASER_ARM_CAPACITY,
+    LASER_ARM_CORE_OFFSET, LASER_ARM_MAX_INSERT, LASER_ARM_RANGE, LASER_ARM_SLOTS, LAVA_CAPACITY,
+    LAVA_CORE_OFFSET, LAVA_ENERGY_PER_TICK, LAVA_MAX_EXTRACT, LAVA_TANK, LaserFeed, LavaGenRecipe,
+    LavaGenerator, MACHINE_ENERGY_PER_TICK, PULVERIZER_CAPACITY, PULVERIZER_MAX_INSERT, Pulverizer,
+    PulverizerRecipe, QUARRY_ADDON, REDSTONE_ADDON, REFINERY_CAPACITY, REFINERY_CORE_OFFSETS,
+    REFINERY_ENERGY_PER_TICK, REFINERY_MAX_INSERT, REFINERY_MODULE_CORE_OFFSETS, REFINERY_SLOTS,
+    REFINERY_TANK_CAPACITIES, RecipeResult, Refinery, RefineryRecipe, SILK_ADDON, ShrunkAddonData,
+    SmeltingRecipe, Step, TankAfter, Work, YIELD_ADDON, addon_names, addon_settings, addon_slots,
+    after_consuming, after_draining, atomic_forge_charge, can_output, centrifuge_can_run_where,
+    centrifuge_install_where, centrifuge_output_fits, clamp_energy, cooler_output_fits,
+    core_quality, craft_plan, designator_click, efficiency_multiplier, energy_usage,
+    first_node_in_column, generator_burn_ticks, generator_output, grinder_install,
+    grinder_output_fits, insert_slot, is_fuel, laser_accelerated, laser_area_offsets,
+    laser_counters, laser_crop_skips, laser_drop_enchant, laser_energize_due, laser_firing_energy,
+    laser_hunter_damage_due, laser_hunter_damage_tick, laser_hunter_range, laser_in_range,
+    laser_minable, laser_mining_step, laser_redstone_disables, laser_scan_distance, laser_transfer,
+    lava_output_targets, output_fits, processing_ticks, redstone_disables, refinery_add_outputs,
+    refinery_can_output, refinery_item_multiplier, refinery_outputs, speed_multiplier,
+    tank_matches_where,
 };
 
 use crate::json::Value;
@@ -184,6 +185,12 @@ pub(crate) const TARGET_DESIGNATOR: &str = "oritech:target_designator";
 /// BlockPos the designator stores on its own stack, registered by
 /// `Hooks::component_types` in `lib.rs`.
 pub(crate) const TARGET_POSITION: &str = "oritech:target_position";
+/// `ComponentContent.ADDON_DATA` (`ComponentContent.java:29-33`): the spliced
+/// tally a combi stack carries, registered by `Hooks::component_types`.
+pub(crate) const ADDON_DATA: &str = "oritech:addon_data";
+/// The combi block entity type (`BlockEntitiesContent.COMBI_ADDON_ENTITY`):
+/// it stores the shrunk tally and never ticks.
+pub(crate) const COMBI_TYPE: &str = "combi_addon";
 
 /// The refinery's four tanks from its saved `fluids` list: entry `i` is tank
 /// `i`, clamped to that tank's capacity, `None` when empty or absent. This is
@@ -4074,7 +4081,21 @@ fn fire_lasers(host: &mut dyn ServerHost, level: LevelRef, arms: Vec<[i32; 3]>) 
         // progress moves, and the immature crop stands. Upstream then scans
         // for its next target; this port's aim has no rescan (slice 18), so
         // the arm holds its aim until the crop matures or is re-aimed.
-        let crop_filter = found.contains(&Some(CROP_FILTER_ADDON));
+        // The four counters (`:468-502`): a fitted combi's stored tally
+        // replaces the plain fitted counts in all four at once; the arm's
+        // single slot makes the combi the first and only addon by
+        // construction.
+        let combi = found
+            .contains(&Some(COMBI_ADDON))
+            .then(|| combi_data_at(host, level, pos));
+        let counters = laser_counters(
+            addon_count(&found, QUARRY_ADDON),
+            addon_count(&found, YIELD_ADDON),
+            found.contains(&Some(CROP_FILTER_ADDON)),
+            found.contains(&Some(SILK_ADDON)),
+            combi.as_ref(),
+        );
+        let crop_filter = counters.crop_filter;
         if laser_crop_skips(crop_filter, &target_name, block_age(&*host, level, target)) {
             continue;
         }
@@ -4093,11 +4114,7 @@ fn fire_lasers(host: &mut dyn ServerHost, level: LevelRef, arms: Vec<[i32; 3]>) 
             // first (`:408`). The centre itself is already the aim.
             if !saved.area_built {
                 saved.area_built = true;
-                let scan = laser_scan_distance(
-                    laser_area_size(addon_count(&found, QUARRY_ADDON)),
-                    pos,
-                    target,
-                );
+                let scan = laser_scan_distance(counters.area_size, pos, target);
                 if scan > 1 {
                     let mut cells: Vec<[i32; 3]> = laser_area_offsets(scan)
                         .into_iter()
@@ -4116,11 +4133,7 @@ fn fire_lasers(host: &mut dyn ServerHost, level: LevelRef, arms: Vec<[i32; 3]>) 
                 write_area_patch(&mut patch, &saved);
                 let _ = entity.merge_data(host, patch);
             }
-            let tool = laser_tool(
-                &*host,
-                found.contains(&Some(SILK_ADDON)),
-                addon_count(&found, YIELD_ADDON),
-            );
+            let tool = laser_tool(&*host, counters.silk_touch, counters.yield_addons);
             mine_block(
                 host,
                 level,
@@ -4709,6 +4722,15 @@ fn place_addon(
     let flags = BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS;
     if level.set_block(&mut *host, target, state, flags) != Ok(true) {
         return format!("could not place {held_id} at {target:?}");
+    }
+    // `CombiAddonBlock.setPlacedBy` (`:36-42`): a combi placed from a stack
+    // carrying the addon-data component stores that tally in its entity; a
+    // plain combi stack stores nothing, and the arm reads the zero tally.
+    if held_id == COMBI_ADDON
+        && let Some(stored) = held.get(&AddonData)
+        && let Some(entity) = host.block_entity(level, target)
+    {
+        let _ = entity.merge_data(host, combi_patch(&stored));
     }
     let id = block_at(&*host, level, target).unwrap_or_default();
     format!("placed {id} at {target:?} (the machine scans its slot on its next tick)")
@@ -5350,6 +5372,142 @@ impl Component for TargetPosition {
     fn encode(&self, value: Self::Value) -> Tag {
         Tag::List(value.iter().map(|entry| Tag::Int(*entry)).collect())
     }
+}
+
+/// The combi's stored tally as a typed component
+/// (`ComponentContent.ADDON_DATA`, `ShrunkAddonData.CODEC`): one compound in
+/// the codec's field names — `data` (the `BaseAddonData` compound), `fluid`,
+/// `quarry_count`, `yield_count`, `crop_filter`, `silk`. Every field is
+/// required, as the record codec requires it; anything else reads as no
+/// component. Integer fields accept the int/long spellings a `/give`
+/// writes, booleans the byte/int spellings, floats int/float/double.
+struct AddonData;
+
+fn tag_bool(tag: &Tag) -> Option<bool> {
+    match tag {
+        Tag::Byte(value) => Some(*value != 0),
+        Tag::Short(value) => Some(*value != 0),
+        Tag::Int(value) => Some(*value != 0),
+        _ => None,
+    }
+}
+
+fn tag_int(tag: &Tag) -> Option<i32> {
+    match tag {
+        Tag::Byte(value) => Some(i32::from(*value)),
+        Tag::Short(value) => Some(i32::from(*value)),
+        Tag::Int(value) => Some(*value),
+        Tag::Long(value) => i32::try_from(*value).ok(),
+        _ => None,
+    }
+}
+
+fn tag_long(tag: &Tag) -> Option<i64> {
+    match tag {
+        Tag::Int(value) => Some(i64::from(*value)),
+        Tag::Long(value) => Some(*value),
+        _ => None,
+    }
+}
+
+fn tag_float(tag: &Tag) -> Option<f32> {
+    match tag {
+        Tag::Float(bits) => Some(f32::from_bits(*bits)),
+        Tag::Double(bits) => Some(f64::from_bits(*bits) as f32),
+        Tag::Int(value) => Some(*value as f32),
+        _ => None,
+    }
+}
+
+impl Component for AddonData {
+    type Value = ShrunkAddonData;
+
+    fn id(&self) -> &str {
+        ADDON_DATA
+    }
+
+    fn decode(&self, value: &Tag) -> Option<Self::Value> {
+        let Tag::Compound(compound) = value else {
+            return None;
+        };
+        let base_tag = compound.get(&"data".into())?;
+        let Tag::Compound(base) = base_tag else {
+            return None;
+        };
+        Some(ShrunkAddonData {
+            base: CombiBase {
+                speed: tag_float(base.get(&"speed".into())?)?,
+                efficiency: tag_float(base.get(&"efficiency".into())?)?,
+                capacity_bonus: tag_long(base.get(&"energy_bonus_capacity".into())?)?,
+                insert_bonus: tag_long(base.get(&"energy_bonus_transfer".into())?)?,
+                chambers: tag_int(base.get(&"extra_chambers".into())?)?,
+                burst_ticks: tag_int(base.get(&"max_burst_ticks".into())?)?,
+            },
+            fluid: tag_bool(compound.get(&"fluid".into())?)?,
+            quarry_count: tag_int(compound.get(&"quarry_count".into())?)?,
+            yield_count: tag_int(compound.get(&"yield_count".into())?)?,
+            crop_filter: tag_bool(compound.get(&"crop_filter".into())?)?,
+            silk: tag_bool(compound.get(&"silk".into())?)?,
+        })
+    }
+
+    fn encode(&self, value: Self::Value) -> Tag {
+        let mut base = Compound::new();
+        base.insert("speed".into(), Tag::Float(value.base.speed.to_bits()));
+        base.insert(
+            "efficiency".into(),
+            Tag::Float(value.base.efficiency.to_bits()),
+        );
+        base.insert(
+            "energy_bonus_capacity".into(),
+            Tag::Long(value.base.capacity_bonus),
+        );
+        base.insert(
+            "energy_bonus_transfer".into(),
+            Tag::Long(value.base.insert_bonus),
+        );
+        base.insert("extra_chambers".into(), Tag::Int(value.base.chambers));
+        base.insert("max_burst_ticks".into(), Tag::Int(value.base.burst_ticks));
+        let mut compound = Compound::new();
+        compound.insert("data".into(), Tag::Compound(base));
+        compound.insert("fluid".into(), Tag::Byte(i8::from(value.fluid)));
+        compound.insert("quarry_count".into(), Tag::Int(value.quarry_count));
+        compound.insert("yield_count".into(), Tag::Int(value.yield_count));
+        compound.insert("crop_filter".into(), Tag::Byte(i8::from(value.crop_filter)));
+        compound.insert("silk".into(), Tag::Byte(i8::from(value.silk)));
+        Tag::Compound(compound)
+    }
+}
+
+/// The combi entity's saved patch (`CombiAddonEntity.saveAdditional` puts
+/// the codec tag under `data`, `:24-32`).
+fn combi_patch(stored: &ShrunkAddonData) -> Compound {
+    let mut patch = Compound::new();
+    patch.insert("data".into(), AddonData.encode(*stored));
+    patch
+}
+
+/// The tally a combi block's saved compound carries; absent or malformed is
+/// the null `storedData` upstream reads as the zero tally.
+fn shrunk_from_saved(nbt: &Compound) -> ShrunkAddonData {
+    nbt.get(&"data".into())
+        .and_then(|tag| AddonData.decode(tag))
+        .unwrap_or_default()
+}
+
+/// The tally stored in the combi fitted in the arm's slot, for
+/// `laser_counters` (`CombiAddonEntity` getters, `:67-90`).
+fn combi_data_at(host: &mut dyn ServerHost, level: LevelRef, arm: [i32; 3]) -> ShrunkAddonData {
+    let Some(offset) = addon_slots(LASER_ARM).first() else {
+        return ShrunkAddonData::default();
+    };
+    let Some(entity) = host.block_entity(level, offset_pos(arm, *offset)) else {
+        return ShrunkAddonData::default();
+    };
+    let Some(nbt) = entity.data(&*host) else {
+        return ShrunkAddonData::default();
+    };
+    shrunk_from_saved(&nbt)
 }
 
 /// `LaserTargetDesignator.useOn` (`item/tools/LaserTargetDesignator.java:26-88`),
@@ -7865,7 +8023,7 @@ mod tests {
 
     #[test]
     fn the_fluid_addon_is_the_eighth_addon_and_gates_the_fluid_table() {
-        assert_eq!(ADDON_BLOCKS.len(), 13);
+        assert_eq!(ADDON_BLOCKS.len(), 14);
         assert_eq!(ADDON_BLOCKS[7], FLUID_ADDON);
         let settings = addon_settings(FLUID_ADDON).expect("the Fluid Addon has neutral settings");
         assert_eq!((settings.speed, settings.efficiency), (1.0, 1.0));
@@ -8778,6 +8936,57 @@ mod tests {
         assert_eq!(
             AddonView::of_laser(&[Some(SILK_ADDON)], false).text(),
             "addons silk"
+        );
+        assert_eq!(
+            AddonView::of_laser(&[Some(COMBI_ADDON)], false).text(),
+            "addons combi"
+        );
+    }
+
+    #[test]
+    fn the_combi_component_round_trips_and_refuses_the_rest() {
+        // `ComponentContent.ADDON_DATA` (`ComponentContent.java:29-33`): the
+        // spliced tally rides the combi stack as one compound in the codec's
+        // field names. A malformed value reads as no component, never a panic
+        // (the `TargetPosition` contract).
+        let stored = ShrunkAddonData {
+            base: CombiBase {
+                speed: 0.5,
+                efficiency: 1.2,
+                capacity_bonus: 2_000,
+                insert_bonus: 256,
+                chambers: 1,
+                burst_ticks: 240,
+            },
+            fluid: true,
+            quarry_count: 1,
+            yield_count: 2,
+            crop_filter: true,
+            silk: true,
+        };
+        let tag = AddonData.encode(stored);
+        assert_eq!(AddonData.decode(&tag), Some(stored));
+        assert_eq!(AddonData.decode(&Tag::Int(1)), None);
+        let mut partial = Compound::new();
+        partial.insert("silk".into(), Tag::Byte(1));
+        assert_eq!(AddonData.decode(&Tag::Compound(partial)), None);
+    }
+
+    #[test]
+    fn the_combi_saved_data_round_trips_through_its_compound() {
+        // `CombiAddonEntity` saves the codec under "data"
+        // (`CombiAddonEntity.java:24-32`); an absent or malformed entry is
+        // the null storedData upstream reads as the zero tally.
+        let stored = ShrunkAddonData {
+            quarry_count: 3,
+            silk: true,
+            ..ShrunkAddonData::default()
+        };
+        let patch = combi_patch(&stored);
+        assert_eq!(shrunk_from_saved(&patch), stored);
+        assert_eq!(
+            shrunk_from_saved(&Compound::new()),
+            ShrunkAddonData::default()
         );
     }
 

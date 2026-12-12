@@ -1089,9 +1089,14 @@ pub const SILK_ADDON: &str = "oritech:machine_silk_touch_addon";
 /// `BlockContent.CROP_FILTER_ADDON` (`:253`): neutral settings; its effect is
 /// the immature-crop refusal in the laser behaviour.
 pub const CROP_FILTER_ADDON: &str = "oritech:crop_filter_addon";
+/// `BlockContent.MACHINE_COMBI_ADDON` (`BlockContent.java:268`): the Heart of
+/// the Machine. Its own settings are the neutral default; what it contributes
+/// is the [`ShrunkAddonData`] its block entity stores, which the laser arm
+/// reads as all four special counters at once (`:497-502`).
+pub const COMBI_ADDON: &str = "oritech:machine_combi_addon";
 
-/// The thirteen default addon blocks, in the order the readout names them.
-pub const ADDON_BLOCKS: [&str; 13] = [
+/// The fourteen default addon blocks, in the order the readout names them.
+pub const ADDON_BLOCKS: [&str; 14] = [
     SPEED_ADDON,
     EFFICIENCY_ADDON,
     PROCESSING_ADDON,
@@ -1105,6 +1110,7 @@ pub const ADDON_BLOCKS: [&str; 13] = [
     YIELD_ADDON,
     SILK_ADDON,
     CROP_FILTER_ADDON,
+    COMBI_ADDON,
 ];
 
 /// `OritechConfig.addonConfig.burstAddonSpeedMultiplier`: a charged burst addon
@@ -1198,6 +1204,9 @@ pub fn addon_settings(block: &str) -> Option<AddonSettings> {
         YIELD_ADDON => PLAIN,
         SILK_ADDON => PLAIN,
         CROP_FILTER_ADDON => PLAIN,
+        // `BlockContent.MACHINE_COMBI_ADDON` (`:268`) registers with the
+        // default settings too; its stored tally is what a machine reads.
+        COMBI_ADDON => PLAIN,
         _ => return None,
     };
     Some(settings)
@@ -1346,6 +1355,7 @@ pub fn addon_names(blocks: &[&str]) -> String {
         "yield",
         "silk",
         "crop",
+        "combi",
     ];
     let names: Vec<&str> = ADDON_BLOCKS
         .iter()
@@ -3567,6 +3577,94 @@ pub fn laser_immature_crop(block_id: &str, age: Option<i32>) -> bool {
 #[must_use]
 pub fn laser_crop_skips(has_crop_filter: bool, block_id: &str, age: Option<i32>) -> bool {
     has_crop_filter && laser_immature_crop(block_id, age)
+}
+
+// ---------------------------------------------------------------------------
+// Slice 22: the Combi Addon (Heart of the Machine)
+// ---------------------------------------------------------------------------
+
+/// `BaseAddonData` (`MachineAddonController.java:358-368`) as the combi entity
+/// stores it: the aggregated multipliers and bonuses of the addons the
+/// Addon Splicer shrunk into this combi. The laser arm does not read these
+/// fields (its combi branch reads only the four counters below); they travel
+/// in the stored shape so the data is not lost.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CombiBase {
+    pub speed: f32,
+    pub efficiency: f32,
+    pub capacity_bonus: i64,
+    pub insert_bonus: i64,
+    pub chambers: i32,
+    pub burst_ticks: i32,
+}
+
+impl Default for CombiBase {
+    fn default() -> Self {
+        Self {
+            speed: 1.0,
+            efficiency: 1.0,
+            capacity_bonus: 0,
+            insert_bonus: 0,
+            chambers: 0,
+            burst_ticks: 0,
+        }
+    }
+}
+
+/// `ShrinkerBlockEntity.ShrunkAddonData` (`ShrinkerBlockEntity.java:446-456`):
+/// what one combi carries — the spliced base data plus the special-addon
+/// tally the splicer collected (`gatherAddonStats`, `:148-173`). A combi
+/// placed without the component stores nothing upstream, and every getter
+/// then answers the zero value (`CombiAddonEntity.java:67-90`); [`Default`]
+/// here is that zero value.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ShrunkAddonData {
+    pub base: CombiBase,
+    pub fluid: bool,
+    pub quarry_count: i32,
+    pub yield_count: i32,
+    pub crop_filter: bool,
+    pub silk: bool,
+}
+
+/// The laser arm's four special counters resolved for one firing
+/// (`gatherAddonStats` + `getAdditionalStatFromAddon`,
+/// `LaserArmBlockEntity.java:468-502`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LaserCounters {
+    pub area_size: i32,
+    pub yield_addons: i32,
+    pub crop_filter: bool,
+    pub silk_touch: bool,
+}
+
+/// The four counters from the fitted blocks, with a combi's stored tally
+/// replacing all four when one is fitted (`:497-502` assigns, it does not
+/// increment). The combi area keeps the reset base one the jar's assignment
+/// loses (see notes.md slice 22): a spliced quarry count goes through the
+/// same 1 + count rule as a plain Quarry Addon.
+#[must_use]
+pub fn laser_counters(
+    quarry_addons: i32,
+    yield_addons: i32,
+    crop_filter: bool,
+    silk_touch: bool,
+    combi: Option<&ShrunkAddonData>,
+) -> LaserCounters {
+    match combi {
+        Some(stored) => LaserCounters {
+            area_size: laser_area_size(stored.quarry_count),
+            yield_addons: stored.yield_count,
+            crop_filter: stored.crop_filter,
+            silk_touch: stored.silk,
+        },
+        None => LaserCounters {
+            area_size: laser_area_size(quarry_addons),
+            yield_addons,
+            crop_filter,
+            silk_touch,
+        },
+    }
 }
 
 #[cfg(test)]
@@ -7216,6 +7314,140 @@ mod tests {
         assert_eq!(
             designator_click([1, 2, 3], false, false, Some([36, 100, 18])),
             DesignatorAction::Store([1, 2, 3])
+        );
+    }
+
+    #[test]
+    fn the_combi_addon_is_a_neutral_block_with_the_combi_readout_name() {
+        // `BlockContent.java:268` registers the combi with
+        // `AddonSettings.getDefaultSettings()`; its contribution is the data
+        // its entity stores, not a multiplier.
+        assert!(
+            ADDON_BLOCKS.contains(&COMBI_ADDON),
+            "{COMBI_ADDON} is scanned"
+        );
+        assert_eq!(
+            addon_settings(COMBI_ADDON),
+            Some(AddonSettings {
+                speed: 1.0,
+                efficiency: 1.0,
+                capacity_bonus: 0,
+                insert_bonus: 0,
+                chambers: 0,
+                burst_ticks: 0,
+            }),
+            "the combi block carries the neutral settings"
+        );
+        assert_eq!(addon_names(&[COMBI_ADDON]), "combi");
+        assert_eq!(
+            addon_names(&[COMBI_ADDON, SPEED_ADDON]),
+            "speed+combi",
+            "the readout keeps ADDON_BLOCKS order"
+        );
+    }
+
+    #[test]
+    fn without_a_combi_the_counters_are_the_plain_fitted_counts() {
+        // The slice-21 resolution, unchanged when no combi is fitted.
+        assert_eq!(
+            laser_counters(1, 2, true, false, None),
+            LaserCounters {
+                area_size: 2,
+                yield_addons: 2,
+                crop_filter: true,
+                silk_touch: false,
+            }
+        );
+        assert_eq!(
+            laser_counters(0, 0, false, false, None),
+            LaserCounters {
+                area_size: 1,
+                yield_addons: 0,
+                crop_filter: false,
+                silk_touch: false,
+            }
+        );
+    }
+
+    #[test]
+    fn a_combi_replaces_all_four_counters_with_its_stored_tally() {
+        // `LaserArmBlockEntity.java:497-502` assigns, then the cap at `:479`
+        // applies to the assigned yield count through `laser_yield_level`.
+        let shrunk = ShrunkAddonData {
+            fluid: true,
+            quarry_count: 1,
+            yield_count: 9,
+            crop_filter: true,
+            silk: true,
+            ..ShrunkAddonData::default()
+        };
+        let counters = laser_counters(0, 0, false, false, Some(&shrunk));
+        assert_eq!(
+            counters,
+            LaserCounters {
+                area_size: 2,
+                yield_addons: 9,
+                crop_filter: true,
+                silk_touch: true,
+            }
+        );
+        // The assignment also clears: a combi spliced from silk alone fitted
+        // beside (in this port: instead of) plain counters resets them.
+        let silk_only = ShrunkAddonData {
+            silk: true,
+            ..ShrunkAddonData::default()
+        };
+        assert_eq!(
+            laser_counters(3, 3, true, false, Some(&silk_only)),
+            LaserCounters {
+                area_size: 1,
+                yield_addons: 0,
+                crop_filter: false,
+                silk_touch: true,
+            }
+        );
+        // Silk still wins over the combi's own yield count on the drop tool.
+        assert_eq!(
+            laser_drop_enchant(counters.silk_touch, counters.yield_addons),
+            Some(("minecraft:silk_touch", 1))
+        );
+    }
+
+    #[test]
+    fn the_combi_area_keeps_the_base_one_the_jars_assignment_loses() {
+        // Upstream defect (notes slice 22): `areaSize` resets to 1 (`:471`)
+        // and the combi branch assigns `areaSize = combi.getQuarryCount()`
+        // (`:498`), so one spliced quarry addon yields areaSize 1 -- no area
+        // at all -- where the plain Quarry Addon yields 2. The port maps the
+        // spliced count through the same 1 + count rule as the plain addon.
+        for (count, area) in [(0, 1), (1, 2), (3, 4)] {
+            let shrunk = ShrunkAddonData {
+                quarry_count: count,
+                ..ShrunkAddonData::default()
+            };
+            assert_eq!(
+                laser_counters(0, 0, false, false, Some(&shrunk)).area_size,
+                area,
+                "quarry_count {count}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_default_shrunk_data_is_the_neutral_zero_value() {
+        // A combi placed without the component: every getter answers the
+        // zero value (`CombiAddonEntity.java:47-90`), so the counters are
+        // the unfitted ones.
+        let stored = ShrunkAddonData::default();
+        assert_eq!(stored.base, CombiBase::default());
+        assert_eq!(
+            laser_counters(0, 0, false, false, Some(&stored)),
+            LaserCounters {
+                area_size: 1,
+                yield_addons: 0,
+                crop_filter: false,
+                silk_touch: false,
+            }
         );
     }
 }

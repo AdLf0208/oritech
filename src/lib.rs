@@ -199,6 +199,10 @@ impl Hooks for Mod {
             .block_entity_type(support::LASER_ARM_TYPE)
             .blocks(&[support::LASER_ARM])
             .build();
+        let combi = registrar
+            .block_entity_type(support::COMBI_TYPE)
+            .blocks(&[crate::runtime::COMBI_ADDON])
+            .build();
         if let Err(error) = registrar.block_entity_part(&generator, GeneratorPart) {
             context.refuse(&error.to_string());
         }
@@ -238,6 +242,9 @@ impl Hooks for Mod {
         if let Err(error) = registrar.block_entity_part(&laser_arm, LaserArmPart) {
             context.refuse(&error.to_string());
         }
+        if let Err(error) = registrar.block_entity_part(&combi, CombiPart) {
+            context.refuse(&error.to_string());
+        }
     }
 
     /// Register the designator's stored-position component before content
@@ -245,6 +252,9 @@ impl Hooks for Mod {
     /// upstream; here the three-int list `support::TargetPosition` reads).
     fn component_types(&self, _context: &RegistrationContext, event: &mut ComponentTypesEvent<'_>) {
         event.types.push(support::TARGET_POSITION.to_owned());
+        // Slice 22: the combi's spliced tally (`ComponentContent.ADDON_DATA`),
+        // read back by `support::AddonData`.
+        event.types.push(support::ADDON_DATA.to_owned());
     }
 
     /// `/oritech info|energy <x> <y> <z> [amount]`: the harness controls. Upstream
@@ -423,6 +433,25 @@ struct LaserArmPart;
 /// The Target Designator item: its `useOn` stores a clicked position on the
 /// stack and applies it to a clicked laser arm (slice 17).
 struct DesignatorPart;
+/// The Combi Addon's block entity: it stores the spliced tally and never
+/// ticks (`CombiAddonEntity`); the connected machine reads it each tick.
+struct CombiPart;
+
+#[mod_api::horizon_part]
+impl BlockPart for CombiPart {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for CombiPart {
+    /// `CombiAddonEntity`'s constructor state: an empty saved compound with
+    /// no stored tally until a data-carrying stack places the block.
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        Some(Compound::new())
+    }
+}
 
 #[mod_api::horizon_part]
 impl ItemPart for DesignatorPart {
