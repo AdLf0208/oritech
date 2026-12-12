@@ -218,6 +218,10 @@ ADDON_NAMES = {
     # Slice 9: the Fluid Addon, whose neutral settings switch the centrifuge to
     # its fluid recipe table.
     "machine_fluid_addon": "Fluid Addon",
+    # Slice 20: the Hunter Addon (`block.oritech.machine_hunter_addon` is
+    # "Hunter Addon" in the jar's lang), whose neutral settings switch the
+    # laser arm to its living-target scan.
+    "machine_hunter_addon": "Hunter Addon",
 }
 ADDON_ASSETS = [
     f"assets/oritech/{kind}/{path}"
@@ -743,6 +747,14 @@ def authored() -> dict[str, str]:
     put(
         f"data/{NS}/tags/block/resource_nodes.json",
         {"values": [f"{NS}:{node}" for node in RESOURCE_NODE_TAG_ORDER]},
+    )
+    # Slice 20: the jar's `oritech:laser_accelerated` names `#c:budding_blocks`;
+    # the behaviour it registers is for `minecraft:budding_amethyst`
+    # (`LaserArmBlockBehavior.java:127`), which is what `laser_accelerated`
+    # checks here. The tag is carried with that one member.
+    put(
+        f"data/{NS}/tags/block/laser_accelerated.json",
+        {"values": ["minecraft:budding_amethyst"]},
     )
 
     # Slice 14: the ore worldgen, upgraded from the jar's 1.21.1 files to the

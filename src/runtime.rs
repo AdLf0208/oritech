@@ -1072,9 +1072,13 @@ pub const REDSTONE_ADDON: &str = "oritech:machine_redstone_addon";
 /// the neutral default — its effect is the centrifuge's `hasFluidAddon` switch,
 /// not a number.
 pub const FLUID_ADDON: &str = "oritech:machine_fluid_addon";
+/// `BlockContent.MACHINE_HUNTER_ADDON`: the Hunter Addon, whose settings are
+/// also the neutral default (`AddonSettings.getDefaultSettings()`, `:254`) —
+/// its effect is the laser arm's `hunterAddons` counter, not a number.
+pub const HUNTER_ADDON: &str = "oritech:machine_hunter_addon";
 
-/// The eight default addon blocks, in the order the readout names them.
-pub const ADDON_BLOCKS: [&str; 8] = [
+/// The nine default addon blocks, in the order the readout names them.
+pub const ADDON_BLOCKS: [&str; 9] = [
     SPEED_ADDON,
     EFFICIENCY_ADDON,
     PROCESSING_ADDON,
@@ -1083,6 +1087,7 @@ pub const ADDON_BLOCKS: [&str; 8] = [
     ULTIMATE_ADDON,
     REDSTONE_ADDON,
     FLUID_ADDON,
+    HUNTER_ADDON,
 ];
 
 /// `OritechConfig.addonConfig.burstAddonSpeedMultiplier`: a charged burst addon
@@ -1164,6 +1169,10 @@ pub fn addon_settings(block: &str) -> Option<AddonSettings> {
         // `BlockContent.MACHINE_FLUID_ADDON = new MachineAddonBlock(…,
         // AddonSettings.getDefaultSettings()…)`: a switch, not a multiplier.
         FLUID_ADDON => PLAIN,
+        // `BlockContent.MACHINE_HUNTER_ADDON = new MachineAddonBlock(…,
+        // AddonSettings.getDefaultSettings()…)` (`BlockContent.java:254`):
+        // a counter the arm reads, not a multiplier.
+        HUNTER_ADDON => PLAIN,
         _ => return None,
     };
     Some(settings)
@@ -1307,6 +1316,7 @@ pub fn addon_names(blocks: &[&str]) -> String {
         "ultimate",
         "redstone",
         "fluid",
+        "hunter",
     ];
     let names: Vec<&str> = ADDON_BLOCKS
         .iter()
@@ -3376,6 +3386,57 @@ pub fn laser_redstone_disables(
     addon_powered: bool,
 ) -> bool {
     direct_powered || redstone_disables(addon_connected, addon_powered)
+}
+
+// ---------------------------------------------------------------------------
+// Slice 20: hunter mode and budding energizing
+// ---------------------------------------------------------------------------
+
+/// `OritechConfig.LaserArmConfig.damageTickBase` (`OritechConfig.java:407`):
+/// the base lightning damage one damaging firing deals.
+pub const LASER_HUNTER_DAMAGE_BASE: f32 = 2.0;
+/// `LaserArmBlockEntity.hunterRange`'s cap (`:323-327`): at most three
+/// hunter addons widen the scan.
+pub const LASER_HUNTER_MAX_ADDONS: i32 = 3;
+
+/// `hunterRange` (`LaserArmBlockEntity.java:323-327`):
+/// `4^min(hunterAddons, 3) + 0.5`, measured from the laser head's centre.
+#[must_use]
+pub fn laser_hunter_range(hunter_addons: i32) -> f64 {
+    let count = hunter_addons.clamp(0, LASER_HUNTER_MAX_ADDONS);
+    4.0_f64.powi(count) + 0.5
+}
+
+/// `getDamageTick` (`LaserArmBlockEntity.java:510-512`):
+/// `damageTickBase * (1 / speed)`, in f32 in the jar's order.
+#[must_use]
+pub fn laser_hunter_damage_tick(speed: f32) -> f32 {
+    LASER_HUNTER_DAMAGE_BASE * (1.0_f32 / speed)
+}
+
+/// Whether a firing at `game_time` lands its damage
+/// (`LaserArmEntityBehavior.fireAtEntity`, `:34-38`): only every tenth tick;
+/// the other ticks still pay the firing (`fireAtLivingEntities`, `:194-197`).
+#[must_use]
+pub fn laser_hunter_damage_due(game_time: i64) -> bool {
+    game_time.rem_euclid(10) == 0
+}
+
+/// Whether `block_id` takes the budding behaviour: the jar's
+/// `oritech:laser_accelerated` tag (its `#c:budding_blocks` entry) plus the
+/// behaviour registered for `minecraft:budding_amethyst`,
+/// `LaserArmBlockBehavior.java:43-44,127`.
+#[must_use]
+pub fn laser_accelerated(block_id: &str) -> bool {
+    block_id == "minecraft:budding_amethyst"
+}
+
+/// Whether an aimed budding block may be energized this tick
+/// (`LaserArmBlockBehavior.java:115-117`): every fortieth tick resets the
+/// target instead (no firing, no cost).
+#[must_use]
+pub fn laser_energize_due(game_time: i64) -> bool {
+    game_time.rem_euclid(40) != 0
 }
 
 #[cfg(test)]
@@ -6760,6 +6821,84 @@ mod tests {
         // `getAddonSlots` (`LaserArmBlockEntity.java:701-706`).
         assert_eq!(LASER_ARM_ADDON_OFFSET, [-1, 0, 0]);
         assert_eq!(addon_slots("oritech:laser_arm_block"), &[[-1, 0, 0]]);
+    }
+
+    // Slice 20: hunter mode and budding energizing
+
+    #[test]
+    fn the_hunter_addon_is_a_neutral_addon_the_scan_finds() {
+        // `BlockContent.MACHINE_HUNTER_ADDON` (`BlockContent.java:254`) is
+        // built with the neutral default settings; its effect is the arm's
+        // `hunterAddons` counter (`:488-489`).
+        assert_eq!(
+            addon_settings(HUNTER_ADDON),
+            Some(AddonSettings {
+                speed: 1.0,
+                efficiency: 1.0,
+                capacity_bonus: 0,
+                insert_bonus: 0,
+                chambers: 0,
+                burst_ticks: 0,
+            })
+        );
+        assert!(ADDON_BLOCKS.contains(&HUNTER_ADDON));
+        assert_eq!(addon_names(&[HUNTER_ADDON]), "hunter");
+        assert_eq!(
+            Addons::gather(&[HUNTER_ADDON], ADDON_MODE),
+            Addons::default()
+        );
+    }
+
+    #[test]
+    fn the_hunter_range_is_four_to_the_addons_capped_at_three() {
+        // `hunterRange` (`LaserArmBlockEntity.java:323-327`).
+        assert_eq!(laser_hunter_range(1), 4.5);
+        assert_eq!(laser_hunter_range(2), 16.5);
+        assert_eq!(laser_hunter_range(3), 64.5);
+        assert_eq!(laser_hunter_range(9), 64.5, "the count caps at three");
+    }
+
+    #[test]
+    fn one_damaging_firing_deals_the_bases_damage_at_the_addons_speed() {
+        // `getDamageTick` (`:510-512`): `2.0 * (1 / speed)` in f32.
+        assert_eq!(laser_hunter_damage_tick(1.0), 2.0);
+        let addons = Addons::gather(&[SPEED_ADDON, HUNTER_ADDON], AddonMode::Additive);
+        assert_eq!(laser_firing_energy(addons.speed), 192);
+        assert_eq!(
+            laser_hunter_damage_tick(addons.speed),
+            3.0,
+            "at the speed addon's gathered 2/3, `2 * (1 / (2/3))` is exactly 3.0 in f32"
+        );
+    }
+
+    #[test]
+    fn a_hunter_firing_damages_only_every_tenth_tick() {
+        // `LaserArmEntityBehavior.java:34-38`.
+        assert!(laser_hunter_damage_due(0));
+        assert!(laser_hunter_damage_due(10));
+        assert!(laser_hunter_damage_due(1_234_560));
+        assert!(!laser_hunter_damage_due(1));
+        assert!(!laser_hunter_damage_due(1_234_561));
+    }
+
+    #[test]
+    fn budding_amethyst_is_the_laser_accelerated_block() {
+        // `LaserArmBlockBehavior.java:43-44,127`; the jar's
+        // `oritech:laser_accelerated` tag names `#c:budding_blocks`.
+        assert!(laser_accelerated("minecraft:budding_amethyst"));
+        assert!(!laser_accelerated("minecraft:amethyst_cluster"));
+        assert!(!laser_accelerated("minecraft:stone"));
+        assert!(!laser_accelerated("minecraft:air"));
+    }
+
+    #[test]
+    fn energizing_pauses_every_fortieth_tick_to_reset_the_target() {
+        // `LaserArmBlockBehavior.java:115-117`.
+        assert!(laser_energize_due(1));
+        assert!(laser_energize_due(39));
+        assert!(!laser_energize_due(0));
+        assert!(!laser_energize_due(40));
+        assert!(!laser_energize_due(1_234_560));
     }
 
     // Slice 17: the target designator (`LaserTargetDesignator.useOn`)

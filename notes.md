@@ -5236,3 +5236,243 @@ fallback still does not exist in this port (only the basic and lava
 generators ship), so a fully gated slice ends with the blocked
 evidence and the 0.2.27 legs green.
 
+
+## Slice 20 — hunter mode and budding energizing (0.2.28, SDK 11cd443)
+
+**The family:** slice 19's `## Next slice` above, taken as written —
+surface first, then the hunter addon and the `laser_accelerated` budding
+behaviour on the same arm rig. Pin
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins `e59da909…`, class
+`content`, tier `deep`, delivered in the **machines** shape (the assembled
+arm, its buffer, its one addon slot, slice 19's scan and gate). Version
+0.2.27 → **0.2.28**. One new content block (`machine_hunter_addon`) and one
+tag file; `carry_content.py --check` → 494 files, 0 differ. Slice 16
+deviation 3's remainder (hunter + budding) is closed; the arm's other
+special addons (quarry, yield, silk touch, crop filter, combi) remain.
+
+### Upstream hunter + budding semantics (re-derived from tree v1.2.13 `4069b6d` + jar)
+
+| Fact | Upstream file | This port |
+|---|---|---|
+| hunter addon block, neutral settings, counted per connected block | `BlockContent.java:254`; `getAdditionalStatFromAddon` (`LaserArmBlockEntity.java:488-489`) | `HUNTER_ADDON`, the ninth `ADDON_BLOCKS` entry, `hunter_addons(found)` |
+| hunter precedence: `serverTick` hunts instead of firing at blocks while `hunterAddons > 0` | `:162-169` | the tick queues unaimed too; `fire_lasers` hunts before the block branches |
+| range `4^min(hunterAddons,3) + 0.5` from the head centre | `:323-327` | `laser_hunter_range` (unit-pinned 4.5/16.5/64.5) |
+| target: alive, visible, hunted, closer than range; nearest first from a 10-tick rescanned list | `validTarget` `:344-346`, `canSee` `:329-342`, `updateEntityTargets` `:383-391` | scan every firing tick: alive, `MobCategory::Monster`, not invisible, `distance_to_sqr < range²`, LOS — the per-tick scan replaces the cached 10-tick list (deviation 5) |
+| default mode `HOSTILE_ONLY` = `Enemy` | `huntedTarget` `:348-361`, mode `:135` | Monster category only (deviation 3) |
+| LOS skips 1.5 blocks from the head and passes non-conductors while hunting | `canSee` `:339`, `canPassThrough` `:465` | the 1.5 skip kept (a clip from inside the arm cell stops on the arm — measured, below); the pass-through is the pin's collider clip (deviation 2) |
+| damage: lightning, `damageTickBase (2.0) * (1/speed)`, only when `gameTime % 10 == 0`; the firing is paid every tick a behaviour returns true | `getDamageTick` `:510-512`; `LaserArmEntityBehavior.java:34-45`; `fireAtLivingEntities:194-197` | `laser_hunter_damage_tick` + `laser_hunter_damage_due`; `EntityRef::hurt(.., "minecraft:lightning_bolt", ..)` |
+| budding: a `laser_accelerated` aimed block is random-ticked, except `gameTime % 40 == 0` resets the target unpaid | `LaserArmBlockBehavior.java:42-44,111-125` | `laser_accelerated` + `laser_energize_due` + `LevelRef::block_random_tick`, before mining |
+| the jar's `laser_accelerated` tag names `#c:budding_blocks`; the behaviour is registered for `minecraft:budding_amethyst` | tag file; `:127` | tag carried with that one member (deviation 6) |
+
+### The surface verdicts (per part, this pin)
+
+All present — no part `blocked(<symbol>)` (`hunter-gate.log`):
+entity scan in range (`LevelRef::entities_in`), target type/visibility
+(`classification`, `LivingRef::alive`, `is_invisible`, `eye_position`),
+LOS (`LevelRef::line_of_sight`), damage (`EntityRef::hurt`),
+random-tick application (`LevelRef::block_random_tick`), game time
+(`LevelRef::game_time`), addon block registration (the existing
+`ADDON_BLOCKS` scan + content carry).
+
+### What was added
+
+- `src/runtime.rs`: `HUNTER_ADDON` (ninth block, neutral settings),
+  `LASER_HUNTER_DAMAGE_BASE`, `LASER_HUNTER_MAX_ADDONS`,
+  `laser_hunter_range`, `laser_hunter_damage_tick` (f32, jar order),
+  `laser_hunter_damage_due`, `laser_accelerated`, `laser_energize_due` —
+  six new unit tests (range table, damage 2.0/3.0 at the gathered speed
+  addon's 192-FE firing, cadences, the block predicate, the neutral
+  settings). The support addon-count assert moved 8 → 9.
+- `src/support.rs`: `hunter_addons(found)`, the unaimed queue condition in
+  `tick_laser_arm`, `fire_hunter` (scan/filter/damage/pay) ahead of the
+  block branches in `fire_lasers`, `energize_budding` ahead of
+  `mine_block`, and one glue test (the count and the readout name).
+- Content: `oritech:machine_hunter_addon` (the jar's block model, item
+  model and `_off` texture, an authored single-variant blockstate, the
+  26.3 item definition, block declaration, loot, lang `Hunter Addon`, the
+  machines tab, both tool tags) and `data/oritech/tags/block/laser_accelerated.json`.
+  494 files carried.
+- `tools/e2e.sh`: `HUNTER_ADDON` in phase AA (now nine blocks), phases
+  **LL** (hunter) and **LM** (budding) + `SELFTEST_HUNTER=1`; harness
+  hardening in `designator_click` (deviation 7, below).
+
+### Deviations (slice 20)
+
+1. **The slot is unrotated, and the head is the block centre.** Slice 19
+   deviation 1 stands; upstream's `laserHead` offset from the block centre
+   is not modelled (this port never modelled a facing or a head position).
+2. **LOS is the pin's collider clip.** Upstream's `basicRaycast` passes
+   air, fluids, the `laser_passthrough` tag and — while hunting — every
+   non-redstone-conductor (`canPassThrough:465`). `LevelRef::line_of_sight`
+   is a collider clip (fluids ignored): a solid non-conductor blocks where
+   upstream's ray would pass. The 1.5-block skip from the head is kept:
+   measured in the probe (`hunter-probe3.log`, energy stuck at 12,800)
+   that a clip starting inside the arm's own cell stops on the arm block
+   itself, the same 1.5 `canSee` starts from (`:339`).
+3. **Only `HOSTILE_ONLY` is ported** — `blocked(no-hunter-mode-cycle)`.
+   The other modes (`HOSTILE_NEUTRAL`, `ALL`, `:1014-1020`) and the
+   designator click that cycles them (`LaserTargetDesignator.java:46-49`)
+   would replace this port's aim-apply click for a hunter-fitted arm
+   (slice 17's behaviour); the brief's scope is the shipped default mode.
+   Players are likewise never hunted: upstream targets them always to
+   charge a chestplate (`huntedTarget:350`, the player entity behaviour's
+   transfer) — not ported.
+4. **No fake-player attacker, no creeper charging, no hunter looting.**
+   Upstream hurts from `getLaserPlayerEntity()` (a fake player, `:273-291`,
+   carrying a looting sword when yield addons are present) as
+   `LIGHTNING_BOLT`; this port hurts with no causing/direct entity, sets
+   no creeper's charged flag (`LaserArmEntityBehavior.java:53-63`), and
+   carries no yield addon for the looting branch to read. A hunted mob's
+   drops therefore have no killer.
+5. **The scan runs every firing tick.** Upstream rescans its entity list
+   every 10 ticks and walks a cached queue (`loadNextLivingTarget:365-381`);
+   the port filters the live box each tick and takes the nearest valid.
+   The observable difference is only which hostile is nearest when several
+   move between rescans.
+6. **Budding is `minecraft:budding_amethyst` only.** The jar's tag names
+   `#c:budding_blocks` (the jar's own file lists only an optional
+   `clutter:budding_onyx`) and the behaviour is registered for vanilla
+   budding amethyst (`:127`); the carried tag holds that one member, and
+   `laser_accelerated` is its predicate. Modded budding blocks this pack
+   does not declare are not energized. The fortieth-tick reset also does
+   not rescan for a new block (upstream `findNextBlockBreakTarget`); the
+   port simply does not fire that tick — its single-target queue has no
+   pending area to rescan.
+7. **Harness hardening, not behaviour:** `designator_click` (and, after
+   the first selftest attempt died at LI's core click, `feed`/`feed_south`
+   via `wait_stance`) now polls `ctl state` until the reported player
+   position actually is the stance before looking. Root-caused in-game: two default runs died at LF with
+   `look-at-block 43 100 23 (north) never found a visible face` under full
+   box load (16 on 12 cores, five e2e games), while the identical stance
+   in isolation looks fine (`hunter-probe2.log`) — the agent's tracked
+   position lagged the teleport, so the ray started from the previous
+   stance. Assertions unchanged.
+8. **Not carried:** the `_hunter` crafting recipe (its `c:plates/plastic`
+   ingredient belongs to the plastic chain this port does not carry, so
+   the file could never resolve), the `_on` addon model and `ADDON_USED`
+   state (slice 5 deviation 2 stands), and the arm's other special addons
+   (quarry, yield, silk touch, crop filter, combi — deviation 9 of
+   slice 19 stands for them).
+
+`## Upstream defects fixed` (0.2.28): none in the mod. The stuck-at-12,800
+probe above was this port's own LOS start point, fixed in the glue.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| red: 6 new runtime tests (`todo!()` bodies) | **222 passed; 6 failed** (the five `todo!()` rules plus the addon-count assert 8→9; the neutral-settings test passed at once — its const landed in the same edit) | `hunter-test-red.log` |
+| green: runtime | **228 passed** | `hunter-test-green.log` |
+| red: 1 new glue test | **228 passed; 1 failed** | `hunter-glue-red.log` |
+| green: glue | **229 passed**, 0 failed | `hunter-glue-green.log` |
+| fmt + clippy (`-D warnings`) | exit 0 (three rustfmt hunks applied by hand — the forwarded `cargo fmt` does not sync sources back — and one `neg_cmp_op_on_partial_ord` rewrite) | `hunter-lint.log` … `hunter-lint5.log` |
+| carry `--check` | 494 files, 0 differ | `hunter-carry-check.log` |
+| package ×2 | byte-identical **456,195 B**, sha256 `2a493121…`, 504 entries, no `Cargo.lock` | `hunter-package-final1.log`, `hunter-package-final2.log` |
+| check + fits (scoped local pair, `HORIZON_SDK_BASE=…/sdk/11cd443/channel`; slot steps test/lint/build left `BUILD_LOCAL` unset and forwarded) | exit 0 ×2, `11cd443 made for` | `hunter-check-final.log` |
+| verify-sdk-package | exit 0, 504 entries, no packed Cargo.lock, tree matches | `hunter-verify-final.log` |
+| launcher build | `oritech 0.2.28` compiled (`native-11cd443-9608ba589f10`, `--rebuild` after the LOS fix); `strings liboritech.so` shows `laser_hunter_damage_due` and `minecraft:lightning_bolt`. (The prescribed `generate-lockfile --offline` failed on an uncached `bytemuck`, as in slice 19; the launcher build succeeded regardless.) | `hunter-launcher-build2.log` |
+| e2e default (local slot via `build-slot.sh run --step e2e`; the remote e2e leg exits `missing horizon-ctl`) | **PASS + EXIT:0** (whole scenario, LL/LM included) | `e2e-hunter-default4.log` |
+| e2e `SELFTEST_HUNTER=1` | **FAIL + EXIT:1** — `the hunter arm took 20 health off the in-range ravager (100 -> 80.0 …), expected a fall of exactly 22` | `e2e-hunter-selftest2.log` |
+
+Failed attempts kept as evidence: `e2e-hunter-default.log` and
+`e2e-hunter-default2.log` (EXIT:1 at LF, the look-at-block lag of
+deviation 7 — the probes `hunter-probe.log`/`hunter-probe2.log` show the
+same stance succeeding in isolation); `e2e-hunter-default3.log` (EXIT:1
+at LL: buffer held at exactly 12,800 FE — the LOS-from-inside-the-arm-cell
+defect of deviation 2, reproduced minimally in `hunter-probe3.log` and
+fixed; `hunter-probe3b.log` then reads health 100 → 80.0 for
+12,800 → 0 FE). The first `SELFTEST_HUNTER=1` attempt
+(`e2e-hunter-selftest.log`) died before LL at LI's core click — the same
+stance lag inside `feed()`, since hardened with the same position poll
+(`wait_stance`); the rerun above is the inversion evidence.
+
+### In-game verdicts (0.2.28 bytes, `e2e-hunter-default4.log`)
+
+```
+== LL: a hunter addon makes the arm fire lightning at the nearest hostile in range, 128 FE a firing ==
+  hunter arm frozen at exactly 12800 FE (100 firings); ravagers read in-range 100.0, out-of-range 100.0 health
+  hunted: in-range ravager 100 -> 80.0 health (fall exactly 20 = ten 2.0 damage ticks) for exactly 12800 FE (100 firings at 128 FE, buffer 12800 -> 0); out-of-range ravager untouched at 100.0
+== LM: an aimed budding amethyst is energized (random-ticked) instead of mined ==
+  control: unaimed-by-energy (buffer 0) with random_tick_speed 0, no bud grew in 100 ticks
+  energized: 4 bud-family neighbour(s) beside the aimed budding amethyst, the block itself intact, buffer 11008 -> 6784 FE paid for the energize firings
+PASS: … EXIT:0                                    (e2e-hunter-default4.log)
+SELFTEST_HUNTER=1 → FAIL: the hunter arm took 20 health off the in-range
+ravager (100 -> 80.0 over exactly 12800 FE), expected a fall of exactly
+22 → EXIT:1                                        (e2e-hunter-selftest2.log)
+```
+
+The 100-firing window is phase-proof by construction: the buffer is
+trimmed to exactly 12,800 FE after a generator fill and the generator
+removed, so the arm fires 100 consecutive ticks and strands at 0 — any
+100 consecutive game ticks hold exactly ten `gameTime % 10 == 0` ticks,
+hence exactly ten 2.0 hits (20.0) for exactly 12,800 FE, whatever tick
+the summon landed on. Fail-capable four ways: the out-of-range ravager
+in the same run keeps 100.0; the unfuelled `random_tick_speed 0` control
+in LM grows nothing; the budding block itself standing proves energize
+rather than mine (slice 18's path would have mined it); and
+`SELFTEST_HUNTER=1`. The damage cooldown is upstream's own cadence:
+hits spaced exactly ten ticks land in full (the probe's mid-window read:
+7 hits and 67 firings at the same instant). Arm addons/redstone
+(LI–LK), mining/drill/designator (LA–LH) green in the same run. No
+screenshot: the run is `--offscreen` headless parsed assertions, as
+every slice here.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `oritech:machine_hunter_addon` | tested | AA places and reads it back; LL places it by click at `(45,100,20)`, parsed `addons hunter` |
+| laser hunter mode (`HOSTILE_ONLY`) | tested | LL: generator-filled arm trimmed to 12,800 FE hunts the in-range NoAI ravager 100 → 80.0 (ten 2.0 damage ticks, 100 firings at 128 FE, buffer → 0); out-of-range ravager untouched at 100.0; speed-addon damage 3.0 at 192 FE unit-pinned |
+| budding energize (`laser_accelerated`) | tested | LM: with `random_tick_speed 0` and an empty buffer nothing grows in 100 ticks; primed and designator-aimed, 4 bud-family neighbours grow beside the budding amethyst, the block itself intact, FE paid |
+| laser arm addons/redstone (slice 19), mining/drill/designator (16–18) | tested (unchanged) | LA–LK green in the same run |
+| hunter modes `HOSTILE_NEUTRAL`/`ALL`, designator cycle | `blocked(no-hunter-mode-cycle)` | deviation 3 |
+| player chestplate charging, creeper charging, hunter looting | not ported | deviation 4 |
+| quarry/yield/silk-touch/crop-filter/combi addons | not ported | deviation 8; next slice |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.28)
+
+> The Enderic Laser arm hunts. A Hunter Addon in its slot (`(-1,0,0)`)
+> switches it from its aim to living targets: it scans 4.5 blocks around
+> its head for the nearest living hostile it can see and fires lightning
+> at it — 2.0 damage (`damageTickBase * (1/speed)`) on every tenth tick
+> at 128 FE a firing, 3.0 at 192 FE under a speed addon — so a
+> generator-fed arm trimmed to 100 firings takes exactly 20.0 health off
+> a summoned ravager in range and leaves an out-of-range one untouched.
+> An aimed budding amethyst is energized instead of mined: random-ticked
+> every firing but the fortieth until buds grow beside it, the block
+> itself standing. The other hunter modes, player charging and the
+> quarry/yield/silk/crop/combi addons are not ported. Package 456,195 B,
+> sha256 `2a4931213838eb4dc779d695d0e9b25dde218415569f2922d2501b61e84fe514`.
+
+## Next slice
+
+**The laser arm's remaining special addons — quarry area, yield fortune,
+silk touch and the crop filter — decide by surface first.** Gap line:
+slice 20 deviation 8 / slice 5 deviation 6 updated (the hunter addon is
+carried now; quarry, yield, silk touch, crop filter and combi blocks are
+still outside `ADDON_BLOCKS`, and the arm's `areaSize`/`yieldAddons`/
+`hasSilkTouchAddon`/`hasCropFilterAddon` counters (`LaserArmBlockEntity.java:486-502`)
+have no port counterpart — its mining still fires at the one aimed block
+with the empty tool). It fits the tier because it is the same machines
+shape on the same rig, but it first gates on surfaces the mining path has
+not used: a drops-manipulation path (the arm's fake player carries a
+fortune/looting sword whose level is the yield count, `:282-288`, and
+silk touch changes the drop to the block itself — the pin's
+`destroy_block` takes a tool stack, so the gate is compound/stack
+construction with those enchantments), the area queue upstream scans
+around the aim (`findNextAreaBlockTarget`, `:394-…`, `areaSize` from
+quarry addons), and the immature-crop predicate the crop filter refuses.
+The in-game assertion that would prove the silk part: a generator-fed
+assembled arm with a silk-touch addon aimed at a lone stone spends the
+jar's exact mining FE (buffer fall parsed) and leaves `minecraft:stone
+x1` — not cobblestone — in slot 0 with the target cell air, against the
+same run's unfitted cobblestone (LG), with a counterfactual inverting
+the slot-0 id failing EXIT:1; the quarry part aims at the centre of a
+2×2 stone patch and asserts all four cells mined for the exact summed
+FE. Absent a part → `blocked(<symbol>)` per part; the bio/fuel generator
+fallback still does not exist in this port (only the basic and lava
+generators ship).

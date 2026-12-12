@@ -13,9 +13,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use mod_api::{
     BlockUpdateFlags, Component, Compound, Direction, ENERGY, FLUIDS, Flow, FluidResource,
     FluidStack, Host, HostBlockStates, HostSide, HostTransaction, Identifier, Ingredient,
-    InteractionResult, ItemPlace, ItemResource, ItemStack, LevelRef, ModContainer, ModEnergyBuffer,
-    ModFluidTanks, RightClickBlockEvent, ServerHost, Tag, Text, UseOnEvent, fluid_util,
-    move_energy,
+    InteractionResult, ItemPlace, ItemResource, ItemStack, LevelRef, MobCategory, ModContainer,
+    ModEnergyBuffer, ModFluidTanks, RightClickBlockEvent, ServerHost, Tag, Text, UseOnEvent,
+    fluid_util, move_energy,
 };
 
 use crate::runtime::{
@@ -33,10 +33,10 @@ use crate::runtime::{
     FURNACE_ENERGY_PER_TICK, FURNACE_MAX_INSERT, FURNACE_SPEED, FluidInput, Foundry, FoundryRecipe,
     Furnace, GENERATOR_CAPACITY, GENERATOR_MAX_EXTRACT, GRINDER_CAPACITY, GRINDER_CORE_OFFSETS,
     GRINDER_ENERGY_PER_TICK, GRINDER_MAX_INSERT, GRINDER_OUTPUTS, GRINDER_SLOTS, Generator,
-    Grinder, GrinderInstall, GrinderRecipe, LASER_ARM_CAPACITY, LASER_ARM_CORE_OFFSET,
-    LASER_ARM_MAX_INSERT, LASER_ARM_RANGE, LASER_ARM_SLOTS, LAVA_CAPACITY, LAVA_CORE_OFFSET,
-    LAVA_ENERGY_PER_TICK, LAVA_MAX_EXTRACT, LAVA_TANK, LaserFeed, LavaGenRecipe, LavaGenerator,
-    MACHINE_ENERGY_PER_TICK, PULVERIZER_CAPACITY, PULVERIZER_MAX_INSERT, Pulverizer,
+    Grinder, GrinderInstall, GrinderRecipe, HUNTER_ADDON, LASER_ARM_CAPACITY,
+    LASER_ARM_CORE_OFFSET, LASER_ARM_MAX_INSERT, LASER_ARM_RANGE, LASER_ARM_SLOTS, LAVA_CAPACITY,
+    LAVA_CORE_OFFSET, LAVA_ENERGY_PER_TICK, LAVA_MAX_EXTRACT, LAVA_TANK, LaserFeed, LavaGenRecipe,
+    LavaGenerator, MACHINE_ENERGY_PER_TICK, PULVERIZER_CAPACITY, PULVERIZER_MAX_INSERT, Pulverizer,
     PulverizerRecipe, REDSTONE_ADDON, REFINERY_CAPACITY, REFINERY_CORE_OFFSETS,
     REFINERY_ENERGY_PER_TICK, REFINERY_MAX_INSERT, REFINERY_MODULE_CORE_OFFSETS, REFINERY_SLOTS,
     REFINERY_TANK_CAPACITIES, RecipeResult, Refinery, RefineryRecipe, SmeltingRecipe, Step,
@@ -45,7 +45,8 @@ use crate::runtime::{
     centrifuge_output_fits, clamp_energy, cooler_output_fits, core_quality, craft_plan,
     designator_click, efficiency_multiplier, energy_usage, first_node_in_column,
     generator_burn_ticks, generator_output, grinder_install, grinder_output_fits, insert_slot,
-    is_fuel, laser_firing_energy, laser_in_range, laser_minable, laser_mining_step,
+    is_fuel, laser_accelerated, laser_energize_due, laser_firing_energy, laser_hunter_damage_due,
+    laser_hunter_damage_tick, laser_hunter_range, laser_in_range, laser_minable, laser_mining_step,
     laser_redstone_disables, laser_transfer, lava_output_targets, output_fits, processing_ticks,
     redstone_disables, refinery_add_outputs, refinery_can_output, refinery_item_multiplier,
     refinery_outputs, speed_multiplier, tank_matches_where,
@@ -573,6 +574,18 @@ fn addon_ids(found: &[Option<&'static str>]) -> [&'static str; MAX_ADDON_SLOTS] 
         ids[slot] = id;
     }
     ids
+}
+
+/// How many Hunter Addons the arm's slots hold (`hunterAddons`,
+/// `LaserArmBlockEntity.java:488-489`): each one widens the scan
+/// (`hunterRange`, `:323-327`).
+fn hunter_addons(found: &[Option<&'static str>]) -> i32 {
+    found
+        .iter()
+        .filter(|block| **block == Some(HUNTER_ADDON))
+        .count()
+        .try_into()
+        .unwrap_or(i32::MAX)
 }
 
 /// `MachineAddonController.gatherAddonStats` over the blocks in the slots.
@@ -3287,9 +3300,11 @@ pub(crate) fn tick_laser_arm(
     // returns, a redstone-disabled one holds (`:161`), and an assembled one
     // fires only with one firing's worth stored — 192 under a speed addon.
     // The firing waits for `level_tick_post` (`fire_lasers`).
+    // `serverTick` (`:162-163`): with a hunter addon the arm scans for living
+    // targets instead of firing at its aim, so it queues unfired-at-nothing too.
     if saved.assembly.assembled
         && !saved.redstone_disabled
-        && saved.target.is_some()
+        && (saved.target.is_some() || hunter_addons(&found) > 0)
         && saved.energy >= firing
     {
         queue_laser(level, pos);
@@ -3608,6 +3623,132 @@ fn queue_laser(level: LevelRef, pos: [i32; 3]) {
     }
 }
 
+/// One hunter firing (`fireAtLivingEntities`, `LaserArmBlockEntity.java:189-207`;
+/// `LaserArmEntityBehavior.fireAtEntity`, `:34-45`): the nearest valid hostile
+/// around the arm's head — alive, a `Monster` (the shipped `HOSTILE_ONLY`
+/// mode's `Enemy` side, `:353-354`), visible, unseen-by-nothing-solid between
+/// head and eyes (`canSee`, `:329-342`), and closer than `hunterRange`
+/// (`validTarget`, `:344-346`) — takes the speed-scaled lightning damage on
+/// every tenth tick, and the arm pays the whole firing either way. Answers
+/// whether a firing was paid for; no valid target pays nothing.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the arm's own firing reads the same six facts as mine_block"
+)]
+fn fire_hunter(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    entity: &mod_api::BlockEntityRef,
+    saved: &mut LaserArmSaved,
+    pos: [i32; 3],
+    addons: &Addons,
+    hunters: i32,
+) -> bool {
+    let firing = laser_firing_energy(addons.speed);
+    if saved.energy < firing {
+        return false;
+    }
+    let range = laser_hunter_range(hunters);
+    let head = [
+        f64::from(pos[0]) + 0.5,
+        f64::from(pos[1]) + 0.5,
+        f64::from(pos[2]) + 0.5,
+    ];
+    let box_min = [head[0] - range, head[1] - range, head[2] - range];
+    let box_max = [head[0] + range, head[1] + range, head[2] + range];
+    let Some(candidates) = level.entities_in(&*host, box_min, box_max) else {
+        return false;
+    };
+    let mut valid: Vec<(f64, mod_api::EntityRef)> = Vec::new();
+    for candidate in candidates {
+        let Some(living) = host.living(candidate) else {
+            continue;
+        };
+        if living.alive(&*host) != Some(true)
+            || candidate.classification(&*host) != Some(MobCategory::Monster)
+            || candidate.is_invisible(&*host) == Some(true)
+        {
+            continue;
+        }
+        let Some(distance) = candidate.distance_to_sqr(&*host, head) else {
+            continue;
+        };
+        if distance.partial_cmp(&(range * range)) != Some(std::cmp::Ordering::Less) {
+            continue;
+        }
+        let Some(eyes) = candidate.eye_position(&*host) else {
+            continue;
+        };
+        // `canSee` (`:339`) starts its ray 1.5 blocks out from the head:
+        // the head sits inside the arm's own cell, and a clip from there
+        // stops on the arm block itself, so nothing would ever be in sight.
+        let delta = [eyes[0] - head[0], eyes[1] - head[1], eyes[2] - head[2]];
+        let dist = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
+        let skip = (dist * 0.4).min(1.5);
+        let from = if dist.is_finite() && dist > 0.0 {
+            [
+                head[0] + delta[0] / dist * skip,
+                head[1] + delta[1] / dist * skip,
+                head[2] + delta[2] / dist * skip,
+            ]
+        } else {
+            head
+        };
+        if level.line_of_sight(&*host, from, eyes) != Some(true) {
+            continue;
+        }
+        valid.push((distance, candidate));
+    }
+    valid.sort_by(|left, right| left.0.total_cmp(&right.0));
+    let Some((_, target)) = valid.first().copied() else {
+        return false;
+    };
+    let game_time = level.game_time(&*host).unwrap_or(0);
+    if laser_hunter_damage_due(game_time) {
+        let _ = target.hurt(
+            host,
+            "minecraft:lightning_bolt",
+            laser_hunter_damage_tick(addons.speed),
+            None,
+            None,
+        );
+    }
+    let mut patch = Compound::new();
+    write_int(&mut patch, KEY_ENERGY, (saved.energy - firing).max(0));
+    let _ = entity.merge_data(host, patch);
+    saved.energy = (saved.energy - firing).max(0);
+    true
+}
+
+/// One budding firing (`energizeBuddingBehavior.fireAtBlock`,
+/// `LaserArmBlockBehavior.java:111-125`): random-tick the aimed budding block
+/// and pay the firing, except every fortieth tick, which resets the target
+/// instead — no shot, no cost. Answers whether a firing was paid for.
+fn energize_budding(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    entity: &mod_api::BlockEntityRef,
+    saved: &mut LaserArmSaved,
+    target: [i32; 3],
+    firing: i32,
+) -> bool {
+    if saved.energy < firing {
+        return false;
+    }
+    let game_time = level.game_time(&*host).unwrap_or(0);
+    if !laser_energize_due(game_time) {
+        return false;
+    }
+    if !level.block_random_tick(host, target) {
+        return false;
+    }
+    let mut patch = Compound::new();
+    write_int(&mut patch, KEY_ENERGY, (saved.energy - firing).max(0));
+    let _ = entity.merge_data(host, patch);
+    saved.energy = (saved.energy - firing).max(0);
+    true
+}
+
 /// One mining firing at a target with no FE buffer
 /// (`LaserArmBlockBehavior.fireAtBlock:50-53`): read the block's hardness
 /// (`BlockStates::destroy_speed`), refuse what [`laser_minable`] refuses,
@@ -3757,6 +3898,13 @@ fn fire_lasers(host: &mut dyn ServerHost, level: LevelRef, arms: Vec<[i32; 3]>) 
         let found = connected_addons(&*host, level, LASER_ARM, pos);
         let addons = gathered(&found);
         let firing = laser_firing_energy(addons.speed);
+        // `serverTick` (`:162-163`): a hunter addon makes the arm fire at
+        // living targets instead of its aimed block, aim or no aim.
+        let hunters = hunter_addons(&found);
+        if hunters > 0 {
+            fire_hunter(host, level, &entity, &mut saved, pos, &addons, hunters);
+            continue;
+        }
         let Some(target) = saved.target else {
             continue;
         };
@@ -3772,8 +3920,14 @@ fn fire_lasers(host: &mut dyn ServerHost, level: LevelRef, arms: Vec<[i32; 3]>) 
             continue;
         }
         let Some(buffer) = battery(&target_name) else {
-            // No FE buffer to feed: upstream falls through to block breaking
-            // (`LaserArmBlockBehavior.java:50-53`) — slice 18.
+            // No FE buffer to feed: a `laser_accelerated` budding block is
+            // energized instead of mined (`LaserArmBlockBehavior.java:42-44`),
+            // and anything else falls through to block breaking (`:50-53`) —
+            // slice 18.
+            if laser_accelerated(&target_name) {
+                energize_budding(host, level, &entity, &mut saved, target, firing);
+                continue;
+            }
             mine_block(
                 host,
                 level,
@@ -7511,7 +7665,7 @@ mod tests {
 
     #[test]
     fn the_fluid_addon_is_the_eighth_addon_and_gates_the_fluid_table() {
-        assert_eq!(ADDON_BLOCKS.len(), 8);
+        assert_eq!(ADDON_BLOCKS.len(), 9);
         assert_eq!(ADDON_BLOCKS[7], FLUID_ADDON);
         let settings = addon_settings(FLUID_ADDON).expect("the Fluid Addon has neutral settings");
         assert_eq!((settings.speed, settings.efficiency), (1.0, 1.0));
@@ -8377,6 +8531,22 @@ mod tests {
         assert_eq!(calm.text(), "addons redstone redstone enabled");
         let plain = AddonView::of_laser(&[None], false);
         assert_eq!(plain.text(), "addons none");
+    }
+
+    #[test]
+    fn the_hunter_count_reads_the_connected_hunter_addons() {
+        // `getAdditionalStatFromAddon` (`LaserArmBlockEntity.java:488-489`):
+        // one count per connected Hunter Addon block.
+        assert_eq!(hunter_addons(&[None]), 0);
+        assert_eq!(hunter_addons(&[Some(HUNTER_ADDON)]), 1);
+        assert_eq!(
+            hunter_addons(&[Some(HUNTER_ADDON), Some(SPEED_ADDON), Some(HUNTER_ADDON)]),
+            2
+        );
+        assert_eq!(
+            AddonView::of_laser(&[Some(HUNTER_ADDON)], false).text(),
+            "addons hunter"
+        );
     }
 
     // Slice 17: the target designator (`oritech:target_designator`)

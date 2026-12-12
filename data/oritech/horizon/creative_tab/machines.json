@@ -32,7 +32,8 @@
     "oritech:machine_burst_addon",
     "oritech:machine_ultimate_addon",
     "oritech:machine_redstone_addon",
-    "oritech:machine_fluid_addon"
+    "oritech:machine_fluid_addon",
+    "oritech:machine_hunter_addon"
   ],
   "title": "itemgroup.oritech.machines"
 }
