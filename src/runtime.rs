@@ -1289,6 +1289,7 @@ pub fn addon_slots(block: &str) -> &'static [[i32; 3]] {
         "oritech:assembler_block" => &[[0, 0, -1], [0, 0, 2], [1, 0, 0]],
         "oritech:centrifuge_block" => &[[0, 0, -1], [0, 0, 1]],
         "oritech:foundry_block" => &[[0, 0, -1], [0, 0, 2]],
+        "oritech:laser_arm_block" => &[LASER_ARM_ADDON_OFFSET],
         _ => &[],
     }
 }
@@ -3162,22 +3163,23 @@ pub fn laser_transfer(
     target_capacity: i32,
     target_max_insert: i32,
     feed: LaserFeed,
+    firing_energy: i32,
 ) -> (i32, i32) {
-    if arm_energy < LASER_ARM_ENERGY_PER_TICK || target_capacity <= 1 {
+    if arm_energy < firing_energy || target_capacity <= 1 {
         return (0, 0);
     }
     let room = target_capacity - target_energy.max(0);
     if room <= 0 {
         return (0, 0);
     }
-    let mut moved = room.min(LASER_ARM_ENERGY_PER_TICK);
+    let mut moved = room.min(firing_energy);
     if feed == LaserFeed::Limited {
         moved = moved.min(target_max_insert.max(0));
     }
     if moved <= 0 {
         (0, 0)
     } else {
-        (moved, LASER_ARM_ENERGY_PER_TICK)
+        (moved, firing_energy)
     }
 }
 
@@ -3190,16 +3192,19 @@ pub const LASER_ARM_HARDNESS_EXPONENT: f64 = 0.5;
 
 /// The FE of break progress one block needs
 /// (`targetBlockEnergyNeeded`, `LaserArmBlockEntity.java:541`): the base
-/// times the block's hardness to the exponent, truncated as the Java `(int)`
-/// cast truncates. An unminable hardness (negative or non-finite) needs 0
-/// here and is refused by [`laser_minable`] before this is ever asked.
+/// times the block's hardness to the exponent times the gathered addon
+/// efficiency, truncated as the Java `(int)` cast truncates. An unminable
+/// hardness (negative or non-finite) needs 0 here and is refused by
+/// [`laser_minable`] before this is ever asked; a non-positive or non-finite
+/// efficiency is degenerate (no shipped addon gathers one) and also needs 0.
 #[must_use]
-pub fn laser_block_break_energy(hardness: f32) -> i32 {
-    if !hardness.is_finite() || hardness < 0.0 {
+pub fn laser_block_break_energy(hardness: f32, efficiency: f32) -> i32 {
+    if !hardness.is_finite() || hardness < 0.0 || !efficiency.is_finite() || efficiency <= 0.0 {
         return 0;
     }
     let needed = f64::from(LASER_ARM_BLOCK_BREAK_ENERGY_BASE)
-        * f64::from(hardness).powf(LASER_ARM_HARDNESS_EXPONENT);
+        * f64::from(hardness).powf(LASER_ARM_HARDNESS_EXPONENT)
+        * f64::from(efficiency);
     if !needed.is_finite() || needed <= 0.0 {
         0
     } else if needed >= f64::from(i32::MAX) {
@@ -3238,21 +3243,28 @@ pub struct LaserMiningStep {
 }
 
 /// One mining firing (`LaserArmBlockBehavior.java:50-53`): add one firing's
-/// worth (128, `energyRequiredToFire` at speed 1) of progress; when the
-/// progress reaches the block's needed FE the block breaks and only the
-/// needed amount leaves the progress. An arm holding less than one firing
-/// does not fire (`serverTick`, `:161`).
+/// worth (`energyRequiredToFire`, 128 at speed 1 and 192 under a speed addon)
+/// of progress; when the progress reaches the block's needed FE the block
+/// breaks and only the needed amount leaves the progress. An arm holding
+/// less than one firing does not fire (`serverTick`, `:161`).
 #[must_use]
-pub fn laser_mining_step(progress: i32, hardness: f32, arm_energy: i32) -> LaserMiningStep {
-    if arm_energy < LASER_ARM_ENERGY_PER_TICK {
+pub fn laser_mining_step(
+    progress: i32,
+    hardness: f32,
+    arm_energy: i32,
+    firing_energy: i32,
+    efficiency: f32,
+) -> LaserMiningStep {
+    let firing = firing_energy.max(0);
+    if arm_energy < firing {
         return LaserMiningStep {
             progress: progress.max(0),
             finished: false,
             cost: 0,
         };
     }
-    let reached = progress.max(0).saturating_add(LASER_ARM_ENERGY_PER_TICK);
-    let needed = laser_block_break_energy(hardness);
+    let reached = progress.max(0).saturating_add(firing);
+    let needed = laser_block_break_energy(hardness, efficiency);
     LaserMiningStep {
         progress: if reached >= needed {
             reached - needed
@@ -3260,7 +3272,7 @@ pub fn laser_mining_step(progress: i32, hardness: f32, arm_energy: i32) -> Laser
             reached
         },
         finished: reached >= needed,
-        cost: LASER_ARM_ENERGY_PER_TICK,
+        cost: firing,
     }
 }
 
@@ -3317,6 +3329,53 @@ pub fn designator_click(
     } else {
         DesignatorAction::Store(clicked)
     }
+}
+
+// ---------------------------------------------------------------------------
+// Slice 19: the laser arm's addons and redstone gate
+// ---------------------------------------------------------------------------
+
+/// `LaserArmBlockEntity.getAddonSlots` (`LaserArmBlockEntity.java:701-706`):
+/// one addon slot beside the arm. Unrotated here (this port models no facing),
+/// as every other machine's slot offset (slice 5, deviation 1).
+pub const LASER_ARM_ADDON_OFFSET: [i32; 3] = [-1, 0, 0];
+
+/// `energyRequiredToFire` (`LaserArmBlockEntity.java:506-508`):
+/// `(int)(energyPerTick * (1 / speed))`. The jar multiplies in float and its
+/// `(int)` cast truncates, so the arithmetic stays f32 in the jar's order:
+/// `128 * (1 / (2/3))` is exactly 192 in float, where the same quotient taken
+/// in f64 would truncate to 191. A non-positive or non-finite quotient
+/// saturates to the jar's `(int)` extremes.
+#[must_use]
+pub fn laser_firing_energy(speed: f32) -> i32 {
+    let raw = LASER_ARM_ENERGY_PER_TICK as f32 * (1.0_f32 / speed);
+    if raw.is_nan() {
+        0
+    } else if raw == f32::INFINITY {
+        i32::MAX
+    } else if raw == f32::NEG_INFINITY {
+        i32::MIN
+    } else {
+        // Rust's float-to-int cast truncates toward zero and saturates, the
+        // same two things the jar's `(int)` cast does.
+        raw as i32
+    }
+}
+
+/// Whether the arm is redstone-disabled this tick (`serverTick`, `:161` gates
+/// on `!redstonePowered`). Two upstream pushes write that one field: the
+/// arm's own `neighborChanged` reads the signal at the arm
+/// (`LaserArmBlock.java:92-102`, no addon needed), and a connected Control
+/// Unit Addon in its slot pushes the signal at its own position
+/// (`RedstoneAddonBlock.java:54-64`, mode `INPUT_CONTROL` by default). Either
+/// source powered disables the arm.
+#[must_use]
+pub fn laser_redstone_disables(
+    direct_powered: bool,
+    addon_connected: bool,
+    addon_powered: bool,
+) -> bool {
+    direct_powered || redstone_disables(addon_connected, addon_powered)
 }
 
 #[cfg(test)]
@@ -6353,7 +6412,8 @@ mod tests {
                 0,
                 DEEP_DRILL_CAPACITY,
                 DEEP_DRILL_MAX_INSERT,
-                LaserFeed::IgnoringLimit
+                LaserFeed::IgnoringLimit,
+                LASER_ARM_ENERGY_PER_TICK
             ),
             (LASER_ARM_ENERGY_PER_TICK, LASER_ARM_ENERGY_PER_TICK)
         );
@@ -6364,17 +6424,38 @@ mod tests {
         // The generic capability path (`LaserArmBlockBehavior.java:97`):
         // `DynamicEnergyStorage.insert` caps at `maxInsert` per call.
         assert_eq!(
-            laser_transfer(20_000, 0, 25_000, 256, LaserFeed::Limited),
+            laser_transfer(
+                20_000,
+                0,
+                25_000,
+                256,
+                LaserFeed::Limited,
+                LASER_ARM_ENERGY_PER_TICK
+            ),
             (128, 128),
             "a 256-limit target takes the whole firing"
         );
         assert_eq!(
-            laser_transfer(20_000, 0, 25_000, 32, LaserFeed::Limited),
+            laser_transfer(
+                20_000,
+                0,
+                25_000,
+                32,
+                LaserFeed::Limited,
+                LASER_ARM_ENERGY_PER_TICK
+            ),
             (32, 128),
             "a 32-limit target takes 32 and the arm still pays for the firing"
         );
         assert_eq!(
-            laser_transfer(20_000, 0, 25_000, 0, LaserFeed::Limited),
+            laser_transfer(
+                20_000,
+                0,
+                25_000,
+                0,
+                LaserFeed::Limited,
+                LASER_ARM_ENERGY_PER_TICK
+            ),
             (0, 0),
             "a 0-limit limited target takes nothing and costs nothing"
         );
@@ -6391,7 +6472,8 @@ mod tests {
                 19_950,
                 DEEP_DRILL_CAPACITY,
                 0,
-                LaserFeed::IgnoringLimit
+                LaserFeed::IgnoringLimit,
+                LASER_ARM_ENERGY_PER_TICK
             ),
             (50, 128)
         );
@@ -6402,22 +6484,50 @@ mod tests {
         // `insertAmount <= 0 || capacity <= 1` refuses (`:79`); the server
         // tick refuses below one firing's worth (`:161`).
         assert_eq!(
-            laser_transfer(20_000, 20_000, 20_000, 0, LaserFeed::IgnoringLimit),
+            laser_transfer(
+                20_000,
+                20_000,
+                20_000,
+                0,
+                LaserFeed::IgnoringLimit,
+                LASER_ARM_ENERGY_PER_TICK
+            ),
             (0, 0),
             "a full drill takes nothing"
         );
         assert_eq!(
-            laser_transfer(20_000, 0, 1, 0, LaserFeed::IgnoringLimit),
+            laser_transfer(
+                20_000,
+                0,
+                1,
+                0,
+                LaserFeed::IgnoringLimit,
+                LASER_ARM_ENERGY_PER_TICK
+            ),
             (0, 0),
             "a capacity of one is degenerate"
         );
         assert_eq!(
-            laser_transfer(127, 0, 20_000, 0, LaserFeed::IgnoringLimit),
+            laser_transfer(
+                127,
+                0,
+                20_000,
+                0,
+                LaserFeed::IgnoringLimit,
+                LASER_ARM_ENERGY_PER_TICK
+            ),
             (0, 0),
             "127 FE cannot fire"
         );
         assert_eq!(
-            laser_transfer(128, 0, 20_000, 0, LaserFeed::IgnoringLimit),
+            laser_transfer(
+                128,
+                0,
+                20_000,
+                0,
+                LaserFeed::IgnoringLimit,
+                LASER_ARM_ENERGY_PER_TICK
+            ),
             (128, 128),
             "128 FE fires exactly once"
         );
@@ -6429,8 +6539,14 @@ mod tests {
         let mut arm = 20_000;
         let mut drill = 0;
         for _ in 0..10 {
-            let (moved, cost) =
-                laser_transfer(arm, drill, DEEP_DRILL_CAPACITY, 0, LaserFeed::IgnoringLimit);
+            let (moved, cost) = laser_transfer(
+                arm,
+                drill,
+                DEEP_DRILL_CAPACITY,
+                0,
+                LaserFeed::IgnoringLimit,
+                LASER_ARM_ENERGY_PER_TICK,
+            );
             arm -= cost;
             drill += moved;
         }
@@ -6461,19 +6577,23 @@ mod tests {
         assert_eq!(LASER_ARM_BLOCK_BREAK_ENERGY_BASE, 1024);
         assert_eq!(LASER_ARM_HARDNESS_EXPONENT, 0.5);
         assert_eq!(
-            laser_block_break_energy(1.5),
+            laser_block_break_energy(1.5, 1.0),
             1254,
             "stone: (int)(1024 * sqrt(1.5)) = (int)1254.13…"
         );
         assert_eq!(
-            laser_block_break_energy(0.5),
+            laser_block_break_energy(0.5, 1.0),
             724,
             "dirt: (int)(1024 * sqrt(0.5)) = (int)724.07…"
         );
-        assert_eq!(laser_block_break_energy(100.0), 10_240, "hardness 100");
-        assert_eq!(laser_block_break_energy(0.0), 0, "hardness 0 needs nothing");
+        assert_eq!(laser_block_break_energy(100.0, 1.0), 10_240, "hardness 100");
         assert_eq!(
-            laser_block_break_energy(-1.0),
+            laser_block_break_energy(0.0, 1.0),
+            0,
+            "hardness 0 needs nothing"
+        );
+        assert_eq!(
+            laser_block_break_energy(-1.0, 1.0),
             0,
             "unbreakable needs refused"
         );
@@ -6486,14 +6606,14 @@ mod tests {
         let mut progress = 0;
         let mut paid = 0;
         for firing in 1..=9 {
-            let step = laser_mining_step(progress, 1.5, 20_000);
+            let step = laser_mining_step(progress, 1.5, 20_000, 128, 1.0);
             assert!(!step.finished, "firing {firing} must not finish stone");
             assert_eq!(step.cost, 128);
             progress = step.progress;
             paid += step.cost;
         }
         assert_eq!(progress, 9 * 128);
-        let step = laser_mining_step(progress, 1.5, 20_000);
+        let step = laser_mining_step(progress, 1.5, 20_000, 128, 1.0);
         assert!(step.finished, "the tenth firing finishes stone");
         assert_eq!(step.progress, 26, "1280 - 1254 carries to the next block");
         assert_eq!(paid + step.cost, 1280, "ten firings at 128 FE");
@@ -6502,7 +6622,7 @@ mod tests {
     #[test]
     fn an_arm_with_less_than_one_firing_does_not_mine() {
         // `serverTick` fires only with `energyRequiredToFire()` stored (`:161`).
-        let step = laser_mining_step(1152, 1.5, 127);
+        let step = laser_mining_step(1152, 1.5, 127, 128, 1.0);
         assert_eq!(step.cost, 0);
         assert!(!step.finished);
         assert_eq!(step.progress, 1152, "no progress without a firing");
@@ -6533,6 +6653,113 @@ mod tests {
             !laser_minable("minecraft:target", Some(0.5)),
             "the target block's behaviour is noop upstream (`:64`)"
         );
+    }
+
+    // Slice 19: the laser arm's addons and redstone gate
+
+    #[test]
+    fn a_speed_addon_makes_one_firing_cost_192_and_stone_need_1504() {
+        // `energyRequiredToFire` (`LaserArmBlockEntity.java:506-508`): the speed
+        // addon's gathered speed is 2/3 (slice 5), so one firing is
+        // `(int)(128 * 1.5) = 192`, and its efficiency 1.2 raises stone's needed
+        // progress to `(int)(1024 * sqrt(1.5) * 1.2) = 1504` (`:541`).
+        let addons = Addons::gather(&[SPEED_ADDON], AddonMode::Additive);
+        let firing = laser_firing_energy(addons.speed);
+        assert_eq!(firing, 192);
+        assert_eq!(laser_block_break_energy(1.5, addons.efficiency), 1504);
+        let mut progress = 0;
+        let mut paid = 0;
+        for _ in 0..7 {
+            let step = laser_mining_step(progress, 1.5, 20_000, firing, addons.efficiency);
+            assert!(!step.finished, "seven firings reach 1344 of 1504");
+            progress = step.progress;
+            paid += step.cost;
+        }
+        let step = laser_mining_step(progress, 1.5, 20_000, firing, addons.efficiency);
+        assert!(step.finished, "the eighth firing finishes stone");
+        assert_eq!(step.progress, 32, "1536 - 1504 carries to the next block");
+        assert_eq!(paid + step.cost, 1536, "eight firings at 192 FE");
+    }
+
+    #[test]
+    fn an_efficiency_addon_lowers_the_needed_break_energy_at_the_same_firing_cost() {
+        // Efficiency 0.8 gathers to 5/6: stone needs
+        // `(int)(1254.13… * 5/6) = 1045` at the unchanged 128 a firing.
+        let addons = Addons::gather(&[EFFICIENCY_ADDON], AddonMode::Additive);
+        assert_eq!(laser_firing_energy(addons.speed), 128);
+        assert_eq!(laser_block_break_energy(1.5, addons.efficiency), 1045);
+    }
+
+    #[test]
+    fn the_ultimate_addon_makes_one_firing_cost_223() {
+        // Synergy Matrix speed 0.25 gathers in float to 0.57142860…, whose
+        // reciprocal rounds one ulp below 1.75, so the jar's own float
+        // arithmetic gives `(int)(128 * 1.7499999) = 223`, not 224. (The speed
+        // addon's reciprocal lands on 1.5 exactly, hence its clean 192.)
+        let addons = Addons::gather(&[ULTIMATE_ADDON], AddonMode::Additive);
+        assert_eq!(laser_firing_energy(addons.speed), 223);
+    }
+
+    #[test]
+    fn a_transfer_with_a_speed_addon_moves_and_costs_192() {
+        // `transferPowerBehavior` caps one tick at `energyRequiredToFire`
+        // (`LaserArmBlockBehavior.java:82`); the tick refuses below it (`:161`).
+        let addons = Addons::gather(&[SPEED_ADDON], AddonMode::Additive);
+        let firing = laser_firing_energy(addons.speed);
+        assert_eq!(
+            laser_transfer(
+                20_000,
+                0,
+                DEEP_DRILL_CAPACITY,
+                0,
+                LaserFeed::IgnoringLimit,
+                firing
+            ),
+            (192, 192)
+        );
+        assert_eq!(
+            laser_transfer(
+                191,
+                0,
+                DEEP_DRILL_CAPACITY,
+                0,
+                LaserFeed::IgnoringLimit,
+                firing
+            ),
+            (0, 0),
+            "191 FE cannot fire at the addon cost"
+        );
+    }
+
+    #[test]
+    fn the_laser_arm_is_disabled_by_a_direct_signal_or_a_powered_redstone_addon() {
+        // `LaserArmBlock.neighborChanged` (`:92-102`) and the Control Unit
+        // Addon (`RedstoneAddonBlock.java:54-64`) both write the one field
+        // `serverTick` gates on (`LaserArmBlockEntity.java:161`).
+        assert!(
+            laser_redstone_disables(true, false, false),
+            "a signal on the arm itself disables it"
+        );
+        assert!(
+            laser_redstone_disables(false, true, true),
+            "a powered connected addon disables it"
+        );
+        assert!(
+            !laser_redstone_disables(false, true, false),
+            "a connected unpowered addon does not"
+        );
+        assert!(
+            !laser_redstone_disables(false, false, true),
+            "a signal where no addon stands does not"
+        );
+        assert!(!laser_redstone_disables(false, false, false));
+    }
+
+    #[test]
+    fn the_laser_arms_addon_slot_is_the_jars_minus_one_x() {
+        // `getAddonSlots` (`LaserArmBlockEntity.java:701-706`).
+        assert_eq!(LASER_ARM_ADDON_OFFSET, [-1, 0, 0]);
+        assert_eq!(addon_slots("oritech:laser_arm_block"), &[[-1, 0, 0]]);
     }
 
     // Slice 17: the target designator (`LaserTargetDesignator.useOn`)

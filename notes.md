@@ -4969,7 +4969,8 @@ here.
 |---|---|---|
 | `oritech:laser_arm_block` mining behaviour | tested | LF/LG/LH above: cost 1254 needed / 1280 paid, cobblestone x1 in slot 0, target cell air, 26 progress carried, unfuelled/unaimed/bedrock controls inert |
 | laser FE feed (slice 16) + designator aim (slice 17) | tested (unchanged) | LA–LE green in the same run |
-| hunter mode, budding energize, arm addons + redstone gate | not ported | slice 16 deviation 7, unchanged |
+| hunter mode, budding energize | not ported | slice 16 deviation 3 remainder; next slice |
+| laser arm addons (speed multiplier) + redstone gate | tested | slice 19, phases LI/LJ/LK: 1536 FE with the speed addon vs 1280 without, direct-signal and Control Unit gates inert then resuming |
 | `oritech:laser` drop-transform recipes, silk/yield/crop addons | not ported | deviation 3 |
 | resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
 | augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
@@ -5006,4 +5007,232 @@ without the addon paying 1,280 FE, and `SELFTEST_…` inverting the
 spent FE fails EXIT:1. Absent a part → `blocked(<symbol>)` per part;
 the fallback family is then the bio/fuel generators (the `fuelgen/`
 recipes, FINDINGS.md), same assertion shape as slice 16's.
+
+## Slice 19 — the laser arm's addons and redstone gate (0.2.27, SDK 11cd443)
+
+**The family:** slice 18's `## Next slice` above, taken as written —
+surface first, then the arm's addon slot and redstone control. Pin
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins `e59da909…`, class
+`content`, tier `deep`, delivered in the **machines** shape on the same
+rig (the assembled arm, its buffer, its three declared slots, slices
+5–6's addon scan and gate). Version 0.2.26 → **0.2.27**. No content
+change: both addon blocks this slice needs already ship (slice 5's speed
+addon, slice 6's Control Unit Addon); `carry_content.py --check` stays
+486 files, 0 differ. Slice 16 deviation 7 is closed for the speed
+multiplier and the redstone gate; hunter mode and budding energizing
+remain (deviation 3's remainder).
+
+### Upstream addon + redstone semantics (re-derived from tree v1.2.13 `4069b6d` + jar)
+
+| Fact | Upstream file | This port |
+|---|---|---|
+| one addon slot at `(-1,0,0)`, rotated by facing-opposite | `getAddonSlots` (`LaserArmBlockEntity.java:701-706`), `getFacingForAddon` (`:680-684`); the arm implements `MachineAddonController` (`:82-84`) | `LASER_ARM_ADDON_OFFSET` + `addon_slots()` (unrotated, deviation 1) |
+| addon stats are the shared gather; the arm's extras are quarry/hunter/yield/crop/silk/combi counters | `gatherAddonStats` (`:468-480` → `MachineAddonController.java:215-265`) | slices 5–6's `Addons::gather` over the slot scan; the special kinds' blocks are not carried (deviation 5) |
+| one firing costs `(int)(energyPerTick * (1/speed))` | `energyRequiredToFire` (`:506-508`); base 128 (`OritechConfig.java:407`) | `laser_firing_energy` (f32 ops in the jar's order) |
+| speed addon: settings speed 0.5 / efficiency 1.2 → gathered 2/3 and 1.2 (additive default) → firing **192**, needed ×1.2 | `BlockContent.java:246`; `OritechConfig.additiveAddons` default true (slice 5) | unit-pinned: stone needs 1504, eight firings pay 1536, carry 32 |
+| needed break progress × gathered efficiency | `:541` | `laser_block_break_energy(hardness, efficiency)` |
+| each firing adds `energyRequiredToFire()` progress; transfer caps at it; the arm pays it whole; the tick needs it stored | `LaserArmBlockBehavior.java:50-53`, `:82`; `fireAtBlocks:181-183`; `serverTick:161` | `laser_mining_step`/`laser_transfer` take the firing energy; the tick gate and `fire_lasers` derive it from the slot |
+| redstone: `serverTick` fires only `if (!redstonePowered && …)`; the field is saved as `redstone` | `:161`, `:209-211`, `:994-997`, `:566` | `LaserArmSaved.redstone_disabled`, saved under the shared `oritech.redstone` key (deviation 4) |
+| push 1 (no addon): the arm block's own neighbour signal | `LaserArmBlock.neighborChanged` (`LaserArmBlock.java:92-102`); `hasRedstoneControlAvailable()` always true (`LaserArmBlockEntity.java:970-973`) | `has_neighbor_signal` at the arm's position, each tick |
+| push 2: a Control Unit Addon in the slot pushes its own neighbour signal, mode `INPUT_CONTROL` by default | `RedstoneAddonBlock.java:54-64`; `RedstoneAddonBlockEntity.java:96-104`, `:28` | slice 6's gate shape at the arm's slot cell |
+
+**Brief-vs-artefact corrections (two, both measured):** the Synergy
+Matrix (ultimate addon) firing is **223**, not the decimal 224: its
+gathered speed is the f32 `0.57142860…`, whose reciprocal rounds one ulp
+below 1.75, and the jar's `(int)` cast truncates `223.99998…`. The speed
+addon's reciprocal lands on 1.5 exactly, hence its clean 192. And the
+second mined cobblestone lands in **slot 1**, not merged into slot 0:
+the port's `insert_slot` (upstream `SimpleInventoryStorage.insert`)
+answers the first empty slot before any partial stack (`runtime.rs:1543-1545`).
+
+### The surface verdicts (per part, this pin)
+
+1. **Addon registration + slot read — present.** `machine_speed_addon`
+   and `machine_redstone_addon` are carried blocks with settings
+   (slices 5/6); `connected_addons`/`gathered` scan any machine in
+   `addon_slots()` — the arm needed only its entry. Held-addon clicks
+   place through the generic `place_addon` (no new click code).
+2. **Neighbour signal read — present.** `LevelRef::has_neighbor_signal`
+   at the addon slot is slice 6's gate (`support.rs:696`); the same call
+   at the arm's own position is push 1.
+3. **Multiplier application points — present.** The tick gate
+   (`energy >= firing`), the transfer cap and whole-firing cost
+   (`laser_transfer`), and the mining step (progress and cost) all take
+   the gathered firing energy; needed progress takes the gathered
+   efficiency.
+4. **Saved state + parsed readout — present.** The disabled flag saves
+   every tick (`oritech.redstone`, slice 6's key) and `laser_line`'s
+   `AddonView` now gets the real scan (`AddonView::of_laser`: the
+   `redstone` field shows when disabled by either path or a control
+   unit is connected).
+
+No part was `blocked(<symbol>)`; the gate was open on all four pieces,
+so the package changed. The bio/fuel fallback still does not exist to
+fall back to (slice 17's note stands: no bio or fuel generator block is
+carried).
+
+### What was added
+
+- `src/runtime.rs`: `LASER_ARM_ADDON_OFFSET`, `laser_firing_energy`,
+  `laser_redstone_disables`; `laser_block_break_energy` gains the
+  efficiency factor, `laser_mining_step` and `laser_transfer` take the
+  firing energy — six new unit tests (speed addon 192/1504/eight
+  firings/1536/carry 32, efficiency addon 1045 at the same 128, ultimate
+  223, the 192 transfer cap and its 191 refusal, the redstone truth
+  table, the slot offset). Slice 18's tests re-signed to the new
+  parameters, values unchanged.
+- `src/support.rs`: `LaserArmSaved.redstone_disabled` round-trip,
+  `laser_arm_disabled` (direct signal OR powered connected control
+  unit), the tick and `fire_lasers` deriving and gating on the gathered
+  firing energy, `mine_block` taking the gathered `Addons`, the laser
+  readout's real scan, and two glue tests (flag round-trip, gate text).
+- `tools/e2e.sh`: phases LI (speed addon mines for exactly 1536), LJ
+  (direct redstone block holds buffer and progress exact, removal
+  resumes at the addon cost), LK (Control Unit Addon swapped in beside a
+  redstone block holds exact; removal mines at the baseline 1280) +
+  `SELFTEST_ARMADDON=1`. Harness hardening only: `designator_click`
+  retries its teleport-then-look three times (below).
+
+### Deviations (slice 19)
+
+1. **The slot is unrotated.** Upstream rotates `(-1,0,0)` by
+   facing-opposite; this port models no facing (slice 5 deviation 1,
+   the arm core's own deviation).
+2. **The gate is OR-combined and re-derived each tick.** Upstream's two
+   pushes write one field last-writer-wins: a control-unit push of
+   `false` would enable the arm even with a direct signal present.
+   Here either source powered disables, and a removed signal releases
+   at the next tick (slice 6 deviation 2's pattern).
+3. **A capacitor addon in the arm's slot is inert here.** Upstream's
+   `updateEnergyContainer` would raise the arm's capacity and insert
+   rate; the declared 20,000/1,024 buffer stands (breadth beyond this
+   slice's speed+redstone scope; burst and chambers are inert upstream
+   for the arm too — nothing consumes them there).
+4. **Saved key.** The flag saves under the port-wide `oritech.redstone`
+   byte; upstream's arm saves its own plain `redstone` key.
+5. **Hunter / yield / silk-touch / quarry / crop-filter / combi addons
+   are not carried** — their blocks are outside `ADDON_BLOCKS` (slice 5
+   deviation 6), so the scan ignores them. Hunter mode and budding
+   energizing are the next slice's surface question.
+
+`## Upstream defects fixed` (0.2.27): none in the mod. The ultimate
+addon's 223 is the jar's own float arithmetic (above), not a defect;
+the slot-1 drop is upstream's insert order, not a defect.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| red: 6 new runtime tests (`todo!()` bodies; slice 18 tests re-signed) | **215 passed; 5 failed** (the slot-offset test passed at once — its const and table entry landed in the same edit) | `armaddons-test-red.log` |
+| green: runtime | **220 passed** (the ultimate-addon expectation corrected 224 → 223 on the measured float result, above) | `armaddons-test-green.log`, `armaddons-test-green2.log` |
+| red: 2 new glue tests | **220 passed; 2 failed** | `armaddons-glue-red.log` |
+| green: glue | **222 passed**, 0 failed | `armaddons-glue-green.log` |
+| fmt + clippy (`-D warnings`) | exit 0 after removing the now-unused `LASER_ARM_ENERGY_PER_TICK` support import and passing `&Addons` to `mine_block` (clippy's 7-argument limit) | `armaddons-lint.log`, `armaddons-lint2.log`, `armaddons-lint3.log` |
+| package ×2 | byte-identical **448,747 B**, sha256 `162c3538…`, 496 entries, no `Cargo.lock` | `armaddons-package1.log`, `armaddons-package2.log` |
+| check + fits (scoped local pair, `HORIZON_SDK_BASE=…/sdk/11cd443/channel`; slot steps test/lint/build left `BUILD_LOCAL` unset and forwarded) | exit 0 ×2, `11cd443 made for` | `armaddons-check.log` |
+| verify-sdk-package / carry --check | exit 0, 496 entries / 486 files, 0 differ | `armaddons-verify.log`, `armaddons-carry.log` |
+| launcher build | `oritech 0.2.27` compiled (`native-11cd443-ead1cef…`); `strings liboritech.so` shows `laser_redstone_disables`/`laser_firing_energy`. (The prescribed `generate-lockfile --offline` failed on an uncached `bytemuck`; the launcher build succeeded regardless and is the evidence.) | `armaddons-launcher-build.log` |
+| e2e default (local slot via `build-slot.sh run --step e2e`; the remote e2e leg exits `missing horizon-ctl`) | **PASS + EXIT:0** (whole scenario, LI/LJ/LK included) | `e2e-armaddons-default3.log` |
+| e2e `SELFTEST_ARMADDON=1` | **FAIL + EXIT:1** — `the speed-addon arm spent 1536 FE (5376 -> 3840), expected exactly 1280` | `e2e-armaddons-selftest.log` |
+
+Failed attempts kept as evidence (each root-caused; none a port defect):
+the first default run (`e2e-armaddons-default.log`, EXIT:1) reached LJ
+and failed my wrong expectation that the second cobblestone merges into
+slot 0 — `insert_slot` fills the first empty slot (above); the
+expectations were corrected, assertions on cost unchanged. The
+post-restart rerun (`e2e-armaddons-default2.log`, EXIT:1) died in LF:
+`look-at-block 43 100 23 north` answered "no face … minecraft:stone at
+[43, 99, 22] is in the way" under full machine load (5/5 slots, 14
+waiting) — the teleport-then-look race `mine_assemble` already retries;
+`designator_click` now retries the same way, assertions unchanged. One
+post-restart attempt was aborted by the server restart itself (0-byte
+log, overwritten by the rerun above).
+
+### In-game verdicts (0.2.27 bytes, `e2e-armaddons-default3.log`)
+
+```
+== LI: a speed addon in the arm's slot makes it mine a lone stone for exactly 1536 FE ==
+  unaimed and fuelled (speed addon): the generator filled the arm to 5184 FE, the stone is intact
+  frozen at 5696 FE with the generator gone; the designator aimed the arm at the stone
+  mined with the speed addon: target cell reads minecraft:air, slot0 minecraft:cobblestone x1, progress 32 carried, buffer 5696 -> 4160 FE (exactly 1536 spent)
+== LJ: a redstone block beside the arm itself disables it until the signal is removed ==
+  direct signal: progress 32 and buffer 4160 FE held for 60 ticks, stone intact
+  signal removed: the arm mined the second stone for exactly 1536 FE more, slot0 minecraft:cobblestone x1, progress 64 carried
+== LK: a powered Control Unit Addon disables the arm; without the signal it mines at the baseline cost ==
+  addon signal: progress 64 and buffer 4736 FE held for 60 ticks, stone intact
+  signal removed: the arm mined at the baseline cost, exactly 1280 FE, slot0 minecraft:cobblestone x1, progress 90 carried
+PASS: … EXIT:0                                    (e2e-armaddons-default3.log)
+SELFTEST_ARMADDON=1 → FAIL: the speed-addon arm spent 1536 FE
+(5376 -> 3840), expected exactly 1280 → EXIT:1    (e2e-armaddons-selftest.log)
+```
+
+Fail-capable six ways: the unfitted rig in the same run pays exactly
+1280 (LG) where the speed addon pays exactly 1536 (LI); the firing gate
+itself moves (191 FE cannot fire at 192 — unit-pinned); each redstone
+path holds buffer AND progress AND the target exact for 60 ticks, then
+resumes for exactly the expected cost (LJ 1536, LK 1280); the parsed
+`redstone disabled` field tracks both paths; and `SELFTEST_ARMADDON=1`.
+The mining/drill/designator legs (LA–LH) stay green in the same run.
+No screenshot: the run is `--offscreen` headless parsed assertions, as
+every slice here.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `oritech:laser_arm_block` speed addon | tested | LI: addon placed by click at `(45,100,20)`, parsed `addons speed`, frozen buffer falls exactly 1536 for one cobblestone (target air, progress 32); LG's unfitted 1280 in the same run is the differential |
+| laser arm redstone gate, direct signal | tested | LJ: redstone block beside the arm holds 4160 FE and progress 32 exact for 60 ticks (`redstone disabled` parsed), removal mines the second stone for exactly 1536 more |
+| laser arm redstone gate, Control Unit Addon | tested | LK: control unit beside a redstone block holds 4736 FE and progress 64 exact; removal mines at the baseline 1280 |
+| `oritech:machine_speed_addon` / `machine_redstone_addon` in the arm slot | tested | LI/LK placements and readouts; both blocks were already `tested` in slices 5/6 on other machines |
+| laser FE feed (slice 16), designator (17), mining (18) | tested (unchanged) | LA–LH green in the same run |
+| hunter mode, budding energize, yield/silk/quarry/crop/combi addons | not ported | deviation 3 remainder / deviation 5; next slice |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review
+
+## Changelog (0.2.27)
+
+> The Enderic Laser arm takes its addon: a speed addon in its slot
+> (`(-1,0,0)`) makes one firing cost and deliver 192 FE instead of 128
+> — a lone stone then needs 1504 progress and pays exactly 1,536 FE
+> over eight firings (32 carried), against the unfitted arm's 1,280 —
+> and its efficiency side raises or lowers the needed progress the same
+> way (`energyRequiredToFire` and `targetBlockEnergyNeeded[:541]`).
+> The arm is also redstone-gated both ways upstream drives it: a signal
+> beside the arm itself, or a powered Control Unit Addon in its slot,
+> holds it inert with buffer and progress untouched until the signal
+> goes. Hunter mode and budding energizing are not ported. Package
+> 448,747 B, sha256
+> `162c35389346de251594d643a11fad992471fef0a6dadea99cb93d29c770b426`.
+
+## Next slice
+
+**The laser arm's hunter mode and budding energizing — decide by
+surface first.** Gap line: slice 16 deviation 3's remainder / slice 19
+coverage (hunter mode, budding energize still not ported; the hunter
+addon makes the arm scan for living targets around its head instead of
+mining its aim — `fireAtLivingEntities`, `validTarget`,
+`hunterRange()` = `4^min(hunterAddons,3)+0.5` at `LaserArmBlockEntity.java:189-207,323-346`
+— and the `laser_accelerated` budding behaviour random-ticks the aimed
+block, `LaserArmBlockBehavior.java:111-125`). It fits the tier because
+it is the same machines shape on the same rig, but both parts first
+gate on pin surfaces the port has not used: the hunter/special addon
+blocks' content carry (jar models/textures for
+`machine_hunter_addon` and kin, outside `ADDON_BLOCKS` today), an
+entity scan with type/line-of-sight reads around a position, a damage
+path with the jar's `damageTickBase * (1/speed)` (`:510-512`), and a
+random-tick application to an arbitrary aimed block state. The
+in-game assertion that would prove the hunter part: a generator-fed
+assembled arm with a hunter addon beside a lone summoned hostile takes
+parsed health off it by the exact per-firing damage for exactly
+128 FE a firing (buffer fall exact, health read from `ctl entities`
+before/after), an out-of-range hostile untouched, and
+`SELFTEST_…` inverting the health fall fails EXIT:1; the budding part,
+if its surface opens, aims the arm at a budding amethyst cluster and
+asserts parsed growth (block state advancing only while energized).
+Absent a part → `blocked(<symbol>)` per part; the bio/fuel generator
+fallback still does not exist in this port (only the basic and lava
+generators ship), so a fully gated slice ends with the blocked
+evidence and the 0.2.27 legs green.
 

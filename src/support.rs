@@ -34,21 +34,21 @@ use crate::runtime::{
     Furnace, GENERATOR_CAPACITY, GENERATOR_MAX_EXTRACT, GRINDER_CAPACITY, GRINDER_CORE_OFFSETS,
     GRINDER_ENERGY_PER_TICK, GRINDER_MAX_INSERT, GRINDER_OUTPUTS, GRINDER_SLOTS, Generator,
     Grinder, GrinderInstall, GrinderRecipe, LASER_ARM_CAPACITY, LASER_ARM_CORE_OFFSET,
-    LASER_ARM_ENERGY_PER_TICK, LASER_ARM_MAX_INSERT, LASER_ARM_RANGE, LASER_ARM_SLOTS,
-    LAVA_CAPACITY, LAVA_CORE_OFFSET, LAVA_ENERGY_PER_TICK, LAVA_MAX_EXTRACT, LAVA_TANK, LaserFeed,
-    LavaGenRecipe, LavaGenerator, MACHINE_ENERGY_PER_TICK, PULVERIZER_CAPACITY,
-    PULVERIZER_MAX_INSERT, Pulverizer, PulverizerRecipe, REDSTONE_ADDON, REFINERY_CAPACITY,
-    REFINERY_CORE_OFFSETS, REFINERY_ENERGY_PER_TICK, REFINERY_MAX_INSERT,
-    REFINERY_MODULE_CORE_OFFSETS, REFINERY_SLOTS, REFINERY_TANK_CAPACITIES, RecipeResult, Refinery,
-    RefineryRecipe, SmeltingRecipe, Step, TankAfter, Work, addon_names, addon_settings,
-    addon_slots, after_consuming, after_draining, atomic_forge_charge, can_output,
-    centrifuge_can_run_where, centrifuge_install_where, centrifuge_output_fits, clamp_energy,
-    cooler_output_fits, core_quality, craft_plan, designator_click, efficiency_multiplier,
-    energy_usage, first_node_in_column, generator_burn_ticks, generator_output, grinder_install,
-    grinder_output_fits, insert_slot, is_fuel, laser_in_range, laser_minable, laser_mining_step,
-    laser_transfer, lava_output_targets, output_fits, processing_ticks, redstone_disables,
-    refinery_add_outputs, refinery_can_output, refinery_item_multiplier, refinery_outputs,
-    speed_multiplier, tank_matches_where,
+    LASER_ARM_MAX_INSERT, LASER_ARM_RANGE, LASER_ARM_SLOTS, LAVA_CAPACITY, LAVA_CORE_OFFSET,
+    LAVA_ENERGY_PER_TICK, LAVA_MAX_EXTRACT, LAVA_TANK, LaserFeed, LavaGenRecipe, LavaGenerator,
+    MACHINE_ENERGY_PER_TICK, PULVERIZER_CAPACITY, PULVERIZER_MAX_INSERT, Pulverizer,
+    PulverizerRecipe, REDSTONE_ADDON, REFINERY_CAPACITY, REFINERY_CORE_OFFSETS,
+    REFINERY_ENERGY_PER_TICK, REFINERY_MAX_INSERT, REFINERY_MODULE_CORE_OFFSETS, REFINERY_SLOTS,
+    REFINERY_TANK_CAPACITIES, RecipeResult, Refinery, RefineryRecipe, SmeltingRecipe, Step,
+    TankAfter, Work, addon_names, addon_settings, addon_slots, after_consuming, after_draining,
+    atomic_forge_charge, can_output, centrifuge_can_run_where, centrifuge_install_where,
+    centrifuge_output_fits, clamp_energy, cooler_output_fits, core_quality, craft_plan,
+    designator_click, efficiency_multiplier, energy_usage, first_node_in_column,
+    generator_burn_ticks, generator_output, grinder_install, grinder_output_fits, insert_slot,
+    is_fuel, laser_firing_energy, laser_in_range, laser_minable, laser_mining_step,
+    laser_redstone_disables, laser_transfer, lava_output_targets, output_fits, processing_ticks,
+    redstone_disables, refinery_add_outputs, refinery_can_output, refinery_item_multiplier,
+    refinery_outputs, speed_multiplier, tank_matches_where,
 };
 
 use crate::json::Value;
@@ -623,6 +623,21 @@ impl AddonView {
         }
     }
 
+    /// The laser arm's view. Upstream also gates the arm on a direct neighbour
+    /// signal at its own position (`LaserArmBlock.neighborChanged`), so the
+    /// field shows whenever the arm is disabled or a Control Unit Addon is
+    /// connected — the speed-addon-with-direct-signal case included.
+    pub(crate) fn of_laser(found: &[Option<&'static str>], disabled: bool) -> Self {
+        let ids = addon_ids(found);
+        let connected = found.iter().flatten().count();
+        Self {
+            names: addon_names(&ids[..connected]),
+            burst: 0,
+            burst_max: 0,
+            redstone: (disabled || found.contains(&Some(REDSTONE_ADDON))).then_some(disabled),
+        }
+    }
+
     /// The field every machine line carries: `addons speed+capacitor`, plus
     /// `burst <n>/<max>` only when a burst addon sets a maximum, plus
     /// `redstone <enabled|disabled>` only while a control unit is connected.
@@ -1187,6 +1202,10 @@ pub(crate) struct LaserArmSaved {
     /// `progress` upstream (`LaserArmBlockEntity.java:142`): FE of break
     /// progress toward the aimed block. Transient upstream, saved here.
     pub(crate) mining_progress: i32,
+    /// `redstonePowered` upstream (`LaserArmBlockEntity.java:141`, saved as
+    /// `redstone`, `:566`): while true the arm does not fire (`serverTick`,
+    /// `:161`). Saved here under the shared `oritech.redstone` key (slice 6).
+    pub(crate) redstone_disabled: bool,
     /// The assembly: assembled flag, core offset, core quality.
     pub(crate) assembly: Assembly,
 }
@@ -1209,6 +1228,7 @@ pub(crate) fn laser_arm_state(nbt: &Compound, capacity: i32) -> LaserArmSaved {
         energy: clamp_energy(read_int(nbt, KEY_ENERGY), capacity),
         target,
         mining_progress: read_int(nbt, KEY_MINING_PROGRESS).max(0),
+        redstone_disabled: redstone_state(nbt),
         assembly: multiblock_state(nbt),
     }
 }
@@ -1217,6 +1237,7 @@ pub(crate) fn laser_arm_state(nbt: &Compound, capacity: i32) -> LaserArmSaved {
 pub(crate) fn store_laser_arm(nbt: &mut Compound, saved: &LaserArmSaved) {
     write_int(nbt, KEY_ENERGY, saved.energy);
     write_int(nbt, KEY_MINING_PROGRESS, saved.mining_progress.max(0));
+    store_redstone(nbt, saved.redstone_disabled);
     match saved.target {
         Some(pos) => {
             nbt.insert(
@@ -3223,6 +3244,26 @@ pub(crate) fn tick_deep_drill(
 /// queue this tick's firing for `level_tick_post` (where the target block
 /// entity is in the world and its buffer can be written past its insert
 /// limit, the generator push's shape). The firing itself is
+/// The laser arm's redstone gate: a signal at the arm itself
+/// (`LaserArmBlock.neighborChanged`, `LaserArmBlock.java:92-102`) or a powered
+/// Control Unit Addon in its slot (`RedstoneAddonBlock.neighborChanged`,
+/// `RedstoneAddonBlock.java:54-64`) disables it (`serverTick`, `:161`). Like
+/// slice 6's gate this is re-derived from the live signal every tick, so a
+/// removed signal releases the arm at the next tick (deviation 2 there).
+fn laser_arm_disabled(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> bool {
+    let direct = level.has_neighbor_signal(host, pos);
+    let mut connected = false;
+    let mut powered = false;
+    for offset in addon_slots(LASER_ARM).iter().take(MAX_ADDON_SLOTS) {
+        let at = offset_pos(pos, *offset);
+        if block_at(host, level, at).as_deref() == Some(REDSTONE_ADDON) {
+            connected = true;
+            powered |= level.has_neighbor_signal(host, at);
+        }
+    }
+    laser_redstone_disables(direct, connected, powered)
+}
+
 /// [`fire_lasers`]; this tick only decides that one is due.
 pub(crate) fn tick_laser_arm(
     host: &mut dyn ServerHost,
@@ -3238,12 +3279,18 @@ pub(crate) fn tick_laser_arm(
     let before = laser_arm_state(nbt, LASER_ARM_CAPACITY);
     let mut saved = before.clone();
     recheck_cores(&*host, level, pos, &mut saved.assembly);
+    let found = connected_addons(&*host, level, LASER_ARM, pos);
+    let addons = gathered(&found);
+    let firing = laser_firing_energy(addons.speed);
+    saved.redstone_disabled = laser_arm_disabled(&*host, level, pos);
     // `serverTick` (`LaserArmBlockEntity.java:157-171`): an unassembled arm
-    // returns, and an assembled one fires only with a firing's worth stored.
+    // returns, a redstone-disabled one holds (`:161`), and an assembled one
+    // fires only with one firing's worth stored — 192 under a speed addon.
     // The firing waits for `level_tick_post` (`fire_lasers`).
     if saved.assembly.assembled
+        && !saved.redstone_disabled
         && saved.target.is_some()
-        && saved.energy >= LASER_ARM_ENERGY_PER_TICK
+        && saved.energy >= firing
     {
         queue_laser(level, pos);
     }
@@ -3576,6 +3623,7 @@ fn mine_block(
     saved: &mut LaserArmSaved,
     target: [i32; 3],
     target_name: &str,
+    addons: &Addons,
 ) {
     let Some(state) = level.block_state(&*host, target) else {
         return;
@@ -3587,10 +3635,15 @@ fn mine_block(
     let Some(hardness) = hardness else {
         return;
     };
-    let reached = saved
-        .mining_progress
-        .saturating_add(LASER_ARM_ENERGY_PER_TICK);
-    let step = laser_mining_step(saved.mining_progress, hardness, saved.energy);
+    let firing = laser_firing_energy(addons.speed);
+    let reached = saved.mining_progress.saturating_add(firing.max(0));
+    let step = laser_mining_step(
+        saved.mining_progress,
+        hardness,
+        saved.energy,
+        firing,
+        addons.efficiency,
+    );
     if step.cost == 0 {
         return;
     }
@@ -3696,6 +3749,14 @@ fn fire_lasers(host: &mut dyn ServerHost, level: LevelRef, arms: Vec<[i32; 3]>) 
         if !saved.assembly.assembled {
             continue;
         }
+        // Re-derived here as well as in the arm's tick: a signal that landed
+        // after the firing queued must not be spent on.
+        if laser_arm_disabled(&*host, level, pos) {
+            continue;
+        }
+        let found = connected_addons(&*host, level, LASER_ARM, pos);
+        let addons = gathered(&found);
+        let firing = laser_firing_energy(addons.speed);
         let Some(target) = saved.target else {
             continue;
         };
@@ -3713,7 +3774,15 @@ fn fire_lasers(host: &mut dyn ServerHost, level: LevelRef, arms: Vec<[i32; 3]>) 
         let Some(buffer) = battery(&target_name) else {
             // No FE buffer to feed: upstream falls through to block breaking
             // (`LaserArmBlockBehavior.java:50-53`) — slice 18.
-            mine_block(host, level, &entity, &mut saved, target, &target_name);
+            mine_block(
+                host,
+                level,
+                &entity,
+                &mut saved,
+                target,
+                &target_name,
+                &addons,
+            );
             continue;
         };
         // The two registered consumers take the firing past their limits
@@ -3737,6 +3806,7 @@ fn fire_lasers(host: &mut dyn ServerHost, level: LevelRef, arms: Vec<[i32; 3]>) 
             buffer.capacity,
             buffer.max_insert,
             feed,
+            firing,
         );
         if moved == 0 {
             continue;
@@ -4756,7 +4826,10 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                         .unwrap_or([None; LASER_ARM_SLOTS]),
                 },
                 LASER_ARM_CAPACITY,
-                &AddonView::of(&[], Burst::default(), 0, false),
+                &AddonView::of_laser(
+                    &connected_addons(&*host, level, LASER_ARM, pos),
+                    saved.redstone_disabled,
+                ),
                 time,
             ))
         }
@@ -8208,6 +8281,7 @@ mod tests {
             energy: 1280,
             target: Some([36, 100, 18]),
             mining_progress: 26,
+            redstone_disabled: false,
             assembly: Assembly {
                 assembled: true,
                 cores: vec![LASER_ARM_CORE_OFFSET],
@@ -8231,6 +8305,7 @@ mod tests {
             energy: 1280,
             target: Some([36, 100, 18]),
             mining_progress: 26,
+            redstone_disabled: false,
             assembly: Assembly {
                 assembled: true,
                 cores: vec![LASER_ARM_CORE_OFFSET],
@@ -8270,6 +8345,38 @@ mod tests {
             "Enderic Laser at [30, 100, 18]: 0/20000 FE, assembled no core empty quality 0, \
              target none, progress 0, slot0 empty, slot1 empty, slot2 empty, addons none, t=7"
         );
+    }
+
+    #[test]
+    fn the_laser_arms_redstone_flag_round_trips_through_its_compound() {
+        // `redstonePowered` (`LaserArmBlockEntity.java:141`, saved `:566`):
+        // saved here under the shared `oritech.redstone` byte, as slice 6.
+        let mut nbt = Compound::new();
+        let mut saved = LaserArmSaved::default();
+        assert!(!saved.redstone_disabled, "a fresh arm is enabled");
+        saved.redstone_disabled = true;
+        store_laser_arm(&mut nbt, &saved);
+        assert!(
+            laser_arm_state(&nbt, LASER_ARM_CAPACITY).redstone_disabled,
+            "the flag reads back"
+        );
+        assert_eq!(nbt.get(&KEY_REDSTONE.into()), Some(&Tag::Byte(1)));
+    }
+
+    #[test]
+    fn the_laser_view_prints_its_gate_when_disabled_or_a_control_unit_is_connected() {
+        let speed = AddonView::of_laser(&[Some(SPEED_ADDON)], true);
+        assert_eq!(speed.text(), "addons speed redstone disabled");
+        let direct = AddonView::of_laser(&[None], true);
+        assert_eq!(
+            direct.text(),
+            "addons none redstone disabled",
+            "a direct signal disables with no addon connected"
+        );
+        let calm = AddonView::of_laser(&[Some(REDSTONE_ADDON)], false);
+        assert_eq!(calm.text(), "addons redstone redstone enabled");
+        let plain = AddonView::of_laser(&[None], false);
+        assert_eq!(plain.text(), "addons none");
     }
 
     // Slice 17: the target designator (`oritech:target_designator`)
