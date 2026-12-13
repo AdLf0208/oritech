@@ -24,11 +24,12 @@ mod json;
 mod support;
 
 use mod_api::{
-    self, BlockEntityEvent, BlockEntityPart, BlockEntityTickEvent, BlockEntityTickReply,
-    BlockEntityTicksEvent, BlockPart, Command, CommandArgumentValue, ComponentTypesEvent, Compound,
-    Flow, Hooks, Host, HostSide, InteractionResult, ItemPart, LevelSide, LevelTickPostEvent,
-    RegisterCommandsEvent, Registrar, RegistrationContext, RightClickBlockEvent,
-    RunModCommandEvent, ServerHost, Text, UseOnEvent, WorldLifecycleEvent,
+    self, BlockDropsEvent, BlockEntityEvent, BlockEntityPart, BlockEntityTickEvent,
+    BlockEntityTickReply, BlockEntityTicksEvent, BlockPart, Command, CommandArgumentValue,
+    ComponentTypesEvent, Compound, Flow, Hooks, Host, HostSide, InteractionResult, ItemPart,
+    LevelHost, LevelSide, LevelTickPostEvent, RegisterCommandsEvent, Registrar,
+    RegistrationContext, RightClickBlockEvent, RunModCommandEvent, ServerHost, Text, UseOnEvent,
+    WorldLifecycleEvent,
 };
 
 #[derive(Default)]
@@ -121,6 +122,10 @@ impl Hooks for Mod {
         // first keeps the two registrar borrows apart.
         let designator = registrar.item_key(support::TARGET_DESIGNATOR);
         registrar.item_part(designator, DesignatorPart);
+        // `block_drops` has no game host to name an item with, so the combi
+        // item the loot tally may be written on is resolved here.
+        let combi_item = registrar.item_key(crate::runtime::COMBI_ADDON);
+        support::note_combi_item(combi_item);
         for block in [
             support::GENERATOR,
             support::PULVERIZER,
@@ -392,6 +397,16 @@ impl Hooks for Mod {
     /// is the pre-block, cancellable route the retired bundle used).
     fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
         support::right_click(host, event)
+    }
+
+    /// A broken combi drops its stored tally on its own item, as upstream's
+    /// `oritech:nbt_block_loot_function` does: the entity's saved `data` tag
+    /// becomes the dropped stack's `oritech:addon_data` component, so the
+    /// recovered stack places like the spliced one. A plain combi stored no
+    /// tag and drops component-free.
+    fn block_drops(&self, level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {
+        support::carry_combi_loot(level, event);
+        Flow::Continue
     }
 
     /// After a level's tick: the queued generator positions hand their FE to the

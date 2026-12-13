@@ -11,11 +11,11 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use mod_api::{
-    BlockUpdateFlags, Component, ComponentId, Compound, Direction, ENERGY, FLUIDS, Flow,
-    FluidResource, FluidStack, Host, HostBlockStates, HostSide, HostTransaction, Identifier,
-    Ingredient, InteractionResult, ItemPlace, ItemResource, ItemStack, LevelRef, MobCategory,
-    ModContainer, ModEnergyBuffer, ModFluidTanks, RightClickBlockEvent, ServerHost, Tag, Text,
-    UseOnEvent, fluid_util, move_energy,
+    BlockDropsEvent, BlockUpdateFlags, Component, ComponentId, Compound, Direction, ENERGY, FLUIDS,
+    Flow, FluidResource, FluidStack, Host, HostBlockStates, HostSide, HostTransaction, Identifier,
+    Ingredient, InteractionResult, ItemKey, ItemPlace, ItemResource, ItemStack, LevelHost,
+    LevelRef, MobCategory, ModContainer, ModEnergyBuffer, ModFluidTanks, RightClickBlockEvent,
+    ServerHost, Tag, Text, UseOnEvent, fluid_util, move_energy,
 };
 
 use crate::runtime::{
@@ -5763,12 +5763,66 @@ fn combi_patch(stored: &ShrunkAddonData) -> Compound {
     patch
 }
 
+/// The tally a combi block's saved compound carries when it carries one at
+/// all: the loot rule's distinction between a spliced combi (its entity
+/// holds a decodable `data` tag, which the drop must copy onto the stack as
+/// the `oritech:addon_data` component, upstream's
+/// `oritech:nbt_block_loot_function`) and a plain combi (no tag, drops
+/// component-free). `shrunk_from_saved` alone cannot tell those apart.
+fn combi_tally_from_saved(nbt: &Compound) -> Option<ShrunkAddonData> {
+    nbt.get(&"data".into())
+        .and_then(|tag| AddonData.decode(tag))
+}
+
 /// The tally a combi block's saved compound carries; absent or malformed is
 /// the null `storedData` upstream reads as the zero tally.
 fn shrunk_from_saved(nbt: &Compound) -> ShrunkAddonData {
     nbt.get(&"data".into())
         .and_then(|tag| AddonData.decode(tag))
         .unwrap_or_default()
+}
+
+/// The combi loot rule (`data/oritech/loot_table/blocks/machine_combi_addon.json`
+/// runs `oritech:nbt_block_loot_function`): a broken combi's own item carries
+/// the tally its entity stored, as the `oritech:addon_data` component -- the
+/// same value the splicer writes on a produced stack, so the recovered stack
+/// places exactly like the produced one did. A plain combi stored no `data`
+/// tag and its drop stays component-free. The block entity's saved data is
+/// held through the `block_drops` event after a player's break removed it
+/// (`LevelHost::block_entity_data`), the break-time counterpart of the tick
+/// read in `combi_data_at`.
+/// The combi's item, resolved once in `register`: `block_drops` runs with a
+/// read-only level host, which cannot name an item by id, so the one stack
+/// the tally may be written on is resolved where a registrar is in hand
+/// (the rftoolsutility tank pattern).
+static COMBI_ITEM: std::sync::OnceLock<ItemKey> = std::sync::OnceLock::new();
+
+/// Note the combi item key `Hooks::register` resolved.
+pub(crate) fn note_combi_item(item: ItemKey) {
+    let _ = COMBI_ITEM.set(item);
+}
+
+pub(crate) fn carry_combi_loot(level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) {
+    if level.state_block(event.state) != Some(COMBI_ADDON) {
+        return;
+    }
+    let Some(entity) = event.block_entity else {
+        return;
+    };
+    let Some(saved) = level.block_entity_data(entity) else {
+        return;
+    };
+    let Some(tally) = combi_tally_from_saved(&saved) else {
+        return;
+    };
+    let Some(item) = COMBI_ITEM.get() else {
+        return;
+    };
+    for drop in event.drops.iter_mut() {
+        if drop.stack.item() == *item {
+            let _ = drop.stack.set(&AddonData, tally);
+        }
+    }
 }
 
 /// The tally stored in the combi fitted in the arm's slot, for
@@ -9298,6 +9352,29 @@ mod tests {
             shrunk_from_saved(&Compound::new()),
             ShrunkAddonData::default()
         );
+    }
+
+    #[test]
+    fn only_a_saved_combi_with_a_data_tag_carries_a_tally_to_its_drop() {
+        // The loot rule (slice 25): a combi placed from a tally-carrying
+        // stack stores its `data` tag, and breaking it must put that tally
+        // back on the dropped stack as the addon-data component. A plain
+        // combi stores nothing and drops component-free, so the carry
+        // answers `None` for an absent or malformed tag -- never the zero
+        // tally, which would dress a plain combi in a component.
+        let stored = ShrunkAddonData {
+            base: CombiBase {
+                speed: 2.0 / 3.0,
+                efficiency: 1.2,
+                ..CombiBase::default()
+            },
+            ..ShrunkAddonData::default()
+        };
+        assert_eq!(combi_tally_from_saved(&combi_patch(&stored)), Some(stored));
+        assert_eq!(combi_tally_from_saved(&Compound::new()), None);
+        let mut partial = Compound::new();
+        partial.insert("data".into(), Tag::Int(1));
+        assert_eq!(combi_tally_from_saved(&partial), None);
     }
 
     #[test]

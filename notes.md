@@ -6419,3 +6419,182 @@ cycle (`blocked(no-hunter-mode-cycle)`), the age-less crop query
 non-splicer machines (slice 23 deviation 3), the splicer GUI button
 (slice 23 deviation 1) and the bio/fuel generator fallback stand
 unchanged.
+
+## Slice 25 — combi loot data preservation (0.2.33, SDK 11cd443)
+
+**The family:** slice 22 deviation 4, taken as written — a broken combi
+keeps its tally, surface first. Pin
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins `e59da909…`, class
+`content`, tier `deep`, delivered in the **machines** shape (one drops
+hook on the existing combi block entity). Version 0.2.32 → **0.2.33**.
+No new content blocks; `carry_content.py --check` → 543 files, 0 differ.
+Gate evidence: `ports/_shared/evidence/oritech/combiloot-gate.log`.
+
+### The surface verdicts (per part, this pin)
+
+All present — no part `blocked(<symbol>)` (`combiloot-gate.log`):
+
+- **Drops route — present, two spellings.** `Hooks::block_drops(level,
+  event)` (vocab `hooks/block_drops.rs:17`) with `event.block_entity` and
+  mutable `event.drops: Vec<ItemDrop>`; and the vanilla
+  `minecraft:block_entity_data` component route ARCHITECTURE §3 records
+  (the rftoolsutility `carry_machine` precedent: `apply_components` patch
+  on the drop stack). The port writes the `oritech:addon_data` component
+  directly instead — the jar's combi loot entry runs
+  `oritech:nbt_block_loot_function`, copying the tally onto the stack as
+  that component, and the brief's assertion parses `addon_data` from the
+  picked-up inventory, which the `block_entity_data` spelling would not
+  show. The write is the splicer's proven `stack.set(&AddonData, tally)`.
+- **Break-time read — present.** `LevelHost::block_entity_data(entity)`
+  reads the saved compound held through the event after a player's break
+  removed the entity (the hook's own doc); `shrunk_from_saved`'s decode of
+  the `data` key is the same read `combi_data_at` does in tick.
+- **Pickup survival — present by type identity, proven in game (LW).**
+  `ItemDrop.stack` is the `ItemStack` the splicer writes; item-entity
+  spawn takes it as-is and pickup merges it unchanged (LW's parsed
+  inventory component is the proof).
+
+One substrate wrinkle the gate measured: `block_drops` runs on a
+read-only `LevelHost`, which cannot name an item by id (`ItemKey::id`
+needs a `Host`), so the combi item the tally may be written on is
+resolved once in `register` and cached (`COMBI_ITEM`, the rftoolsutility
+tank pattern).
+
+### What was added
+
+- `src/support.rs`: `combi_tally_from_saved` (the decodable-`data`-tag
+  distinction `shrunk_from_saved` cannot make: a plain combi stores no
+  tag and must drop component-free), `carry_combi_loot` (combi state →
+  saved data → tally → `stack.set(&AddonData, …)` on the combi drop),
+  `COMBI_ITEM`/`note_combi_item`, and one glue test
+  (`only_a_saved_combi_with_a_data_tag_carries_a_tally_to_its_drop`: the
+  spliced tally round-trips, absent and malformed tags answer `None`).
+- `src/lib.rs`: the `block_drops` hook and the registrar-side item key.
+- `tools/e2e.sh`: phase **LW** (splicer-shrunk lone Speed combi clicked
+  into the LT pulverizer, broken by hand in survival with an iron
+  pickaxe — the `iron_block` template's correct tool — picked up with
+  its `oritech:addon_data` parsed from the inventory (speed 0.6666667,
+  efficiency 1.2), the recovered stack clicked into a fresh pulverizer
+  finishing a bone in exactly 67 ticks for exactly 3,886 FE, and a plain
+  combi broken the same way dropping component-free) +
+  `SELFTEST_LOOT=1`.
+
+### Deviations (slice 25)
+
+1. **Slice 22 deviation 4 is closed.** The whole stored tally travels
+   (the component is one value), so a broken silk/yield/fluid combi
+   keeps its counters too, not only the Speed base this slice proves.
+2. **The tally is written as `addon_data`, not `block_entity_data`.**
+   Upstream's loot function copies the entity data onto the stack as the
+   addon-data component; the vanilla BE-data spelling would only
+   reappear after placement. Placement therefore reuses the proven
+   `place_addon` path unchanged.
+3. **Breaks that never build drops write nothing.** A creative break
+   fires no `block_drops` (the hook's documented player-break path is
+   the survival one the leg uses); explosions/mob breaks that do fire
+   it get the same write.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| red: 1 new glue test (`todo!()` body) | **258 passed; 1 failed** | `combiloot-test-red.log` |
+| green | **259 passed**, 0 failed | `combiloot-test-green.log` |
+| fmt + clippy (`-D warnings`) | exit 0 after rustfmt on the two sources | `combiloot-lint.log`, `combiloot-lint2.log` |
+| carry `--check` | 543 files, 0 differ | `combiloot-carry-check.log` |
+| package ×2 | byte-identical **505,636 B**, sha256 `335d9143…`, 553 entries, no `Cargo.lock` | `combiloot-package1.log`, `combiloot-package2.log` |
+| check + fits (scoped local pair, `HORIZON_SDK_BASE=…/sdk/11cd443/channel`, from the port dir) | exit 0 ×2, `11cd443 made for`, `PAIR_EXIT:0` | `combiloot-check.log` |
+| verify-sdk-package | exit 0, 553 entries, no packed Cargo.lock, tree matches | `combiloot-verify.log` |
+| launcher build | `oritech 0.2.33` compiled (`native-11cd443-1c2df9041229`); `strings liboritech.so` shows `carry_combi_loot`, `combi_tally_from_saved`, `note_combi_item`. (Offline `generate-lockfile` exited 101 again; the launcher build succeeded regardless, no tree lock left.) | `combiloot-launcher-build.log`, `combiloot-lock.log` |
+| e2e default (local slot via `build-slot.sh run --step e2e` with `BUILD_LOCAL=1`; slot compiles forwarded) | **PASS + EXIT:0** (whole scenario incl. LW; LT/LU, LS and LR green in the same run) | `e2e-combiloot-default.log` |
+| e2e `SELFTEST_LOOT=1` | **FAIL + EXIT:1** — `the recovered combi's speed is '0.6666667', expected '1.0'` at LW | `e2e-combiloot-selftest.log` |
+
+Failed attempts kept as evidence: `e2e-combiloot-default1.log` EXIT:1 —
+the fist break dropped nothing (the combi copies the `iron_block`
+template, whose correct tool is a pickaxe; the leg now breaks with an
+iron pickaxe, the rftoolsutility pattern);
+`e2e-combiloot-default2.log` / `default3.log` EXIT:1 at LS's splicer
+assembly and `default4.log` EXIT:1 at LF's look-at-block (the
+stance-lag class of slices 19–24 under a five-e2e box);
+`e2e-combiloot-default5.log` … `default8.log` EXIT:1 at LW's reuse
+click — a leftover `machine_core_2` at (36,101,18) occluded the
+north-face raycast (`no face of block [36, 100, 20] is visible from
+here: oritech:machine_core_2 at [36, 101, 18] is in the way`, named by
+the interact error in default8); the reuse rig now clears its volume
+first. Default5–7 also carry two harness defects since fixed (select by
+item left the pickaxe in hand — now select by slot index; a diagnostic
+`head -c` under `pipefail`).
+
+### In-game verdicts (0.2.33 code, `e2e-combiloot-default.log`)
+
+```
+== LW: a broken spliced Speed combi drops its tally and re-runs at 67/3886 ==
+  recovered combi components: {"oritech:addon_data":{crop_filter:0b,data:{efficiency:1.2f,energy_bonus_capacity:0L,energy_bonus_transfer:0L,extra_chambers:0,max_burst_ticks:0,speed:0.6666667f},fluid:0b,quarry_count:0,silk:0b,yield_count:0}}
+  broken by hand, the spliced combi's drop picked up carrying its tally: speed 0.6666667 efficiency 1.2 (parsed from the inventory component)
+  recovered combi in a fresh pulverizer: bone finished in exactly 67 ticks for exactly 3886 FE, minecraft:bone_meal x6 -- the tally survived break, drop and pickup
+  plain combi broken the same way: exactly one component-free combi picked up (the differential)
+PASS: … EXIT:0
+```
+
+The recovered stack's tally source is only the drop: it was clicked in
+from the hand after a survival break and a pickup, never give-entered
+with a component. LT, LU, LS and LR stay green in the same run as the
+differentials. No screenshot: the run is `--offscreen` headless parsed
+assertions, as every slice here.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| combi loot data preservation (`nbt_block_loot_function`) | tested | LW: spliced Speed combi broken by hand, dropped stack parsed from inventory (speed 0.6666667, efficiency 1.2), recovered stack in a fresh pulverizer at exactly 67 ticks / 3,886 FE; plain combi differential component-free in the same run |
+| combi tally carry rule (absent vs stored tag) | tested (unit) | `only_a_saved_combi_with_a_data_tag_carries_a_tally_to_its_drop` |
+| combi beside another addon (scan-stop ordering) | not ported | slice 24 deviation 1 (stands); next slice |
+| extender traversal on non-splicer machines | not ported | slice 23 deviation 3 (stands) |
+| splicer GUI shrink button | not ported | slice 23 deviation 1 (stands) |
+| laser arm addons/redstone (19), hunter/budding (20), special addons (21), combi (22), splicer (23), sole-combi base (24) | tested (unchanged) | LA–LQ + LR + LS + LT + LU green in the same run |
+| hunter modes `HOSTILE_NEUTRAL`/`ALL`, designator cycle | `blocked(no-hunter-mode-cycle)` | slice 20 deviation 3 stands |
+| crop filter, age-less bonemealables and modded crops | `blocked(no-bonemeal-validity-query)` | slice 21 deviation 6 stands |
+| player chestplate charging, creeper charging, hunter looting | not ported | slice 20 deviation 4 stands |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.33)
+
+> A broken Combi Addon now keeps the tally it stored. Its loot runs the
+> equivalent of upstream's nbt block loot function: the entity's saved
+> data is written back onto the dropped stack as the addon_data
+> component, so a Speed combi shrunk by the Addon Splicer, fitted in a
+> pulverizer and broken by hand, comes back as a stack carrying speed
+> 2/3 and efficiency 1.2 (parsed from the inventory) — and clicked into
+> a fresh pulverizer it finishes a bone in exactly 67 ticks for exactly
+> 3,886 FE again. A plain combi, which stored nothing, drops
+> component-free. Package 505,636 B, sha256
+> `335d9143fa83aa386a755dc28b5bec50e896900b67bf6d03821af789272cf3b8`.
+
+## Next slice
+
+**The combi scan-stop on multi-slot machines — a combi fitted beside
+another addon, surface first.** Gap line: slice 24 deviation 1
+(upstream's `getAllAddons` clears its queue at a combi,
+`MachineAddonController.java:197-201`, so a combi beside an
+earlier-scanned addon can still end sole in the result; this port
+admits the tally only when exactly one addon is connected and it is the
+combi). It fits the tier because it is the same addon gather seam
+(`sole_combi_data`/`gathered_at`) slice 24 added, with the scan-stop
+rule and its slot-order dependence as the only new logic. The in-game
+assertion that would prove it: an assembler (three addon slots) fitted
+with a splicer-produced Speed combi in one slot and a plain Speed Addon
+in another, the combi's slot scanned first — the machine runs at the
+combi's 67-tick-class figures for its recipe (the plain Speed Addon
+ignored), and with the combi in a later slot beside the plain addon the
+gather that upstream's queue-clearing produces — each against the
+sole-combi (LT) and plain-addon (AB) differentials in the same run,
+with a `SELFTEST_SCANSTOP=1` expecting the gathered (both-addons)
+figures failing EXIT:1. Absent a part → `blocked(<symbol>)` per part;
+the hunter-mode cycle (`blocked(no-hunter-mode-cycle)`), the age-less
+crop query (`blocked(no-bonemeal-validity-query)`), extender traversal
+on non-splicer machines (slice 23 deviation 3), the splicer GUI button
+(slice 23 deviation 1) and the bio/fuel generator fallback stand
+unchanged.
