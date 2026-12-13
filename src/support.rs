@@ -40,7 +40,8 @@ use crate::runtime::{
     LavaGenerator, MACHINE_ENERGY_PER_TICK, PULVERIZER_CAPACITY, PULVERIZER_MAX_INSERT, Pulverizer,
     PulverizerRecipe, QUARRY_ADDON, REDSTONE_ADDON, REFINERY_CAPACITY, REFINERY_CORE_OFFSETS,
     REFINERY_ENERGY_PER_TICK, REFINERY_MAX_INSERT, REFINERY_MODULE_CORE_OFFSETS, REFINERY_SLOTS,
-    REFINERY_TANK_CAPACITIES, RecipeResult, Refinery, RefineryRecipe, SILK_ADDON, ShrunkAddonData,
+    REFINERY_TANK_CAPACITIES, RecipeResult, Refinery, RefineryRecipe, SHRINKER_ADDON_OFFSET,
+    SHRINKER_CAPACITY, SHRINKER_CORE_OFFSETS, SHRINKER_MAX_INSERT, SILK_ADDON, ShrunkAddonData,
     SmeltingRecipe, Step, TankAfter, Work, YIELD_ADDON, addon_names, addon_settings, addon_slots,
     after_consuming, after_draining, atomic_forge_charge, can_output, centrifuge_can_run_where,
     centrifuge_install_where, centrifuge_output_fits, clamp_energy, cooler_output_fits,
@@ -50,9 +51,9 @@ use crate::runtime::{
     laser_counters, laser_crop_skips, laser_drop_enchant, laser_energize_due, laser_firing_energy,
     laser_hunter_damage_due, laser_hunter_damage_tick, laser_hunter_range, laser_in_range,
     laser_minable, laser_mining_step, laser_redstone_disables, laser_scan_distance, laser_transfer,
-    lava_output_targets, output_fits, processing_ticks, redstone_disables, refinery_add_outputs,
-    refinery_can_output, refinery_item_multiplier, refinery_outputs, speed_multiplier,
-    tank_matches_where,
+    lava_output_targets, output_fits, processing_ticks, redstone_disables, redstone_rising_edge,
+    refinery_add_outputs, refinery_can_output, refinery_item_multiplier, refinery_outputs,
+    speed_multiplier, splicer_can_shrink, splicer_connected, splicer_tally, tank_matches_where,
 };
 
 use crate::json::Value;
@@ -191,6 +192,12 @@ pub(crate) const ADDON_DATA: &str = "oritech:addon_data";
 /// The combi block entity type (`BlockEntitiesContent.COMBI_ADDON_ENTITY`):
 /// it stores the shrunk tally and never ticks.
 pub(crate) const COMBI_TYPE: &str = "combi_addon";
+/// The Addon Splicer (`BlockContent.SHRINKER_BLOCK`, jar lang "Addon
+/// Splicer") — slice 23. Its shrink spends the whole 50,000,000 FE buffer
+/// (`addonShrinkerRF`) and consumes the connected addon blocks.
+pub(crate) const SHRINKER: &str = "oritech:shrinker_block";
+/// `BlockEntitiesContent.SHRINKER_BLOCK_ENTITY` (the block entity type).
+pub(crate) const SHRINKER_TYPE: &str = "shrinker";
 
 /// The refinery's four tanks from its saved `fluids` list: entry `i` is tank
 /// `i`, clamped to that tank's capacity, `None` when empty or absent. This is
@@ -303,6 +310,10 @@ const KEY_PENDING: &str = "pendingPositions";
 /// Whether the arm's queue for its current aim was built (upstream's
 /// `pendingArea != null`; see [`LaserArmSaved::area_built`]).
 const KEY_AREA_BUILT: &str = "areaBuilt";
+/// `ShrinkerBlockEntity.wasRedstoneActive`, saved under upstream's own key
+/// (`nbt.putBoolean("redstone", …)`, `:182,193`) so the rising-edge memory
+/// survives a reload.
+const KEY_SHRINK_REDSTONE: &str = "redstone";
 
 /// The flat int list a saved queue reads back from.
 fn read_pending(nbt: &Compound) -> Vec<[i32; 3]> {
@@ -484,6 +495,9 @@ pub(crate) fn container(block: &str) -> Option<ModContainer> {
         // three slots holding what the arm mines; this slice's mined-block
         // behaviour is not ported, so no slot takes an insert on a click.
         LASER_ARM => (LASER_ARM_SLOTS, vec![], vec![0, 1, 2]),
+        // `inventory = new SimpleInventoryStorage(1, …)` (`:72`): one slot,
+        // the shrink's output only — the inputs are the connected blocks.
+        SHRINKER => (1, vec![], vec![0]),
         _ => return None,
     };
     Some(ModContainer {
@@ -527,6 +541,10 @@ pub(crate) fn battery(block: &str) -> Option<ModEnergyBuffer> {
         // extract (`DynamicEnergyStorage(capacity, insertRate, 0, …)`,
         // `LaserArmBlockEntity.java:90`).
         LASER_ARM => (LASER_ARM_CAPACITY, LASER_ARM_MAX_INSERT, 0),
+        // `addonShrinkerRF`: 50,000,000 capacity, capacity/60 insert, 0
+        // extract (`DynamicEnergyStorage(getDefaultCapacity(),
+        // getDefaultInsertRate(), 0, …)`, `:70,322-330`).
+        SHRINKER => (SHRINKER_CAPACITY, SHRINKER_MAX_INSERT, 0),
         _ => return None,
     };
     Some(ModEnergyBuffer {
@@ -1465,6 +1483,49 @@ pub(crate) fn store_refinery(nbt: &mut Compound, saved: &RefinerySaved) {
     write_string(nbt, KEY_RECIPE, &saved.machine.recipe);
     store_multiblock(nbt, &saved.assembly);
     store_tanks(nbt, &saved.tanks);
+}
+
+/// The Addon Splicer saved in a block entity's compound: its buffer, the
+/// multiblock facts (four cores), and the redstone level it last saw
+/// (`wasRedstoneActive`, upstream's `redstone` key).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct ShrinkerSaved {
+    /// The buffer (the API 142 `energy` int; upstream's long fits it).
+    pub(crate) energy: i32,
+    /// The assembly: assembled flag, core offsets, average quality.
+    pub(crate) assembly: Assembly,
+    /// The neighbour signal as of the last tick.
+    pub(crate) redstone_was: bool,
+}
+
+/// The splicer saved in a block entity's compound; a fresh one is empty.
+pub(crate) fn shrinker_state(nbt: &Compound) -> ShrinkerSaved {
+    ShrinkerSaved {
+        energy: clamp_energy(read_int(nbt, KEY_ENERGY), SHRINKER_CAPACITY),
+        assembly: multiblock_state(nbt),
+        redstone_was: read_bool(nbt, KEY_SHRINK_REDSTONE),
+    }
+}
+
+/// Write the splicer's tick result back.
+pub(crate) fn store_shrinker(nbt: &mut Compound, saved: &ShrinkerSaved) {
+    write_int(nbt, KEY_ENERGY, saved.energy);
+    store_multiblock(nbt, &saved.assembly);
+    write_bool(nbt, KEY_SHRINK_REDSTONE, saved.redstone_was);
+}
+
+/// What the readout prints about a splicer: its saved state, its cores, its
+/// one output slot and the tally that stack carries, and the connected
+/// addons' readout names.
+pub(crate) struct ShrinkerView<'a> {
+    pub(crate) saved: &'a ShrinkerSaved,
+    pub(crate) core: Option<(&'a str, i32)>,
+    pub(crate) output: Option<(&'a str, u32)>,
+    /// The output stack's `oritech:addon_data` component, when it carries one.
+    pub(crate) tally: Option<ShrunkAddonData>,
+    /// The connected addon blocks, in scan order (base slot, then the
+    /// extender's neighbours).
+    pub(crate) addons: Vec<&'static str>,
 }
 
 /// What the readout prints about a refinery: its saved state, its cores, its
@@ -3656,6 +3717,98 @@ fn finish_refinery(
     }
 }
 
+/// The splicer's connected addons in the world: their positions and block
+/// ids, through the one base slot and — with an extender in it — its six
+/// neighbours (`getNeighbors`, `MachineAddonController.java:344-351`).
+/// `quality` is the assembly's core quality, which gates the extender.
+fn splicer_scan(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    quality: f32,
+) -> (Vec<[i32; 3]>, Vec<&'static str>) {
+    let base_pos = offset_pos(pos, SHRINKER_ADDON_OFFSET);
+    let neighbour_offsets = [
+        [-1, 0, 0],
+        [1, 0, 0],
+        [0, 0, -1],
+        [0, 0, 1],
+        [0, -1, 0],
+        [0, 1, 0],
+    ];
+    let addon_at = |at: [i32; 3]| {
+        block_at(host, level, at).and_then(|id| ADDON_BLOCKS.iter().find(|b| **b == id).copied())
+    };
+    let base = addon_at(base_pos);
+    let neighbours: [Option<&'static str>; 6] =
+        std::array::from_fn(|i| addon_at(offset_pos(base_pos, neighbour_offsets[i])));
+    let link = splicer_connected(base, &neighbours, quality);
+    // The connected positions, consuming the link ids in scan order.
+    let mut owed = link.clone();
+    let mut positions = Vec::new();
+    for (at, id) in std::iter::once((base_pos, base))
+        .chain((0..6).map(|i| (offset_pos(base_pos, neighbour_offsets[i]), neighbours[i])))
+    {
+        let Some(id) = id else { continue };
+        if let Some(slot) = owed.iter().position(|candidate| *candidate == id) {
+            owed.swap_remove(slot);
+            positions.push(at);
+        }
+    }
+    (positions, link)
+}
+
+/// One server tick of the Addon Splicer (`ShrinkerBlockEntity.serverTick`,
+/// `:101-145`): a redstone rising edge at the full 50,000,000 FE buffer
+/// spends the whole capacity, makes one combi stack carrying the gathered
+/// tally in the one output slot, and consumes every connected addon block.
+/// Upstream's `doShrink` does not gate on assembly — the cores matter
+/// through the quality that admits an extender — so neither does this tick.
+pub(crate) fn tick_shrinker(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    nbt: &mut Compound,
+    items: &mut Vec<Option<ItemStack>>,
+) -> bool {
+    let resized = items.len() != 1;
+    if resized {
+        items.resize(1, None);
+    }
+    let before = shrinker_state(nbt);
+    let mut saved = before.clone();
+    recheck_cores(&*host, level, pos, &mut saved.assembly);
+    let mut fired = false;
+    if redstone_rising_edge(saved.redstone_was, level.has_neighbor_signal(&*host, pos)) {
+        let (positions, link) = splicer_scan(&*host, level, pos, saved.assembly.quality);
+        let output_empty = items.first().is_none_or(|slot| slot.is_none());
+        if splicer_can_shrink(saved.energy, link.len(), output_empty) {
+            let key = Identifier::parse(COMBI_ADDON)
+                .ok()
+                .and_then(|id| host.item_key(&id));
+            if let Some(key) = key
+                && let Some(mut stack) = ItemStack::new(key, 1)
+            {
+                let _ = stack.set(&AddonData, splicer_tally(&link));
+                if let Some(slot) = items.first_mut() {
+                    *slot = Some(stack);
+                }
+                saved.energy -= SHRINKER_CAPACITY;
+                fired = true;
+                if let Some(air) = host.block_state_id("minecraft:air") {
+                    let flags = BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS;
+                    for at in positions {
+                        let _ = level.set_block(&mut *host, at, air, flags);
+                    }
+                }
+            }
+        }
+    }
+    saved.redstone_was = level.has_neighbor_signal(&*host, pos);
+    store_shrinker(nbt, &saved);
+    resized || fired || saved != before
+}
+
 // ---------------------------------------------------------------------------
 // The generator's energy push
 // ---------------------------------------------------------------------------
@@ -4335,6 +4488,20 @@ pub(crate) fn right_click(host: HostSide<'_>, event: &mut RightClickBlockEvent<'
     }
     *event.cancellation_result = InteractionResult::Success;
     let Some(held) = click.stack.cloned() else {
+        // The splicer's output has no GUI to take it from (upstream's
+        // screen slot): an empty-hand click on a splicer holding its shrink
+        // result takes that stack into the hand, the port's recorded route
+        // for every machine interaction the GUI would have had.
+        if name == SHRINKER
+            && let Some(message) =
+                take_shrinker_output(server, level, pos, click.player, click.hand)
+        {
+            say(server, click.player, &message);
+            if let Some(line) = info_line(server, pos) {
+                say(server, click.player, &line);
+            }
+            return Flow::Cancel;
+        }
         if let Some(offsets) = core_offsets_for(&name)
             && let Some(message) = try_assemble(server, level, pos, offsets)
         {
@@ -4595,6 +4762,17 @@ pub(crate) fn right_click(host: HostSide<'_>, event: &mut RightClickBlockEvent<'
         say(server, click.player, &message);
         return Flow::Cancel;
     }
+    if name == SHRINKER {
+        // No input slot: the splicer's inputs are the connected addon
+        // blocks, its output is made, not fed. A held core or addon was
+        // already handled above (place into the ring / its one slot).
+        let held_id = held.item().id(&*server);
+        let message = format!(
+            "{held_id} has nowhere to go: the Addon Splicer takes no items (connect addon blocks, then signal it)"
+        );
+        say(server, click.player, &message);
+        return Flow::Cancel;
+    }
     if name == LASER_ARM {
         // No input slot: the arm is fed by a neighbour's FE and aimed with
         // the target designator (its own click passes through above to
@@ -4644,6 +4822,7 @@ fn core_offsets_for(block: &str) -> Option<&'static [[i32; 3]]> {
         REFINERY => Some(&REFINERY_CORE_OFFSETS),
         DEEP_DRILL => Some(&DEEP_DRILL_CORE_OFFSETS),
         LASER_ARM => Some(&[LASER_ARM_CORE_OFFSET]),
+        SHRINKER => Some(&SHRINKER_CORE_OFFSETS),
         _ => None,
     }
 }
@@ -4884,6 +5063,37 @@ fn insert_held(
         }
         Ok(taken)
     });
+}
+
+/// Take the splicer's output stack into the player's hand, in one
+/// transaction with clearing the slot, so a refused insert leaves the stack
+/// where it was made. `None` when the slot is empty. The stack travels with
+/// its components, so the combi keeps the tally it was shrunk with.
+fn take_shrinker_output(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    player: u128,
+    hand: mod_api::Hand,
+) -> Option<String> {
+    let entity = host.block_entity(level, pos)?;
+    let stack = entity.item_slot(&*host, 0).ok().flatten()?;
+    let id = stack.item().id(&*host);
+    let count = stack.count();
+    let place = ItemPlace::PlayerHand { player, hand };
+    let resource = ItemResource::of(&stack);
+    let moved = host
+        .transaction(|host, tx| -> Result<u32, ()> {
+            let put = place.insert(host, tx, &resource, count);
+            if put == 0 {
+                return Ok(0);
+            }
+            entity.set_item_slot(host, tx, 0, None).map_err(|_| ())?;
+            let _ = entity.set_changed(host);
+            Ok(put)
+        })
+        .unwrap_or(0);
+    (moved > 0).then(|| format!("took {id} x{moved} from the Addon Splicer"))
 }
 
 /// A line to the acting player's action bar, or to the command feedback when the
@@ -5205,6 +5415,29 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                 time,
             ))
         }
+        SHRINKER => {
+            let saved = shrinker_state(&nbt);
+            let core = core_view(&*host, level, pos, &saved.assembly);
+            let output = slot(0);
+            let tally = entity
+                .item_slot(&*host, 0)
+                .ok()
+                .flatten()
+                .and_then(|stack| stack.get(&AddonData));
+            let (_, link) = splicer_scan(&*host, level, pos, saved.assembly.quality);
+            Some(shrinker_line(
+                pos,
+                &ShrinkerView {
+                    saved: &saved,
+                    core: core.as_ref().map(|(id, quality)| (id.as_str(), *quality)),
+                    output: output.as_ref().map(|(id, count)| (id.as_str(), *count)),
+                    tally,
+                    addons: link,
+                },
+                SHRINKER_CAPACITY,
+                time,
+            ))
+        }
         other => Some(format!("{pos:?} is a {other}, not an Oritech machine.")),
     }
 }
@@ -5233,6 +5466,7 @@ pub(crate) fn set_energy(host: &mut dyn ServerHost, pos: [i32; 3], amount: i32) 
         REFINERY => REFINERY_CAPACITY,
         DEEP_DRILL => DEEP_DRILL_CAPACITY,
         LASER_ARM => LASER_ARM_CAPACITY,
+        SHRINKER => SHRINKER_CAPACITY,
         _ => return None,
     };
     let entity = host.block_entity(level, pos)?;
@@ -6085,6 +6319,40 @@ pub(crate) fn laser_line(
         slot_text(view.slots[1]),
         slot_text(view.slots[2]),
         addons.text(),
+    )
+}
+
+/// The splicer's line: the assembly, its one output slot with the tally the
+/// stack carries (`silk true yield 1 …`, read from the component, not from
+/// the scan), and the connected addons by their readout names.
+pub(crate) fn shrinker_line(
+    pos: [i32; 3],
+    view: &ShrinkerView<'_>,
+    capacity: i32,
+    t: i64,
+) -> String {
+    let saved = view.saved;
+    let (core, quality) = view
+        .core
+        .map_or(("empty", 0), |(id, quality)| (id, quality));
+    let tally = view.tally.map_or_else(String::new, |stored| {
+        format!(
+            " silk {} yield {} quarry {} crop {} fluid {}",
+            stored.silk, stored.yield_count, stored.quarry_count, stored.crop_filter, stored.fluid
+        )
+    });
+    format!(
+        "Addon Splicer at {pos:?}: {}/{} FE, assembled {} core {core} quality {quality}, \
+         out0 {}{tally}, addons {}, t={t}",
+        saved.energy,
+        capacity,
+        if saved.assembly.assembled {
+            "yes"
+        } else {
+            "no"
+        },
+        slot_text(view.output),
+        addon_names(&view.addons),
     )
 }
 
@@ -8023,7 +8291,7 @@ mod tests {
 
     #[test]
     fn the_fluid_addon_is_the_eighth_addon_and_gates_the_fluid_table() {
-        assert_eq!(ADDON_BLOCKS.len(), 14);
+        assert_eq!(ADDON_BLOCKS.len(), 15);
         assert_eq!(ADDON_BLOCKS[7], FLUID_ADDON);
         let settings = addon_settings(FLUID_ADDON).expect("the Fluid Addon has neutral settings");
         assert_eq!((settings.speed, settings.efficiency), (1.0, 1.0));
@@ -8987,6 +9255,79 @@ mod tests {
         assert_eq!(
             shrunk_from_saved(&Compound::new()),
             ShrunkAddonData::default()
+        );
+    }
+
+    #[test]
+    fn the_splicer_declares_one_output_slot_and_the_jars_buffer() {
+        // `SimpleInventoryStorage(1)` output only (`:72`), and
+        // `DynamicEnergyStorage(50,000,000, 833,333, 0)` (`:70,322-330`).
+        let container = container(SHRINKER).expect("the splicer declares a container");
+        assert_eq!(container.slots, 1);
+        assert_eq!(container.inputs, Vec::<usize>::new());
+        assert_eq!(container.outputs, vec![0]);
+        let energy = battery(SHRINKER).expect("the splicer declares its buffer");
+        assert_eq!(energy.capacity, 50_000_000);
+        assert_eq!(energy.max_insert, 833_333);
+        assert_eq!(energy.max_extract, 0, "the splicer gives no FE out");
+        assert_eq!(core_offsets_for(SHRINKER), Some(&SHRINKER_CORE_OFFSETS[..]));
+    }
+
+    #[test]
+    fn the_splicers_state_reads_back_from_the_compound_it_wrote() {
+        // Energy clamped to the buffer, the assembly, and the redstone
+        // level under upstream's own `redstone` key (`:182,193`).
+        let mut nbt = Compound::new();
+        let saved = ShrinkerSaved {
+            energy: 50_000_000,
+            assembly: Assembly {
+                assembled: true,
+                cores: SHRINKER_CORE_OFFSETS.to_vec(),
+                quality: 2.0,
+            },
+            redstone_was: true,
+        };
+        store_shrinker(&mut nbt, &saved);
+        assert_eq!(shrinker_state(&nbt), saved);
+        assert_eq!(nbt.get(&KEY_SHRINK_REDSTONE.into()), Some(&Tag::Byte(1)));
+        assert_eq!(shrinker_state(&Compound::new()), ShrinkerSaved::default());
+    }
+
+    #[test]
+    fn the_splicer_line_prints_its_buffer_output_tally_and_addons() {
+        // The readout the e2e asserts: the output stack, the tally its
+        // component carries, and the connected addons by name.
+        let saved = ShrinkerSaved {
+            energy: 0,
+            assembly: Assembly {
+                assembled: true,
+                cores: SHRINKER_CORE_OFFSETS.to_vec(),
+                quality: 2.0,
+            },
+            redstone_was: false,
+        };
+        let tally = ShrunkAddonData {
+            silk: true,
+            yield_count: 1,
+            ..ShrunkAddonData::default()
+        };
+        let line = shrinker_line(
+            [46, 100, 20],
+            &ShrinkerView {
+                saved: &saved,
+                core: Some(("oritech:machine_core_2", 2)),
+                output: Some((COMBI_ADDON, 1)),
+                tally: Some(tally),
+                addons: vec![crate::runtime::EXTENDER_ADDON, SILK_ADDON, YIELD_ADDON],
+            },
+            SHRINKER_CAPACITY,
+            424,
+        );
+        assert_eq!(
+            line,
+            "Addon Splicer at [46, 100, 20]: 0/50000000 FE, assembled yes core \
+             oritech:machine_core_2 quality 2, out0 oritech:machine_combi_addon x1 silk true \
+             yield 1 quarry 0 crop false fluid false, addons yield+silk+extender, t=424"
         );
     }
 

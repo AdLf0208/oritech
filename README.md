@@ -111,6 +111,13 @@ models, textures, recipes, loot, lang, tags).
   every input stays in its slot. The other 18 `atomicforge` files are inert in this package (gems,
   fluxite, duratium, Mekanism compat and the plastic-gated computing chain), so they are recorded as
   not ported rather than shipped as dead data.
+- **Addon Splicer** (`oritech:shrinker_block`) — the machine that makes the Combi Addon: a controller
+  plus **four cores** and a **50,000,000 FE** buffer. Put a **Machine Addon Extender** in its one
+  addon slot and the addons beside the extender link to it; on a **redstone rising edge** with the
+  buffer full it spends the whole charge, consumes every connected addon block and leaves one combi
+  stack carrying the spliced tally as its `oritech:addon_data` component. A Silk Touch Addon and a
+  Yield Addon shrunk together come out as one combi (silk true, yield_count 1) that mines a lone
+  stone back as `minecraft:stone` for exactly 1,280 FE in a laser arm.
 - **Using it** — right-click a generator with fuel, or a pulverizer or furnace
   with a matching item, to insert it; right-click a multiblock with a machine
   core in the hand to place the core, and with an empty hand to assemble it and

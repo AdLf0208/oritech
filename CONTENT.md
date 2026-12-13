@@ -327,3 +327,23 @@ tool-tag membership. It has no crafting recipe in the jar (the Addon
 Splicer produces it); none is invented.
 
 `carry_content.py --check` writes **529 files**, 0 differ.
+
+## Slice 23 (the Addon Splicer and the Extender; 543 total)
+
+Slice 23 adds the Addon Splicer block (`shrinker_block`, lang `Addon Splicer`):
+the jar's GeckoLib base texture `textures/block/models/shrinker_block.png`
+carried, the placeholder blockstate replaced by an authored cube model and
+item model as for the other machines, the 26.3 item definition, the
+iron-block declaration with `occludes: false`, the plain self-drop loot
+table, lang, machines-tab and tool-tag membership. Its jar crafting recipe
+(strange-matter bucket, dubios container, superconductor) names items this
+package does not declare, so it is not carried; none is invented. It also
+adds the fifteenth addon block, the Machine Addon Extender
+(`machine_extender`, lang `Machine Addon Extender`): block and item models
+byte for byte from the jar (a `cube_all` of `machine_extender.png`, no
+suffix — the carry exception for this block), the authored blockstate, item
+definition, declaration, loot, lang, tab and tags. Its crafting recipe is
+not carried (it takes items of the unported chain, as for the other special
+addons).
+
+`carry_content.py --check` writes **543 files**, 0 differ.

@@ -5977,3 +5977,257 @@ output component's silk bool failing EXIT:1. Absent a part →
 (`blocked(no-bonemeal-validity-query)`), the generic-machine combi base
 tally (slice 22 deviation 3) and the bio/fuel generator fallback stand
 unchanged.
+
+## Slice 23 — the Addon Splicer (0.2.31, SDK 11cd443)
+
+**The family:** slice 22's `## Next slice` above, taken as written — gate
+first, then the splicer producing the combi in game. Pin
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins `e59da909…`, class
+`content`, tier `deep`, delivered in the **machines** shape (multiblock
+assembly by core click, a declared container and FE buffer, a server tick
+— no GUI, as every machine here). Version 0.2.30 → **0.2.31**. Two new
+content blocks (`shrinker_block`, `machine_extender`);
+`carry_content.py --check` → 543 files, 0 differ. Gate evidence:
+`ports/_shared/evidence/oritech/splicer-gate.log`.
+
+### Upstream splicer semantics (re-derived from tree v1.2.13 `4069b6d` + jar)
+
+| Fact | Upstream file | This port |
+|---|---|---|
+| rising edge only: `serverTick` fires `doShrink` when the neighbour signal rises, storing the level every tick | `ShrinkerBlockEntity.java:101-112` | `redstone_rising_edge` + the saved `redstone` bool (upstream's own key, `:182,193`) |
+| full buffer or nothing: `amount < getDefaultCapacity()` returns; a shrink spends the whole capacity | `:116,122`; capacity = `addonShrinkerRF` default **50,000,000** (`OritechConfig.java:436`), insert = capacity/60 = **833,333** (`:327-330`) | `SHRINKER_CAPACITY` / `SHRINKER_MAX_INSERT`, `splicer_can_shrink` |
+| gates: candidate present, connected addons non-empty, inventory empty | `:120` | `splicer_can_shrink(energy, connected, output_empty)` |
+| output: one `machine_combi_addon` stack with `ADDON_DATA` = the candidate, in the one slot | `:72,125-128` | `ItemStack::set(&AddonData, splicer_tally(...))` into slot 0 |
+| consumed: every connected addon position set to air | `:130-139` | `level.set_block` to air for each scanned position |
+| tally: base from the shared gather, counts for fluid/quarry/yield/crop/silk | `:148-173` | `splicer_tally` over `Addons::gather` |
+| cores (1,0,-1),(0,0,-1),(1,0,1),(0,0,1); one base addon slot (1,0,0) | `:306-310,333-340` | `SHRINKER_CORE_OFFSETS`, `SHRINKER_ADDON_OFFSET` (unrotated, as every machine here) |
+| reach: an extender in a base slot queues its six neighbours; non-layered extenders are capped by core quality | `MachineAddonController.java:128,170-195,344-351`; `layeredExtenders` default false | `splicer_connected` (one extender level, quality ≥ 1) |
+| the block: `ShrinkerBlock`, iron copy, signal source | `BlockContent.java:175`; `ShrinkerBlock.java:21-23` | `shrinker_block`, iron template, `occludes: false` |
+| the GUI button: `onPlayerUse` packet calls `doShrink` directly | `:422-428` | not ported (deviation 1) |
+
+### The surface verdicts (per part, this pin)
+
+All present — no part `blocked(<symbol>)` (`splicer-gate.log`): the block
+entity type and tick (every machine's Part); the neighbour signal
+(`LevelRef::has_neighbor_signal`, slice 6 precedent) with the saved bool
+for the edge; the neighbour link (the fixed-slot scan plus the extender
+rule, implemented pure in `splicer_connected` over world block reads); the
+50,000,000 FE buffer as the declared int (fits: 50M < i32::MAX) with the
+`/oritech energy` prime clamping to it; the component write onto the output
+stack (`ItemStack::set`, the designator's path, slice 17; the `AddonData`
+component registered in slice 22); consuming the addons (`set_block` to
+air, click precedent — proven in game by LS); taking the output into the
+hand (`ItemPlace::PlayerHand` insert + `set_item_slot`, the `insert_held`
+pattern); content carry for both blocks through `carry_content.py`. The
+GUI shrink button is the one absent part, and it is absent by scope (no
+GUI anywhere in this port), recorded as deviation 1 — the brief's path is
+the rising edge.
+
+### What was added
+
+- `src/runtime.rs`: `EXTENDER_ADDON` (15th `ADDON_BLOCKS` entry, plain
+  settings, readout name `extender`), `SHRINKER_CAPACITY`,
+  `SHRINKER_MAX_INSERT`, `SHRINKER_CORE_OFFSETS`, `SHRINKER_ADDON_OFFSET`,
+  `redstone_rising_edge`, `splicer_connected`, `splicer_tally`,
+  `splicer_can_shrink` — six new unit tests (the jar numbers, a lone base
+  addon is the whole link, the extender links its neighbours and quality 0
+  refuses it whole, the tally counts and gathers the base, the three gates,
+  the edge truth table). The splicer's entry in `addon_slots` (its one base
+  slot, for the extender click).
+- `src/support.rs`: `SHRINKER`/`SHRINKER_TYPE`, the `redstone` saved key,
+  `ShrinkerSaved` (energy, assembly, last signal), the container (one
+  output slot) and battery (50,000,000 / 833,333 / 0) declarations,
+  `splicer_scan`, `tick_shrinker` (rising edge → full-buffer gate → spend,
+  stack with component, consume to air), `shrinker_line` (output stack and
+  its parsed tally), the `info`/`set_energy` arms, the empty-hand take in
+  `right_click`, the held-item refusal, `core_offsets_for` — three new glue
+  tests (declarations, saved round-trip, the readout line; the addon-count
+  assert 14→15).
+- `src/lib.rs`: the splicer block-entity type + ticking `ShrinkerPart`, and
+  the block in the container/battery registration list.
+- Content: `oritech:shrinker_block` (jar base texture, authored cube
+  model/blockstate/item definition, declaration, loot, lang `Addon
+  Splicer`, machines tab, tool tags) and `oritech:machine_extender` (jar
+  block/item models byte for byte, `machine_extender.png` texture — no
+  `_off` suffix upstream — authored blockstate, declaration, loot, lang
+  `Machine Addon Extender`, tab, tags). 543 files carried.
+- `tools/parse_info.py`: the splicer's line (`SILK`, `YIELD_COUNT`,
+  `QUARRY_COUNT`, `CROP_TALLY`, `FLUID_TALLY` parsed from the tally text).
+- `tools/e2e.sh`: `EXTENDER_ADDON` and `SHRINKER` in phase AA (now fifteen
+  addons), phase **LS** (prime full beside a burning generator, no-edge
+  hold, rising-edge shrink, take by hand, the produced stack clicked into a
+  fresh assembled arm, lone stone mined for exactly 1280 FE) +
+  `SELFTEST_SHRINKER=1`. LS click hardening: `ls_look` look-retries and a
+  verified-empty-hand selector (below).
+
+### Deviations (slice 23)
+
+1. **The GUI shrink button is not ported.** Upstream also fires `doShrink`
+   from its screen (`onPlayerUse`, `:422-428`); this port has no GUI, so
+   the rising edge is the only trigger, as the brief's assertion uses.
+2. **One extender level.** `getAllAddons` chains extenders (bounded by
+   core quality when `layeredExtenders` is false); this port's scan offers
+   one extender's neighbours and treats a chained extender as a plain
+   connected block. The Capacitor Addon Extender (`+2,500,000` capacity,
+   `BlockContent.java:259`) is not carried.
+3. **Traversal is splicer-local.** On any other machine an extender in a
+   slot gathers as a neutral block here; upstream's scan would extend
+   there too. Only the splicer's tick reads its neighbours' reach.
+4. **No capacity bonus on the buffer.** A capacitor in the link would grow
+   upstream's capacity (`updateEnergyContainer`); the declaration here is
+   static at 50,000,000. The gate and the spend use the default capacity
+   upstream too (`:116,122` read `getDefaultCapacity()`, not the grown
+   capacity), so the shrink arithmetic is upstream's either way.
+5. **`doShrink` has no assembled gate upstream, and neither does this
+   tick.** The cores matter through the quality that admits an extender
+   (`(int) quality` iterations, so quality 0 refuses the extender whole —
+   unit-pinned). The scenario assembles the splicer (four tier-2 cores)
+   before signalling, as the brief's assertion describes.
+6. **Taking the output is an empty-hand click.** Upstream takes the stack
+   from its screen slot; every machine interaction the GUI would have had
+   is a click here (deviation recorded in slice 1 for inserts). The take
+   and the slot clear are one transaction, so a refused insert leaves the
+   stack in the splicer.
+7. **The full prime is a harness fill.** 50,000,000 FE at the generator's
+   256 FE a tick is 195,313 ticks; the leg primes the buffer full through
+   `/oritech energy` beside a burning generator (the fill every primed leg
+   here uses) and asserts the no-edge hold at exactly 50,000,000 before
+   signalling. The spend-all arithmetic is unit-pinned
+   (`splicer_can_shrink`) and read back in game as the buffer far below
+   capacity after the edge.
+8. **Slice 22 deviations 2–5 stand** (first-and-only by construction on
+   the arm, generic-machine base data stored-but-unused, combi loot data
+   loss, the `_on`/`ADDON_USED` model gap). The splicer's own crafting
+   recipe is not carried (strange-matter bucket, dubios container and
+   superconductor are unported items), as for the other machines here.
+
+## Upstream defects fixed (0.2.31)
+
+None found in the splicer. Its `currentCandidate == null` gate (`:120`) is
+dead upstream (the field is initialised `:92` and the empty-scan branch
+sets the zero tally `:151-154`), so the port's gates are the other three;
+the dead check changes nothing a player can observe.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| red: 6 new runtime tests (`todo!()` bodies; the support addon-count assert the sixth failure) | **245 passed; 6 failed** | `splicer-test-red.log` |
+| green: runtime (the extender-at-quality-0 case failed first — upstream skips the refused extender whole, and the fn now does) | **250 passed; 1 failed** → **251 passed** | `splicer-test-green1.log`, `splicer-test-green2.log` |
+| green: glue (declarations, saved round-trip, readout line) | **254 passed**, 0 failed | `splicer-test-green.log` |
+| fmt + clippy (`-D warnings`) | exit 0 after rustfmt on the three sources and three fixes (an unused import, a redundant closure, a bool assert) | `splicer-clippy1.log`, `splicer-clippy2.log` |
+| carry `--check` | 543 files, 0 differ (was 529; +14) | `splicer-carry-check.log` |
+| package ×2 (e2e bytes) | byte-identical **500,810 B**, sha256 `8b2fdfb4…`, 553 entries, no `Cargo.lock` | `splicer-package1.log`, `splicer-package2.log` |
+| package ×2 (delivered, after the README bullet) | byte-identical **501,083 B**, sha256 `4bd1772a…`, 553 entries | `splicer-package3.log`, `splicer-package4.log` |
+| check + fits (scoped local pair, `HORIZON_SDK_BASE=…/sdk/11cd443/channel`; slot compiles left `BUILD_LOCAL` unset and forwarded) | exit 0 ×2, `11cd443 made for`, `PAIR_EXIT:0` | `splicer-check.log` |
+| verify-sdk-package | exit 0, 553 entries, no packed `Cargo.lock`, tree matches | `splicer-verify.log` |
+| launcher build | `oritech 0.2.31` compiled; `strings` on the built `liboritech.so` shows the splicer symbols | `splicer-launcher-build.log` |
+| e2e default (local slot via `build-slot.sh run --step e2e` with `BUILD_LOCAL=1`; slot compiles forwarded) | **PASS + EXIT:0** (whole scenario, LR + LS included) | `splicer-e2e-default12.log` |
+| e2e `SELFTEST_SHRINKER=1` | **FAIL + EXIT:1** — `SILK is 'true', expected 'false'` at LS, EXIT:1 | `splicer-e2e-selftest.log` |
+
+Failed attempts kept as evidence (all harness defects under full-box load,
+no port defect): `splicer-e2e-default.log` EXIT:1 at LS's arm click
+(`arm2_assemble`'s inventory clear deleted the carried produced stack —
+the scenario now assembles the arm before the take, at offset cells);
+`splicer-e2e-default3.log` EXIT:1 at the same assembly (the rig put the
+arm's core above it; `LASER_ARM_CORE_OFFSET` is east `[1,0,0]` — the rig
+now places it east); `splicer-e2e-default7.log` EXIT:1 likewise (a
+select-an-empty-slot variant that never fired the assembly, measured with
+interact replies ok:true and the combi visible in slot 0 with its
+component intact — production and take were already proven there);
+`splicer-e2e-default2.log`, `default4.log`, `default5.log`, `default9.log`
+EXIT:1 at LF's look-at-block (the stance-lag class of slices 19–22);
+`splicer-e2e-default6.log` EXIT:1 at the splicer assembly click (a single
+look under load; LS clicks now use `ls_look` look-retries);
+`splicer-e2e-default10.log` / `default11.log` EXIT:1 at the arm assembly
+(the empty-slot helper searched a sparse hotbar JSON wrongly, and the rig
+core then sat in the wrong cell — both fixed, the helper now derives
+emptiness from absent slot indices and verifies the selection).
+
+### In-game verdicts (0.2.31 code, `splicer-e2e-default12.log`)
+
+```
+== LS: the Addon Splicer shrinks connected addons into a combi ==
+  Addon Splicer at [46, 100, 20]: 50000000/50000000 FE, assembled yes core oritech:machine_core_2+oritech:machine_core_2+oritech:machine_core_2+oritech:machine_core_2 quality 2, out0 empty, addons yield+silk+extender, t=…
+  primed full beside the burning generator, no signal yet: buffer exact, output empty, every addon standing
+  Addon Splicer at [46, 100, 20]: 2496/50000000 FE, …, out0 oritech:machine_combi_addon x1 silk true yield 1 quarry 0 crop false fluid false, addons none, …
+  shrunk on the rising edge: out0 oritech:machine_combi_addon x1 silk true yield 1 (parsed from its component), extender+silk+yield consumed to air, buffer 2496 FE after spending the full 50000000
+  took the produced combi stack by hand (splicer slot empty again)
+  produced combi in a fresh arm: lone stone mined back as minecraft:stone x1 for exactly 1280 FE, progress 26 carried -- the shrunk tally travelled on the stack
+PASS: … EXIT:0                                    (splicer-e2e-default12.log)
+```
+
+The produced stack's component was also read back from the player
+inventory in the failed attempt logs (`oritech:addon_data` with `silk:1b`,
+`yield_count:1` on the carried stack, `splicer-e2e-default7.log`), and the
+laser leg is the behavioural proof: the fresh arm's only tally source is
+that stack, and it mined the stone back as stone for exactly 1280 FE.
+Fail-capable by the no-edge hold (full buffer, addons standing, output
+empty), by `SELFTEST_SHRINKER=1` inverting the parsed silk bool, and
+against LR's give-entered combi in the same run. No screenshot: the run
+is `--offscreen` headless parsed assertions, as every slice here.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `oritech:shrinker_block` (Addon Splicer) | tested | LS: four cores by setblock + assembly click, prime held exact at 50,000,000 FE with no edge, rising-edge shrink consumed all three connected blocks, output parsed (silk true, yield 1) |
+| `oritech:machine_extender` | tested | AA places and reads it back; LS places it by click in the splicer's base slot and it links silk+yield |
+| splicer production → combi component → laser counters | tested | LS: the produced stack (not a give) clicked into a fresh arm mines the lone stone as `minecraft:stone x1` for exactly 1280 FE, progress 26 |
+| splicer tally counts (fluid/quarry/crop) | tested (unit) | `the_tally_counts_the_special_addons_and_gathers_the_base` (fluid and crop true, quarry counts, speed folds into the base); in game the zero counts parse exact in LS |
+| extender quality gate | tested (unit) | `an_extender_in_the_base_slot_links_its_neighbours` (quality 0 refuses the extender whole) |
+| Addon Splicer GUI button (`onPlayerUse`) | not ported | deviation 1 |
+| chained extenders, Capacitor Addon Extender | not ported | deviation 2 |
+| extender traversal on non-splicer machines | not ported | deviation 3 |
+| splicer crafting recipe | not ported | deviation 8 (unported ingredients) |
+| generic-machine sole-combi base data, centrifuge fluid-combi | not ported | slice 22 deviation 3 (stands) |
+| combi loot data preservation (`nbt_block_loot_function`) | not ported | slice 22 deviation 4 (stands) |
+| laser arm addons/redstone (19), hunter/budding (20), special addons (21), combi (22) | tested (unchanged) | LA–LQ + LR green in the same run |
+| hunter modes `HOSTILE_NEUTRAL`/`ALL`, designator cycle | `blocked(no-hunter-mode-cycle)` | slice 20 deviation 3 stands |
+| crop filter, age-less bonemealables and modded crops | `blocked(no-bonemeal-validity-query)` | slice 21 deviation 6 stands |
+| player chestplate charging, creeper charging, hunter looting | not ported | slice 20 deviation 4 stands |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.31)
+
+> The Addon Splicer now produces the Combi Addon instead of it arriving by
+> give. A controller plus four cores and a 50,000,000 FE buffer, fed beside
+> a burning generator: put a Machine Addon Extender in its one addon slot
+> and the addons beside the extender link to it. On a redstone rising edge
+> with the buffer full, the splicer spends the whole charge, consumes
+> every connected addon block to air and leaves one combi stack in its
+> output slot carrying the spliced tally as its addon_data component. A
+> Silk Touch Addon and a Yield Addon shrunk together come out as one combi
+> (silk true, yield_count 1) which, taken by hand into a fresh laser arm,
+> mines a lone stone back as minecraft:stone for exactly 1280 FE. The
+> extender's reach is one level here, and on machines other than the
+> splicer it gathers as a neutral block. Package 501,083 B, sha256
+> `4bd1772a7f2d945aca93b49203bcdb835a4758ab99b4d6d6cc4427c6f3c2036a`.
+
+## Next slice
+
+**The generic-machine sole-combi base data — apply the stored tally on
+machines, surface first.** Gap line: slice 22 deviation 3 (the combi's
+`CombiBase` — speed, efficiency, added capacity/insert, chambers, burst
+ticks — is decoded and persisted but only the laser arm's four counters
+consume it; upstream's sole-combi gather takes `CombiAddonEntity.
+getBaseData()` as the whole machine tally, `MachineAddonController.java:
+197-222`, and the centrifuge's fluid switch from the tally's fluid bool).
+It fits the tier because it is the same addon scan every machine already
+runs each tick (`gathered`/`connected_addons`), with the sole-combi rule
+added at that one seam. The in-game assertion that would prove it: a
+pulverizer with one spliced combi alone in its slot — the stack produced
+by the splicer from a Speed Addon, carrying base speed 2/3 — finishes a
+bone in exactly 67 ticks for exactly 3,216 FE (48 FE a tick at speed
+2/3) against the plain machine's 100 ticks and 3,200 FE in the same run,
+with `SELFTEST_COMBIBASE=1` expecting the plain 100-tick figure failing
+EXIT:1; and a centrifuge with a fluid-carrying combi alone in its slot
+runs the 250 mB water clay recipe without a Fluid Addon block fitted.
+Absent a part → `blocked(<symbol>)` per part; the hunter-mode cycle
+(`blocked(no-hunter-mode-cycle)`), the age-less crop query
+(`blocked(no-bonemeal-validity-query)`), the combi loot data preservation
+(slice 22 deviation 4), the splicer GUI button (slice 23 deviation 1) and
+the bio/fuel generator fallback stand unchanged.

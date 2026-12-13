@@ -66,6 +66,13 @@ FIELDS = (
     "BURST_MAX",
     "REDSTONE",
     "T",
+    # Slice 23: the splicer's output tally, read from the combi stack's
+    # `oritech:addon_data` component (`silk true yield 1 quarry 0 …`).
+    "SILK",
+    "YIELD_COUNT",
+    "QUARRY_COUNT",
+    "CROP_TALLY",
+    "FLUID_TALLY",
 )
 
 # Slice 5: every upgradable machine's line ends `addons <names>` and, only when a
@@ -225,6 +232,19 @@ FOUNDRY = re.compile(
     r"out0 (?P<OUT0>.+?), " + ADDON_FIELD
 )
 
+# Slice 23: the Addon Splicer's line carries the assembly, its one output
+# slot and — when the stack carries one — the tally parsed from its
+# `oritech:addon_data` component.
+SHRINKER = re.compile(
+    r"^Addon Splicer at \[(?P<POS>[^\]]+)\]: "
+    r"(?P<ENERGY>\d+)/(?P<CAPACITY>\d+) FE, "
+    r"assembled (?P<ASSEMBLED>yes|no) core (?P<CORE>.+?) quality (?P<QUALITY>-?\d+), "
+    r"out0 (?P<OUT0>.+?)"
+    r"(?: silk (?P<SILK>true|false) yield (?P<YIELD_COUNT>\d+) quarry (?P<QUARRY_COUNT>\d+)"
+    r" crop (?P<CROP_TALLY>true|false) fluid (?P<FLUID_TALLY>true|false))?, "
+    r"addons (?P<ADDONS>[^\s,]+?), t=(?P<T>\d+)$"
+)
+
 
 def main(argv: list[str]) -> int:
     line = " ".join(argv).strip()
@@ -242,6 +262,7 @@ def main(argv: list[str]) -> int:
         ("refinery", REFINERY),
         ("drill", DRILL),
         ("laser", LASER),
+        ("shrinker", SHRINKER),
         ("fluid", FLUID),
         ("slot", SLOT),
     ):

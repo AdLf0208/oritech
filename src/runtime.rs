@@ -1095,8 +1095,11 @@ pub const CROP_FILTER_ADDON: &str = "oritech:crop_filter_addon";
 /// reads as all four special counters at once (`:497-502`).
 pub const COMBI_ADDON: &str = "oritech:machine_combi_addon";
 
-/// The fourteen default addon blocks, in the order the readout names them.
-pub const ADDON_BLOCKS: [&str; 14] = [
+/// The fifteen addon blocks, in the order the readout names them. The
+/// extender (slice 23) is scanned like the others; on a machine other than
+/// the splicer its multiplications are the neutral default and only the
+/// splicer's link reads its reach.
+pub const ADDON_BLOCKS: [&str; 15] = [
     SPEED_ADDON,
     EFFICIENCY_ADDON,
     PROCESSING_ADDON,
@@ -1111,6 +1114,7 @@ pub const ADDON_BLOCKS: [&str; 14] = [
     SILK_ADDON,
     CROP_FILTER_ADDON,
     COMBI_ADDON,
+    EXTENDER_ADDON,
 ];
 
 /// `OritechConfig.addonConfig.burstAddonSpeedMultiplier`: a charged burst addon
@@ -1207,6 +1211,9 @@ pub fn addon_settings(block: &str) -> Option<AddonSettings> {
         // `BlockContent.MACHINE_COMBI_ADDON` (`:268`) registers with the
         // default settings too; its stored tally is what a machine reads.
         COMBI_ADDON => PLAIN,
+        // `BlockContent.MACHINE_EXTENDER` (`:258`): default settings with the
+        // extender flag — neutral numbers, reach only.
+        EXTENDER_ADDON => PLAIN,
         _ => return None,
     };
     Some(settings)
@@ -1333,6 +1340,10 @@ pub fn addon_slots(block: &str) -> &'static [[i32; 3]] {
         "oritech:centrifuge_block" => &[[0, 0, -1], [0, 0, 1]],
         "oritech:foundry_block" => &[[0, 0, -1], [0, 0, 2]],
         "oritech:laser_arm_block" => &[LASER_ARM_ADDON_OFFSET],
+        // `ShrinkerBlockEntity.getAddonSlots` (`:306-310`): the one base
+        // slot an extender can be clicked into; its neighbours are offered
+        // by the extender rule in `splicer_connected`, not here.
+        "oritech:shrinker_block" => &[SHRINKER_ADDON_OFFSET],
         _ => &[],
     }
 }
@@ -1356,6 +1367,7 @@ pub fn addon_names(blocks: &[&str]) -> String {
         "silk",
         "crop",
         "combi",
+        "extender",
     ];
     let names: Vec<&str> = ADDON_BLOCKS
         .iter()
@@ -3665,6 +3677,113 @@ pub fn laser_counters(
             silk_touch,
         },
     }
+}
+
+// ---------------------------------------------------------------------------
+// Slice 23: the Addon Splicer (ShrinkerBlockEntity)
+// ---------------------------------------------------------------------------
+
+/// `BlockContent.MACHINE_EXTENDER` (`BlockContent.java:258`): the Machine
+/// Addon Extender — default settings with `withExtender(true)`. Its own
+/// contribution is reach: an extender in a machine's base addon slot makes
+/// the scan offer its six neighbours as further slots
+/// (`MachineAddonController.getAllAddons`, `:187-195`).
+pub const EXTENDER_ADDON: &str = "oritech:machine_extender";
+
+/// `OritechConfig.addonConfig.addonShrinkerRF` (default **50,000,000**,
+/// `OritechConfig.java:436`): the splicer's buffer capacity — and the amount
+/// one shrink spends, because `doShrink` requires the buffer **full** and
+/// subtracts the whole capacity (`ShrinkerBlockEntity.java:116,122`).
+pub const SHRINKER_CAPACITY: i32 = 50_000_000;
+
+/// `getDefaultInsertRate` (`:327-330`): the capacity over 60 — **833,333**
+/// FE a tick at the shipped default.
+pub const SHRINKER_MAX_INSERT: i32 = SHRINKER_CAPACITY / 60;
+
+/// `getCorePositions` (`:333-340`): the four core offsets (no facing here).
+pub const SHRINKER_CORE_OFFSETS: [[i32; 3]; 4] = [[1, 0, -1], [0, 0, -1], [1, 0, 1], [0, 0, 1]];
+
+/// `getAddonSlots` (`:306-310`): the splicer's one base addon slot.
+pub const SHRINKER_ADDON_OFFSET: [i32; 3] = [1, 0, 0];
+
+/// `serverTick`'s edge (`ShrinkerBlockEntity.java:103-110`): a shrink starts
+/// only when the neighbour signal rises, and the previous level is stored
+/// either way, so a held signal never re-fires.
+#[must_use]
+pub fn redstone_rising_edge(was_active: bool, now_active: bool) -> bool {
+    now_active && !was_active
+}
+
+/// The addons the splicer's scan connects (`getAllAddons` over its one base
+/// slot): the base block when it is an addon, plus — when that block is an
+/// extender and the core quality allows one (`layeredExtenders` defaults
+/// false; the extender count must stay under `(int) quality`, so quality 0
+/// admits none) — the addon blocks among its six neighbours
+/// (`getNeighbors`, `MachineAddonController.java:344-351`). One extender
+/// level only; a chained extender stays a plain connected block here.
+#[must_use]
+pub fn splicer_connected(
+    base: Option<&'static str>,
+    neighbours: &[Option<&'static str>],
+    quality: f32,
+) -> Vec<&'static str> {
+    let Some(base) = base.filter(|block| ADDON_BLOCKS.contains(block)) else {
+        return Vec::new();
+    };
+    // An extender the budget refuses is skipped whole, not merely not
+    // expanded (`continue` before the entry is added, `:170-177`).
+    if base == EXTENDER_ADDON && quality < 1.0 {
+        return Vec::new();
+    }
+    let mut connected = vec![base];
+    // One extender level, and only when the iteration budget admits an
+    // extender at all: `(int) quality + 1` iterations with the extender
+    // count held under that minus one (`:128,170-177`), which needs
+    // quality >= 1. A combi in the base slot stops the scan upstream
+    // (`:197-201`); it is no extender, so it never expands here either.
+    if base == EXTENDER_ADDON && quality >= 1.0 {
+        connected.extend(
+            neighbours
+                .iter()
+                .flatten()
+                .copied()
+                .filter(|block| ADDON_BLOCKS.contains(block)),
+        );
+    }
+    connected
+}
+
+/// `gatherAddonStats`' tally (`ShrinkerBlockEntity.java:148-173`): the base
+/// data the shared gather produces over the connected blocks, plus one count
+/// per special addon kind among them. The extender counts nothing — it only
+/// extends the link.
+#[must_use]
+pub fn splicer_tally(blocks: &[&str]) -> ShrunkAddonData {
+    let gathered = Addons::gather(blocks, ADDON_MODE);
+    ShrunkAddonData {
+        base: CombiBase {
+            speed: gathered.speed,
+            efficiency: gathered.efficiency,
+            capacity_bonus: i64::from(gathered.capacity_bonus),
+            insert_bonus: i64::from(gathered.insert_bonus),
+            chambers: i32::try_from(gathered.chambers).unwrap_or(i32::MAX),
+            burst_ticks: gathered.burst_ticks,
+        },
+        fluid: blocks.contains(&FLUID_ADDON),
+        quarry_count: i32::try_from(blocks.iter().filter(|b| **b == QUARRY_ADDON).count())
+            .unwrap_or(i32::MAX),
+        yield_count: i32::try_from(blocks.iter().filter(|b| **b == YIELD_ADDON).count())
+            .unwrap_or(i32::MAX),
+        crop_filter: blocks.contains(&CROP_FILTER_ADDON),
+        silk: blocks.contains(&SILK_ADDON),
+    }
+}
+
+/// `doShrink`'s gates (`:114-120`): the buffer full (the whole capacity is
+/// spent), at least one connected addon, and the one output slot empty.
+#[must_use]
+pub fn splicer_can_shrink(energy: i32, connected: usize, output_empty: bool) -> bool {
+    energy >= SHRINKER_CAPACITY && connected > 0 && output_empty
 }
 
 #[cfg(test)]
@@ -7449,5 +7568,107 @@ mod tests {
                 silk_touch: false,
             }
         );
+    }
+
+    #[test]
+    fn the_splicer_takes_the_jars_capacity_insert_and_offsets() {
+        // `addonShrinkerRF` default 50,000,000 (`OritechConfig.java:436`);
+        // insert = capacity / 60 (`ShrinkerBlockEntity.java:327-330`); four
+        // cores and one base slot (`:306-310,333-340`).
+        assert_eq!(SHRINKER_CAPACITY, 50_000_000);
+        assert_eq!(SHRINKER_MAX_INSERT, 833_333);
+        assert_eq!(SHRINKER_MAX_INSERT, SHRINKER_CAPACITY / 60);
+        assert_eq!(
+            SHRINKER_CORE_OFFSETS,
+            [[1, 0, -1], [0, 0, -1], [1, 0, 1], [0, 0, 1]]
+        );
+        assert_eq!(SHRINKER_ADDON_OFFSET, [1, 0, 0]);
+        assert!(ADDON_BLOCKS.contains(&EXTENDER_ADDON));
+        assert_eq!(addon_names(&[EXTENDER_ADDON]), "extender");
+    }
+
+    #[test]
+    fn a_lone_addon_in_the_base_slot_is_the_whole_link() {
+        // Without an extender only the base slot is offered: a Yield Addon
+        // beside the Silk Touch Addon is not connected (`getAllAddons`
+        // queues only the base slots; only an extender queues neighbours).
+        let neighbours = [Some(YIELD_ADDON), None, None, None, None, None];
+        assert_eq!(
+            splicer_connected(Some(SILK_ADDON), &neighbours, 2.0),
+            vec![SILK_ADDON]
+        );
+        assert_eq!(
+            splicer_connected(None, &neighbours, 2.0),
+            Vec::<&str>::new()
+        );
+        assert_eq!(
+            splicer_connected(Some("minecraft:stone"), &neighbours, 2.0),
+            Vec::<&str>::new()
+        );
+    }
+
+    #[test]
+    fn an_extender_in_the_base_slot_links_its_neighbours() {
+        // The brief's rig: extender in the base slot, Silk Touch on one
+        // neighbour, Yield on another (`:187-195` + `getNeighbors`). The
+        // extender is itself a connected (and consumed) addon.
+        let neighbours = [
+            Some(SILK_ADDON),
+            Some(YIELD_ADDON),
+            None,
+            Some("minecraft:stone"),
+            None,
+            Some(QUARRY_ADDON),
+        ];
+        assert_eq!(
+            splicer_connected(Some(EXTENDER_ADDON), &neighbours, 2.0),
+            vec![EXTENDER_ADDON, SILK_ADDON, YIELD_ADDON, QUARRY_ADDON]
+        );
+        // Quality 0 (no cores): `(int) quality + 1` iterations admit no
+        // extender at all (`layeredExtenders` false, `:170-177`).
+        assert_eq!(
+            splicer_connected(Some(EXTENDER_ADDON), &neighbours, 0.0),
+            Vec::<&str>::new()
+        );
+    }
+
+    #[test]
+    fn the_tally_counts_the_special_addons_and_gathers_the_base() {
+        // `gatherAddonStats` (`:148-173`): counts by block, base from the
+        // shared gather. Neutral addons keep the default base.
+        let tally = splicer_tally(&[EXTENDER_ADDON, SILK_ADDON, YIELD_ADDON]);
+        assert!(tally.silk);
+        assert_eq!(tally.yield_count, 1);
+        assert_eq!(tally.quarry_count, 0);
+        assert!(!tally.crop_filter);
+        assert!(!tally.fluid);
+        assert_eq!(tally.base, CombiBase::default());
+        // A speed addon in the link folds into the base data additively:
+        // speed 1 / (1 + (1 - 0.5)) = 2/3.
+        let sped = splicer_tally(&[SPEED_ADDON, YIELD_ADDON, YIELD_ADDON]);
+        assert_eq!(sped.yield_count, 2);
+        assert!((sped.base.speed - 2.0 / 3.0).abs() < 0.001, "{sped:?}");
+        assert!(splicer_tally(&[FLUID_ADDON, CROP_FILTER_ADDON]).fluid);
+        assert!(splicer_tally(&[FLUID_ADDON, CROP_FILTER_ADDON]).crop_filter);
+    }
+
+    #[test]
+    fn a_shrink_needs_a_full_buffer_a_link_and_an_empty_output() {
+        // `doShrink` (`:114-120`): full buffer, connected addons present,
+        // inventory empty — all three, or nothing is spent.
+        assert!(splicer_can_shrink(SHRINKER_CAPACITY, 3, true));
+        assert!(!splicer_can_shrink(SHRINKER_CAPACITY - 1, 3, true));
+        assert!(!splicer_can_shrink(SHRINKER_CAPACITY, 0, true));
+        assert!(!splicer_can_shrink(SHRINKER_CAPACITY, 3, false));
+        assert!(!splicer_can_shrink(0, 0, true));
+    }
+
+    #[test]
+    fn only_a_rising_redstone_edge_fires() {
+        // `serverTick` (`:105-110`): edge-triggered, level stored each tick.
+        assert!(!redstone_rising_edge(false, false));
+        assert!(redstone_rising_edge(false, true));
+        assert!(!redstone_rising_edge(true, true));
+        assert!(!redstone_rising_edge(true, false));
     }
 }

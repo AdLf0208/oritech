@@ -135,6 +135,7 @@ impl Hooks for Mod {
             support::REFINERY,
             support::DEEP_DRILL,
             support::LASER_ARM,
+            support::SHRINKER,
         ] {
             let key = registrar.block_key(block);
             if let Some(container) = support::container(block) {
@@ -203,6 +204,10 @@ impl Hooks for Mod {
             .block_entity_type(support::COMBI_TYPE)
             .blocks(&[crate::runtime::COMBI_ADDON])
             .build();
+        let shrinker = registrar
+            .block_entity_type(support::SHRINKER_TYPE)
+            .blocks(&[support::SHRINKER])
+            .build();
         if let Err(error) = registrar.block_entity_part(&generator, GeneratorPart) {
             context.refuse(&error.to_string());
         }
@@ -243,6 +248,9 @@ impl Hooks for Mod {
             context.refuse(&error.to_string());
         }
         if let Err(error) = registrar.block_entity_part(&combi, CombiPart) {
+            context.refuse(&error.to_string());
+        }
+        if let Err(error) = registrar.block_entity_part(&shrinker, ShrinkerPart) {
             context.refuse(&error.to_string());
         }
     }
@@ -436,6 +444,9 @@ struct DesignatorPart;
 /// The Combi Addon's block entity: it stores the spliced tally and never
 /// ticks (`CombiAddonEntity`); the connected machine reads it each tick.
 struct CombiPart;
+/// The Addon Splicer's block entity: the four-core shrinker that spends a
+/// full 50,000,000 FE buffer on a redstone rising edge (slice 23).
+struct ShrinkerPart;
 
 #[mod_api::horizon_part]
 impl BlockPart for CombiPart {}
@@ -450,6 +461,39 @@ impl BlockEntityPart for CombiPart {
         _event: &mut BlockEntityEvent<'_>,
     ) -> Option<Compound> {
         Some(Compound::new())
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for ShrinkerPart {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for ShrinkerPart {
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        Some(Compound::new())
+    }
+
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    /// One server tick: the redstone rising-edge shrink — a full buffer,
+    /// connected addons consumed, one combi stack out (`doShrink`).
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let Some(level) = support::in_place_level(host) else {
+            return;
+        };
+        let pos = event.pos;
+        let mut nbt = std::mem::take(&mut event.entity.nbt);
+        let changed = support::tick_shrinker(host, level, pos, &mut nbt, &mut event.entity.items);
+        event.entity.nbt = nbt;
+        if !changed {
+            *event.reply = BlockEntityTickReply::Unchanged;
+        }
     }
 }
 

@@ -73,6 +73,8 @@ CARRIED = [
     # Slice 16: the Enderic Laser arm's GeckoLib base texture (the jar's
     # blockstate names the same `machine_speed_addon` placeholder).
     "assets/oritech/textures/block/models/laser_arm_block.png",
+    # Slice 23: the Addon Splicer's GeckoLib base texture (same placeholder).
+    "assets/oritech/textures/block/models/shrinker_block.png",
 ]
 
 # The pulverizer recipes whose input and output both exist in this slice are the
@@ -236,6 +238,10 @@ ADDON_NAMES = {
     # `machine_combi_addon_on.png`, which BOTH its block models name (the jar
     # ships no `_off` for it).
     "machine_combi_addon": "Heart of the Machine (Addon)",
+    # Slice 23: the Machine Addon Extender (jar lang name). Its block model
+    # is a `cube_all` of `machine_extender.png` (no suffix, unlike the other
+    # addons' `_off`) -- the texture conditional in ADDON_ASSETS below.
+    "machine_extender": "Machine Addon Extender",
 }
 ADDON_ASSETS = [
     f"assets/oritech/{kind}/{path}"
@@ -245,7 +251,11 @@ ADDON_ASSETS = [
         ("models/item", f"{block}.json"),
         (
             "textures/block",
-            f"{block}_on.png" if block == "machine_combi_addon" else f"{block}_off.png",
+            f"{block}.png"
+            if block == "machine_extender"
+            else f"{block}_on.png"
+            if block == "machine_combi_addon"
+            else f"{block}_off.png",
         ),
     )
 ] + ["assets/oritech/textures/block/machine_particle_texture.png"]
@@ -600,6 +610,15 @@ BLOCKS = {
     "laser_arm_block": {
         "name": "Enderic Laser",
         "texture": "oritech:block/models/laser_arm_block",
+    },
+    # Slice 23: the Addon Splicer (jar lang `block.oritech.shrinker_block`).
+    # Its jar blockstate is the same GeckoLib placeholder, so the cube model
+    # and item model are authored here; the base texture is carried. Its own
+    # crafting recipe (strange-matter bucket, dubios container, superconductor)
+    # names items this package does not declare, so it is not carried.
+    "shrinker_block": {
+        "name": "Addon Splicer",
+        "texture": "oritech:block/models/shrinker_block",
     },
 }
 CORE_NAMES = [
