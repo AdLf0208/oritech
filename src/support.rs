@@ -29,7 +29,7 @@ use crate::runtime::{
     CentrifugeRecipe, CombiBase, Cooler, CoolerRecipe, DEEP_DRILL_CAPACITY,
     DEEP_DRILL_CORE_OFFSETS, DEEP_DRILL_ENERGY_PER_STEP, DEEP_DRILL_MAX_INSERT, DEEP_DRILL_SLOTS,
     DEEP_DRILL_STEPS_PER_ORE, DeepDrill, DeepDrillRecipe, DesignatorAction, EnergyTarget,
-    FLUID_ADDON, FOUNDRY_CAPACITY, FOUNDRY_CORE_OFFSETS, FOUNDRY_ENERGY_PER_TICK, FOUNDRY_INPUTS,
+    FOUNDRY_CAPACITY, FOUNDRY_CORE_OFFSETS, FOUNDRY_ENERGY_PER_TICK, FOUNDRY_INPUTS,
     FOUNDRY_MAX_INSERT, FOUNDRY_SLOTS, FURNACE_CAPACITY, FURNACE_ENERGY_PER_TICK,
     FURNACE_MAX_INSERT, FURNACE_SPEED, FluidInput, Foundry, FoundryRecipe, Furnace,
     GENERATOR_CAPACITY, GENERATOR_MAX_EXTRACT, GRINDER_CAPACITY, GRINDER_CORE_OFFSETS,
@@ -44,16 +44,17 @@ use crate::runtime::{
     SHRINKER_CAPACITY, SHRINKER_CORE_OFFSETS, SHRINKER_MAX_INSERT, SILK_ADDON, ShrunkAddonData,
     SmeltingRecipe, Step, TankAfter, Work, YIELD_ADDON, addon_names, addon_settings, addon_slots,
     after_consuming, after_draining, atomic_forge_charge, can_output, centrifuge_can_run_where,
-    centrifuge_install_where, centrifuge_output_fits, clamp_energy, cooler_output_fits,
-    core_quality, craft_plan, designator_click, efficiency_multiplier, energy_usage,
-    first_node_in_column, generator_burn_ticks, generator_output, grinder_install,
+    centrifuge_fluid_switch, centrifuge_install_where, centrifuge_output_fits, clamp_energy,
+    cooler_output_fits, core_quality, craft_plan, designator_click, efficiency_multiplier,
+    energy_usage, first_node_in_column, generator_burn_ticks, generator_output, grinder_install,
     grinder_output_fits, insert_slot, is_fuel, laser_accelerated, laser_area_offsets,
     laser_counters, laser_crop_skips, laser_drop_enchant, laser_energize_due, laser_firing_energy,
     laser_hunter_damage_due, laser_hunter_damage_tick, laser_hunter_range, laser_in_range,
     laser_minable, laser_mining_step, laser_redstone_disables, laser_scan_distance, laser_transfer,
     lava_output_targets, output_fits, processing_ticks, redstone_disables, redstone_rising_edge,
     refinery_add_outputs, refinery_can_output, refinery_item_multiplier, refinery_outputs,
-    speed_multiplier, splicer_can_shrink, splicer_connected, splicer_tally, tank_matches_where,
+    sole_combi_tally, speed_multiplier, splicer_can_shrink, splicer_connected, splicer_tally,
+    tank_matches_where,
 };
 
 use crate::json::Value;
@@ -668,6 +669,42 @@ fn gathered(found: &[Option<&'static str>]) -> Addons {
     let ids = addon_ids(found);
     let connected = found.iter().flatten().count();
     Addons::gather(&ids[..connected], ADDON_MODE)
+}
+
+/// The tally stored in the combi fitted in one of this machine's slots, when
+/// the combi is its only connected addon (`gatherAddonStats`' sole-combi
+/// branch, `:217-221`; the fitted combi's entity is read the way the laser
+/// arm's `combi_data_at` reads its slot). Any other fit answers `None` and
+/// the plain gather stands.
+fn sole_combi_data(
+    host: &dyn Host,
+    level: LevelRef,
+    block: &str,
+    pos: [i32; 3],
+    found: &[Option<&'static str>],
+) -> Option<ShrunkAddonData> {
+    let slot = found.iter().position(|id| *id == Some(COMBI_ADDON))?;
+    let offset = addon_slots(block).get(slot)?;
+    let entity = host.block_entity(level, offset_pos(pos, *offset))?;
+    let tally = shrunk_from_saved(&entity.data(host)?);
+    let connected: Vec<&str> = found.iter().flatten().copied().collect();
+    sole_combi_tally(&connected, Some(&tally)).copied()
+}
+
+/// The machine tally at the one seam every tick and readout shares: a sole
+/// combi's stored base whole (`CombiAddonEntity.getBaseData`), otherwise the
+/// gathered settings of the fitted blocks.
+fn gathered_at(
+    host: &dyn Host,
+    level: LevelRef,
+    block: &str,
+    pos: [i32; 3],
+    found: &[Option<&'static str>],
+) -> Addons {
+    match sole_combi_data(host, level, block, pos, found) {
+        Some(tally) => Addons::from_combi(&tally),
+        None => gathered(found),
+    }
 }
 
 /// What a readout prints about a machine's addons: their names, the burst
@@ -1740,7 +1777,7 @@ fn addon_tick(
     profile: MachineProfile,
 ) -> (Addons, f32, i32, Burst) {
     let found = connected_addons(host, level, block, pos);
-    let addons = gathered(&found);
+    let addons = gathered_at(host, level, block, pos, &found);
     let burst = burst_state(nbt).clamped(addons.burst_ticks);
     let bonus = burst.bonus();
     let speed = speed_multiplier(&addons, profile.base_speed, bonus);
@@ -1989,7 +2026,7 @@ pub(crate) fn tick_lava_generator(
     nbt: &mut Compound,
 ) -> bool {
     let found = connected_addons(&*host, level, LAVA, pos);
-    let addons = gathered(&found);
+    let addons = gathered_at(&*host, level, LAVA, pos, &found);
     let (disabled, flag_moved) = redstone_gate(&*host, level, LAVA, pos, nbt);
     let mut burst = burst_state(nbt).clamped(addons.burst_ticks);
     let before_burst = burst;
@@ -2171,9 +2208,14 @@ pub(crate) fn tick_centrifuge(
     let (addons, speed, cost, mut burst) =
         addon_tick(&*host, level, CENTRIFUGE, pos, nbt, CENTRIFUGE_PROFILE);
     let (disabled, flag_moved) = redstone_gate(&*host, level, CENTRIFUGE, pos, nbt);
-    // `hasFluidAddon`: a Fluid Addon (or a combi with one) in a machine's own
+    // `hasFluidAddon`: a Fluid Addon (or a sole combi whose stored tally
+    // carries fluid, `getAdditionalStatFromAddon` :160-164) in a machine's own
     // slot switches `getOwnRecipeType()` to the fluid table.
-    let fluid_addon = connected_addons(&*host, level, CENTRIFUGE, pos).contains(&Some(FLUID_ADDON));
+    let found = connected_addons(&*host, level, CENTRIFUGE, pos);
+    let fluid_addon = centrifuge_fluid_switch(
+        &found.iter().flatten().copied().collect::<Vec<_>>(),
+        sole_combi_data(&*host, level, CENTRIFUGE, pos, &found).as_ref(),
+    );
     let capacity = addons.capacity(CENTRIFUGE_CAPACITY);
     let before = centrifuge_state(nbt, capacity);
     let before_burst = burst;
@@ -3423,7 +3465,7 @@ pub(crate) fn tick_laser_arm(
     let mut saved = before.clone();
     recheck_cores(&*host, level, pos, &mut saved.assembly);
     let found = connected_addons(&*host, level, LASER_ARM, pos);
-    let addons = gathered(&found);
+    let addons = gathered_at(&*host, level, LASER_ARM, pos, &found);
     let firing = laser_firing_energy(addons.speed);
     saved.redstone_disabled = laser_arm_disabled(&*host, level, pos);
     // `serverTick` (`LaserArmBlockEntity.java:157-171`): an unassembled arm
@@ -4206,7 +4248,7 @@ fn fire_lasers(host: &mut dyn ServerHost, level: LevelRef, arms: Vec<[i32; 3]>) 
             continue;
         }
         let found = connected_addons(&*host, level, LASER_ARM, pos);
-        let addons = gathered(&found);
+        let addons = gathered_at(&*host, level, LASER_ARM, pos, &found);
         let firing = laser_firing_energy(addons.speed);
         // `serverTick` (`:162-163`): a hunter addon makes the arm fire at
         // living targets instead of its aimed block, aim or no aim.
@@ -5137,7 +5179,7 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
         }
         PULVERIZER => {
             let found = connected_addons(&*host, level, PULVERIZER, pos);
-            let addons = gathered(&found);
+            let addons = gathered_at(&*host, level, PULVERIZER, pos, &found);
             let burst = burst_state(&nbt).clamped(addons.burst_ticks);
             let capacity = addons.capacity(PULVERIZER_CAPACITY);
             let state = pulverizer_state(&nbt, capacity);
@@ -5160,7 +5202,7 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
         }
         FURNACE => {
             let found = connected_addons(&*host, level, FURNACE, pos);
-            let addons = gathered(&found);
+            let addons = gathered_at(&*host, level, FURNACE, pos, &found);
             let burst = burst_state(&nbt).clamped(addons.burst_ticks);
             let capacity = addons.capacity(FURNACE_CAPACITY);
             let saved = furnace_state(&nbt, capacity);
@@ -5184,7 +5226,7 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
         }
         COOLER => {
             let found = connected_addons(&*host, level, COOLER, pos);
-            let addons = gathered(&found);
+            let addons = gathered_at(&*host, level, COOLER, pos, &found);
             let burst = burst_state(&nbt).clamped(addons.burst_ticks);
             let capacity = addons.capacity(COOLER_CAPACITY);
             let saved = cooler_state(&nbt, capacity);
@@ -5204,7 +5246,7 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
         }
         LAVA => {
             let found = connected_addons(&*host, level, LAVA, pos);
-            let addons = gathered(&found);
+            let addons = gathered_at(&*host, level, LAVA, pos, &found);
             let burst = burst_state(&nbt).clamped(addons.burst_ticks);
             let capacity = addons.capacity(LAVA_CAPACITY);
             let saved = lava_state(&nbt, capacity);
@@ -5222,7 +5264,7 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
         }
         ASSEMBLER => {
             let found = connected_addons(&*host, level, ASSEMBLER, pos);
-            let addons = gathered(&found);
+            let addons = gathered_at(&*host, level, ASSEMBLER, pos, &found);
             let burst = burst_state(&nbt).clamped(addons.burst_ticks);
             let capacity = addons.capacity(ASSEMBLER_CAPACITY);
             let saved = assembler_state(&nbt, capacity);
@@ -5253,7 +5295,7 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
         }
         CENTRIFUGE => {
             let found = connected_addons(&*host, level, CENTRIFUGE, pos);
-            let addons = gathered(&found);
+            let addons = gathered_at(&*host, level, CENTRIFUGE, pos, &found);
             let burst = burst_state(&nbt).clamped(addons.burst_ticks);
             let capacity = addons.capacity(CENTRIFUGE_CAPACITY);
             let saved = centrifuge_state(&nbt, capacity);
@@ -5279,7 +5321,7 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
         }
         FOUNDRY => {
             let found = connected_addons(&*host, level, FOUNDRY, pos);
-            let addons = gathered(&found);
+            let addons = gathered_at(&*host, level, FOUNDRY, pos, &found);
             let burst = burst_state(&nbt).clamped(addons.burst_ticks);
             let capacity = addons.capacity(FOUNDRY_CAPACITY);
             let saved = foundry_state(&nbt, capacity);
@@ -5305,7 +5347,7 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
         }
         GRINDER => {
             let found = connected_addons(&*host, level, GRINDER, pos);
-            let addons = gathered(&found);
+            let addons = gathered_at(&*host, level, GRINDER, pos, &found);
             let burst = burst_state(&nbt).clamped(addons.burst_ticks);
             let capacity = addons.capacity(GRINDER_CAPACITY);
             let saved = grinder_state(&nbt, capacity);
@@ -5451,7 +5493,7 @@ pub(crate) fn set_energy(host: &mut dyn ServerHost, pos: [i32; 3], amount: i32) 
     let level = host.level(host.dimension())?;
     let name = block_at(&*host, level, pos)?;
     let found = connected_addons(&*host, level, &name, pos);
-    let addons = gathered(&found);
+    let addons = gathered_at(&*host, level, &name, pos, &found);
     let capacity = match name.as_str() {
         GENERATOR => GENERATOR_CAPACITY,
         PULVERIZER => addons.capacity(PULVERIZER_CAPACITY),
@@ -6514,7 +6556,7 @@ pub(crate) fn fluid_line(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::SPEED_ADDON;
+    use crate::runtime::{FLUID_ADDON, SPEED_ADDON};
 
     /// A test value read through the package's own reader (there is no registry dependency).
     fn json(text: &str) -> Value {

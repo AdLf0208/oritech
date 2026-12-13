@@ -3786,6 +3786,52 @@ pub fn splicer_can_shrink(energy: i32, connected: usize, output_empty: bool) -> 
     energy >= SHRINKER_CAPACITY && connected > 0 && output_empty
 }
 
+// ---------------------------------------------------------------------------
+// Slice 24: the sole-combi base data on generic machines
+// ---------------------------------------------------------------------------
+
+/// The fitted combi's tally when it is the machine's only connected addon
+/// (`MachineAddonController.gatherAddonStats`, `:217-221`): the sole-combi
+/// gather takes `CombiAddonEntity.getBaseData()` as the whole machine tally.
+/// `combi` is the tally the glue read from the fitted combi's block entity;
+/// `connected` are the addon blocks its scan found, combi included.
+#[must_use]
+pub fn sole_combi_tally<'a>(
+    connected: &[&str],
+    combi: Option<&'a ShrunkAddonData>,
+) -> Option<&'a ShrunkAddonData> {
+    (connected == [COMBI_ADDON]).then_some(combi).flatten()
+}
+
+/// The centrifuge's fluid switch (`CentrifugeBlockEntity.java:160-164`): a
+/// Fluid Addon block connected, or a sole combi whose stored tally carries
+/// the fluid flag (`CombiAddonEntity.hasFluid`, `:77-80`). `sole_combi` is
+/// the tally [`sole_combi_tally`] admitted, when one was.
+#[must_use]
+pub fn centrifuge_fluid_switch(connected: &[&str], sole_combi: Option<&ShrunkAddonData>) -> bool {
+    connected.contains(&FLUID_ADDON)
+        || sole_combi_tally(connected, sole_combi).is_some_and(|tally| tally.fluid)
+}
+
+impl Addons {
+    /// A machine's tally from a combi's stored base
+    /// (`CombiAddonEntity.getBaseData`, `:47-50`): the fields are the
+    /// `BaseAddonData` longs narrowed to this port's figures, clamped.
+    #[must_use]
+    pub fn from_combi(tally: &ShrunkAddonData) -> Self {
+        let base = &tally.base;
+        let narrowed = |value: i64| value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+        Self {
+            speed: base.speed,
+            efficiency: base.efficiency,
+            capacity_bonus: narrowed(base.capacity_bonus),
+            insert_bonus: narrowed(base.insert_bonus),
+            chambers: u32::try_from(base.chambers.max(0)).unwrap_or(u32::MAX),
+            burst_ticks: narrowed(i64::from(base.burst_ticks)),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -7568,6 +7614,98 @@ mod tests {
                 silk_touch: false,
             }
         );
+    }
+
+    #[test]
+    fn a_sole_combi_takes_the_whole_stored_base_as_the_machine_tally() {
+        // `MachineAddonController.gatherAddonStats` (:217-221): one combi alone
+        // sets the machine's whole `BaseAddonData` from `getBaseData()`. A combi
+        // spliced from one Speed Addon carries the additive gather (2/3, 1.2),
+        // so a pulverizer under it runs the plain speed addon's own arithmetic:
+        // 67 ticks at 58 FE = 3,886 FE for a bone (the brief's 3,216 drops the
+        // 1.2 efficiency; see the slice-24 gate log).
+        let tally = splicer_tally(&[SPEED_ADDON]);
+        let sole = sole_combi_tally(&[COMBI_ADDON], Some(&tally)).expect("the sole combi");
+        let addons = Addons::from_combi(sole);
+        assert!(
+            close(addons.speed, 2.0 / 3.0),
+            "the stored speed is the tally"
+        );
+        assert!(
+            close(addons.efficiency, 1.2),
+            "the stored efficiency rides along"
+        );
+        let bonus = Burst::default().bonus();
+        let speed = speed_multiplier(&addons, 1.0, bonus);
+        let cost = energy_usage(
+            MACHINE_ENERGY_PER_TICK,
+            1.0,
+            speed,
+            efficiency_multiplier(&addons, bonus),
+        );
+        assert_eq!(cost, 58, "32 x 1.2 / 0.6667 = 57.6, rounded up");
+        assert_eq!(processing_ticks(100, speed), 67, "100 x 0.6667");
+        assert_eq!(cost * 67, 3_886);
+    }
+
+    #[test]
+    fn a_combi_beside_another_addon_is_not_the_sole_tally() {
+        // The sole rule is `addons.size() == 1` (:217): any second connected
+        // addon, or a combi the scan did not read, leaves the plain gather.
+        let tally = splicer_tally(&[SPEED_ADDON]);
+        assert!(sole_combi_tally(&[COMBI_ADDON, SPEED_ADDON], Some(&tally)).is_none());
+        assert!(sole_combi_tally(&[SPEED_ADDON], Some(&tally)).is_none());
+        assert!(sole_combi_tally(&[], Some(&tally)).is_none());
+        assert!(sole_combi_tally(&[COMBI_ADDON], None).is_none());
+    }
+
+    #[test]
+    fn the_combi_base_clamps_its_long_bonuses_to_the_port_figures() {
+        // `BaseAddonData` carries longs; the port's `Addons` carries i32/u32.
+        // A spliced capacitor's +2,000,000 fits; a hand-written overflow clamps
+        // instead of wrapping, and a negative chamber count reads as none.
+        let tally = ShrunkAddonData {
+            base: CombiBase {
+                speed: 0.5,
+                efficiency: 1.0,
+                capacity_bonus: 9_000_000_000,
+                insert_bonus: -9_000_000_000,
+                chambers: -2,
+                burst_ticks: 240,
+            },
+            ..ShrunkAddonData::default()
+        };
+        let addons = Addons::from_combi(&tally);
+        assert_eq!(addons.capacity_bonus, i32::MAX);
+        assert_eq!(addons.insert_bonus, i32::MIN);
+        assert_eq!(addons.chambers, 0);
+        assert_eq!(addons.burst_ticks, 240);
+        assert_eq!(
+            Addons::from_combi(&ShrunkAddonData::default()),
+            Addons::default(),
+            "a plain combi (no component) is the neutral tally"
+        );
+    }
+
+    #[test]
+    fn centrifuge_fluid_switch_reads_a_sole_fluid_combi() {
+        // `CentrifugeBlockEntity.getAdditionalStatFromAddon` (:160-164): the
+        // Fluid Addon block, or a combi whose stored tally carries fluid.
+        let fluid_tally = ShrunkAddonData {
+            fluid: true,
+            ..ShrunkAddonData::default()
+        };
+        let dry_tally = ShrunkAddonData::default();
+        assert!(centrifuge_fluid_switch(&[COMBI_ADDON], Some(&fluid_tally)));
+        assert!(!centrifuge_fluid_switch(&[COMBI_ADDON], Some(&dry_tally)));
+        assert!(
+            !centrifuge_fluid_switch(&[COMBI_ADDON, SPEED_ADDON], Some(&fluid_tally)),
+            "only the sole combi's fluid flag switches the table"
+        );
+        // The plain Fluid Addon still switches it without any combi.
+        assert!(centrifuge_fluid_switch(&[FLUID_ADDON], None));
+        assert!(!centrifuge_fluid_switch(&[SPEED_ADDON], None));
+        assert!(!centrifuge_fluid_switch(&[], None));
     }
 
     #[test]

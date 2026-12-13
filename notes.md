@@ -6231,3 +6231,191 @@ Absent a part → `blocked(<symbol>)` per part; the hunter-mode cycle
 (`blocked(no-bonemeal-validity-query)`), the combi loot data preservation
 (slice 22 deviation 4), the splicer GUI button (slice 23 deviation 1) and
 the bio/fuel generator fallback stand unchanged.
+
+## Slice 24 — the generic-machine sole-combi base data (0.2.32, SDK 11cd443)
+
+**The family:** slice 23's `## Next slice` above, taken as written — apply
+the combi's stored `CombiBase` on generic machines, surface first. Pin
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins `e59da909…`, class
+`content`, tier `deep`, machines shape (slice 22 deviation 3, now closed
+for the sole fit). Version 0.2.31 → **0.2.32**. No new content blocks;
+`carry_content.py --check` → 543 files, 0 differ. Gate evidence:
+`ports/_shared/evidence/oritech/combibase-gate.log`.
+
+### The gate's re-derivation (one figure in the brief does not survive it)
+
+The brief and slice 23's next-slice note put the spliced-Speed-combi
+pulverizer at 67 ticks for **3,216 FE (48 a tick)**. Re-derived from the
+jar that figure drops the efficiency multiplier: the Speed Addon's
+settings are speed 0.5 / efficiency **1.2** (`BlockContent.java:246`,
+`OritechStartupConfig.java:15-21`), the splicer's gather is the additive
+one (`ShrinkerBlockEntity.java:148-172` over `MachineAddonController.java:
+233-261`), so the stored tally is speed **2/3**, efficiency **1.2**, and
+`calculateEnergyUsage` (`MachineBlockEntity.java:144-146`) is
+32 × 1.2 × 3/2 = 57.6 → **58 FE a tick**, 3,886 FE over 67 ticks — the
+plain Speed Addon's own figures, already proven by phase AB in this same
+scenario. The sole-combi leg therefore asserts combi == plain speed
+addon (67 / 3,886) against the plain machine's 100 / 3,200 (AC), and
+`SELFTEST_COMBIBASE=1` primes the plain 3,200 FE figure, which starves
+the craft unfinished (progress 55) and FAILs EXIT:1. Hand-writing a
+tally with efficiency 1.0 to hit 3,216 would have proven a component the
+splicer never writes.
+
+### Upstream semantics (re-derived from tree v1.2.13 `4069b6d` + jar)
+
+| Fact | Upstream file | This port |
+|---|---|---|
+| sole-combi gather: one combi alone → `setBaseAddonData(combi.getBaseData())` whole | `MachineAddonController.java:217-221` | `sole_combi_tally` + `Addons::from_combi` at the `gathered_at` seam |
+| stored base or the neutral default | `CombiAddonEntity.java:47-50` | `shrunk_from_saved` (zero tally when unstated) |
+| the scan stops at a combi | `MachineAddonController.java:197-201` | not modelled on multi-slot machines (deviation 1 below); the gather rule is "exactly one connected addon, and it is the combi" |
+| centrifuge fluid switch from a combi's fluid bool | `CentrifugeBlockEntity.java:160-164`, `CombiAddonEntity.java:77-80` | `centrifuge_fluid_switch` in `tick_centrifuge` |
+| laser runs the same default gather under its counters | `LaserArmBlockEntity.java:477,506-508` | `gathered_at` at both laser sites too (its LR/LS tallies are speed/efficiency neutral, so those legs are unchanged) |
+
+### What was added
+
+- `src/runtime.rs`: `sole_combi_tally`, `centrifuge_fluid_switch`,
+  `Addons::from_combi` (longs narrowed, clamped; negative chambers read
+  as none) — four new unit tests (the sole tally reproduces the plain
+  speed addon's 67 ticks / 58 FE / 3,886 FE through the pure tick; a
+  combi beside another addon is not sole; the long clamps; the fluid
+  switch reads a sole fluid combi and not a beside-one).
+- `src/support.rs`: `sole_combi_data` (the fitted combi's block-entity
+  tally, slice 22's `combi_data_at` read generalized to any machine's
+  slot) and `gathered_at`, substituted at the one seam every tick and
+  readout already shared: `addon_tick`, the lava generator's hand-rolled
+  tick, both laser sites, the eight `info` arms and `/oritech energy`.
+  `tick_centrifuge`'s fluid bool now reads `centrifuge_fluid_switch`.
+- `tools/e2e.sh`: phases **LT** (splicer shrinks a lone Speed Addon,
+  the produced stack clicked into the pulverizer: parsed `addons combi`,
+  bone in exactly 67 ticks for exactly 3,886 FE, input consumed) and
+  **LU** (splicer shrinks a lone Fluid Addon, the produced stack clicked
+  into a fresh centrifuge: parsed `fluid true`, 250 mB water + dirt →
+  exactly one clay in exactly 100 ticks for exactly 6,400 FE, tank
+  emptied) + `SELFTEST_COMBIBASE=1`.
+
+### Deviations (slice 24)
+
+1. **The scan-stop is not modelled on multi-slot machines.** Upstream's
+   `getAllAddons` clears its queue at a combi (`:197-201`), so a combi
+   found beside an earlier-scanned addon can still end sole in the
+   result list depending on scan order; this port admits the tally only
+   when exactly one addon is connected and it is the combi. On every
+   one-slot machine (the pulverizer included) the two coincide.
+2. **The declared insert rate stays the machine's own.** A combi tally's
+   `insert_bonus` feeds the tick-side capacity clamp (the slice-5
+   capacitor precedent) but the SDK's `block_energy` declaration is per
+   block; upstream resizes the live storage. Unchanged from slice 5.
+3. **Slice 22 deviation 3 is closed for the sole fit** (this slice);
+   deviations 1 (splicer production — closed slice 23), 2 (arm
+   first-and-only by construction), 4 (combi loot data loss) and 5
+   (the `_on` model) stand as recorded there. Slice 23's deviations
+   1–7 stand.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| red: 4 new runtime tests (`todo!()` bodies) | **254 passed; 4 failed** | `combibase-test-red.log` |
+| green 1 (fluid switch) | 257 passed; 1 failed — the predicate now re-checks sole itself | `combibase-test-green.log` |
+| green 2 | **258 passed**, 0 failed | `combibase-test-green2.log` |
+| fmt + clippy (`-D warnings`) | exit 0 after rustfmt on the two sources; fixes: the now-unused `FLUID_ADDON` import (moved to the test module) | `combibase-lint.log`, `combibase-lint3.log` |
+| carry `--check` | 543 files, 0 differ | `combibase-carry-check.log` |
+| package ×2 | byte-identical **503,324 B**, sha256 `a6f98be2…`, 553 entries, no `Cargo.lock` | `combibase-package1.log`, `combibase-package2.log` |
+| check + fits (scoped local pair, `HORIZON_SDK_BASE=…/sdk/11cd443/channel`, from the port dir) | exit 0 ×2, `11cd443 made for`, `PAIR_EXIT:0` | `combibase-check.log` |
+| verify-sdk-package | exit 0, 553 entries, no packed Cargo.lock, tree matches | `combibase-verify.log` |
+| launcher build | `oritech 0.2.32` compiled (`native-11cd443-13867981520c`); `strings liboritech.so` shows `sole_combi_tally`, `sole_combi_data` | `combibase-launcher-build.log` |
+| e2e default (local slot via `build-slot.sh run --step e2e` with `BUILD_LOCAL=1`; slot compiles forwarded) | **PASS + EXIT:0** (whole scenario incl. LT + LU, LS and LR green in the same run) | `e2e-combibase-default.log` |
+| e2e `SELFTEST_COMBIBASE=1` | **FAIL + EXIT:1** — `PROGRESS is '55', expected '0'` at LT (primed the plain 3,200 FE, the craft starved at 55 of 67 ticks) | `e2e-combibase-selftest.log` |
+
+The offline `cargo generate-lockfile` before the launcher build exited
+101 (no matching `bytemuck` in the offline index); the launcher build
+itself compiled and selected the package regardless (0.2.32,
+`native-11cd443-13867981520c`), and no tree `Cargo.lock` was left.
+
+### In-game verdicts (0.2.32 code, `e2e-combibase-default.log`)
+
+```
+== LT: a sole spliced Speed combi runs a pulverizer at the plain speed addon's figures ==
+  spliced a lone Speed combi: out0 oritech:machine_combi_addon x1 silk false yield 0 fluid false (parsed), the speed addon consumed to air
+  info(4,100,0): Pulverizer … progress 0 recipe oritech:pulverizer/bone, input minecraft:bone x1, out0 minecraft:bone_meal x42, …, addons combi
+  sole spliced combi: bone finished in exactly 67 ticks at 58 FE (stored speed 2/3, efficiency 1.2) for exactly 3886 FE, minecraft:bone_meal x48; AB's plain speed addon and AC's plain machine in this run are the differentials
+== LU: a sole fluid-carrying combi switches a centrifuge to its fluid table ==
+  spliced a lone fluid combi: out0 oritech:machine_combi_addon x1 fluid true (parsed), the fluid addon consumed to air
+  info(16,100,10): Centrifuge … progress 0 recipe oritech:centrifuge/fluid/clay, tank minecraft:water 250/8000 mB, input minecraft:dirt x1, …, addons combi
+  fluid combi alone: 250 mB of water and one dirt became exactly one clay in exactly 100 ticks for exactly 6400 FE, tank emptied, no Fluid Addon block fitted
+PASS: … EXIT:0
+```
+
+Both combis are splicer-produced stacks clicked in by hand (LS's take
+and select-by-item path), never give-entered: LT's tally source is the
+splicer's own gather of one Speed Addon, LU's is its fluid bool. AB, AC,
+CE, LR and LS stay green in the same run as the differentials. No
+screenshot: the run is `--offscreen` headless parsed assertions, as
+every slice here.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| generic-machine sole-combi base data (speed/efficiency) | tested | LT: spliced Speed combi alone in the pulverizer, parsed `addons combi`, bone in exactly 67 ticks / 3,886 FE, input consumed; AB/AC differentials in the same run |
+| centrifuge fluid-combi switch | tested | LU: fluid-carrying combi alone (no Fluid Addon block), recipe oritech:centrifuge/fluid/clay, clay x1 for exactly 6,400 FE, tank emptied; CE no-addon differential in the same run |
+| combi base capacity/insert/chambers/burst on generic machines | tested (unit) | `the_combi_base_clamps_its_long_bonuses_to_the_port_figures`; the fields feed the same tick paths the plain addons proved (slice 5) |
+| combi beside another addon (scan-stop ordering) | not ported | deviation 1 |
+| combi loot data preservation (`nbt_block_loot_function`) | not ported | slice 22 deviation 4 (stands); next slice |
+| extender traversal on non-splicer machines | not ported | slice 23 deviation 3 (stands) |
+| splicer GUI shrink button | not ported | slice 23 deviation 1 (stands) |
+| laser arm addons/redstone (19), hunter/budding (20), special addons (21), combi (22), splicer (23) | tested (unchanged) | LA–LQ + LR + LS green in the same run |
+| hunter modes `HOSTILE_NEUTRAL`/`ALL`, designator cycle | `blocked(no-hunter-mode-cycle)` | slice 20 deviation 3 stands |
+| crop filter, age-less bonemealables and modded crops | `blocked(no-bonemeal-validity-query)` | slice 21 deviation 6 stands |
+| player chestplate charging, creeper charging, hunter looting | not ported | slice 20 deviation 4 stands |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.32)
+
+> A combi fitted alone in a machine slot now applies its whole stored
+> tally, as upstream's sole-combi gather does. A Speed Addon shrunk by
+> the Addon Splicer comes out carrying speed 2/3 and efficiency 1.2;
+> clicked alone into a pulverizer it finishes a bone in exactly 67
+> ticks for exactly 3,886 FE, the plain speed addon's own figures,
+> against the plain machine's 100 ticks and 3,200 FE. A fluid-carrying
+> combi alone in a centrifuge switches it to the fluid recipe table:
+> 250 mB of water and one dirt make one clay in exactly 100 ticks for
+> exactly 6,400 FE with no Fluid Addon block fitted. The brief's 3,216
+> FE figure dropped the speed addon's 1.2 efficiency; the spliced tally
+> carries it, and the leg asserts the faithful 3,886. Package 503,324 B,
+> sha256 `a6f98be24e9b9e81041e2f32363e0d48f009214f84bec393073bffb9671349f6`.
+
+## Next slice
+
+**Combi loot data preservation — a broken combi keeps its tally, surface
+first.** Gap line: slice 22 deviation 4 (the jar's loot runs
+`oritech:nbt_block_loot_function`, copying the combi entity's stored
+data onto the dropped stack; this port's combi loot is the plain
+self-drop every addon here ships, so a broken data-carrying combi drops
+a plain combi and its spliced tally is lost). It fits the tier because
+it is the same component write the splicer already performs
+(`ItemStack::set` with `AddonData`, slice 23) moved to the break path,
+plus the pin's block-drops surface other ports use to carry a block
+entity's saved compound onto the dropped stack (the
+`minecraft:block_entity_data` route recorded in ARCHITECTURE §3) —
+gate each part first: the drops hook at this pin, whether the combi
+entity's saved `data` compound is readable at break time the way
+`combi_data_at` reads it in tick, and whether the dropped stack's
+component survives pickup into the inventory the way LS's taken stack
+did. The in-game assertion that would prove it: a splicer-produced
+Speed combi clicked into a pulverizer (LT's rig), the combi broken by
+hand, the dropped item picked up with its `oritech:addon_data`
+component parsed from the inventory (speed 2/3, efficiency 1.2), then
+that recovered stack clicked into a fresh pulverizer finishing a bone
+in exactly 67 ticks for exactly 3,886 FE again — with a plain combi
+broken the same way dropping a component-free stack as the
+differential, and `SELFTEST_LOOT=1` expecting the plain drop failing
+EXIT:1. Absent a part → `blocked(<symbol>)` per part; the hunter-mode
+cycle (`blocked(no-hunter-mode-cycle)`), the age-less crop query
+(`blocked(no-bonemeal-validity-query)`), extender traversal on
+non-splicer machines (slice 23 deviation 3), the splicer GUI button
+(slice 23 deviation 1) and the bio/fuel generator fallback stand
+unchanged.
