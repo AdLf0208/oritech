@@ -3806,6 +3806,18 @@ pub fn scan_stop<'a>(connected: &'a [&'a str]) -> &'a [&'a str] {
     }
 }
 
+/// Slice 29: whether the stopped scan connects a Control Unit Addon —
+/// the redstone gate's membership on a multi-slot machine. Upstream
+/// writes a controller for exactly the `getAllAddons` result
+/// (`writeAddons`, `MachineAddonController.java:273-288`), so only a
+/// control unit inside the scanned prefix can push
+/// `onRedstoneEvent`; one queued after the combi is fitted but never
+/// scanned and cannot gate. `fitted` are the fitted blocks in slot order.
+#[must_use]
+pub fn gate_connected(fitted: &[&str]) -> bool {
+    scan_stop(fitted).contains(&REDSTONE_ADDON)
+}
+
 /// The fitted combi's tally when the scan-stop result is that combi alone
 /// (`MachineAddonController.gatherAddonStats`, `:217-221` over the
 /// `getAllAddons` result, `:197-201`): a combi scanned first ends sole in
@@ -7814,6 +7826,32 @@ mod tests {
             "no combi: the whole scan stands"
         );
         assert!(scan_stop(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_control_unit_queued_after_a_combi_is_not_connected() {
+        // Slice 29, the LZ3 rig: combi in slot0 stops the scan, so the
+        // Control Unit in slot1 is never written a controller and the
+        // gate membership excludes it however it is powered.
+        assert!(!gate_connected(&[COMBI_ADDON, REDSTONE_ADDON]));
+        assert!(!gate_connected(&[SPEED_ADDON, COMBI_ADDON, REDSTONE_ADDON]));
+        assert!(!gate_connected(&[
+            EXTENDER_ADDON,
+            COMBI_ADDON,
+            REDSTONE_ADDON
+        ]));
+    }
+
+    #[test]
+    fn a_control_unit_scanned_before_a_combi_is_connected() {
+        // Slice 29, the LZ4 differential: a Control Unit scanned before
+        // the combi (or with no combi fitted) is in the result and gates
+        // when powered; no control unit fitted never connects.
+        assert!(gate_connected(&[REDSTONE_ADDON, COMBI_ADDON]));
+        assert!(gate_connected(&[REDSTONE_ADDON]));
+        assert!(gate_connected(&[SPEED_ADDON, REDSTONE_ADDON]));
+        assert!(!gate_connected(&[]));
+        assert!(!gate_connected(&[SPEED_ADDON, COMBI_ADDON]));
     }
 
     #[test]

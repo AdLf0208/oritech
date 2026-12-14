@@ -47,15 +47,15 @@ use crate::runtime::{
     atomic_forge_charge, can_output, centrifuge_can_run_where, centrifuge_fluid_switch,
     centrifuge_install_where, centrifuge_output_fits, clamp_energy, cooler_output_fits,
     core_quality, craft_plan, designator_click, efficiency_multiplier, energy_usage,
-    extended_scan_entries, first_node_in_column, generator_burn_ticks, generator_output,
-    grinder_install, grinder_output_fits, insert_slot, is_fuel, laser_accelerated,
-    laser_area_offsets, laser_counters, laser_crop_skips, laser_drop_enchant, laser_energize_due,
-    laser_firing_energy, laser_hunter_damage_due, laser_hunter_damage_tick, laser_hunter_range,
-    laser_in_range, laser_minable, laser_mining_step, laser_redstone_disables, laser_scan_distance,
-    laser_transfer, lava_output_targets, output_fits, processing_ticks, redstone_disables,
-    redstone_rising_edge, refinery_add_outputs, refinery_can_output, refinery_item_multiplier,
-    refinery_outputs, scan_stop, sole_combi_tally, speed_multiplier, splicer_can_shrink,
-    splicer_connected, splicer_tally, tank_matches_where,
+    extended_scan_entries, first_node_in_column, gate_connected, generator_burn_ticks,
+    generator_output, grinder_install, grinder_output_fits, insert_slot, is_fuel,
+    laser_accelerated, laser_area_offsets, laser_counters, laser_crop_skips, laser_drop_enchant,
+    laser_energize_due, laser_firing_energy, laser_hunter_damage_due, laser_hunter_damage_tick,
+    laser_hunter_range, laser_in_range, laser_minable, laser_mining_step, laser_redstone_disables,
+    laser_scan_distance, laser_transfer, lava_output_targets, output_fits, processing_ticks,
+    redstone_disables, redstone_rising_edge, refinery_add_outputs, refinery_can_output,
+    refinery_item_multiplier, refinery_outputs, scan_stop, sole_combi_tally, speed_multiplier,
+    splicer_can_shrink, splicer_connected, splicer_tally, tank_matches_where,
 };
 
 use crate::json::Value;
@@ -943,6 +943,45 @@ fn redstone_gate_at(
         powered |= level.has_neighbor_signal(host, *at);
     }
     let disabled = redstone_disables(connected, powered);
+    let moved = redstone_state(nbt) != disabled;
+    if moved {
+        store_redstone(nbt, disabled);
+    }
+    (disabled, moved)
+}
+
+/// The gate over the stopped scan (slice 29, the assembler): membership
+/// is [`gate_connected`] over the fitted ids in slot order — a Control
+/// Unit queued after a combi is fitted but never scanned, so it holds
+/// no controller and cannot gate; the signal is read only at redstone
+/// addons inside the stopped prefix (the same prefix
+/// [`scan_stop`] returns for the tally).
+fn redstone_gate_scanned(
+    host: &dyn Host,
+    level: LevelRef,
+    block: &str,
+    pos: [i32; 3],
+    nbt: &mut Compound,
+) -> (bool, bool) {
+    let found = connected_addons(host, level, block, pos);
+    let ids = addon_ids(&found);
+    let fitted = found.iter().flatten().count();
+    let prefix = scan_stop(&ids[..fitted]).len();
+    let mut powered = false;
+    let mut scanned = 0usize;
+    for (slot, offset) in addon_slots(block).iter().take(MAX_ADDON_SLOTS).enumerate() {
+        let Some(id) = found[slot] else {
+            continue;
+        };
+        if scanned >= prefix {
+            break;
+        }
+        scanned += 1;
+        if id == REDSTONE_ADDON {
+            powered |= level.has_neighbor_signal(host, offset_pos(pos, *offset));
+        }
+    }
+    let disabled = redstone_disables(gate_connected(&ids[..fitted]), powered);
     let moved = redstone_state(nbt) != disabled;
     if moved {
         store_redstone(nbt, disabled);
@@ -2222,7 +2261,7 @@ pub(crate) fn tick_assembler(
     }
     let (addons, speed, cost, mut burst) =
         addon_tick(&*host, level, ASSEMBLER, pos, nbt, ASSEMBLER_PROFILE);
-    let (disabled, flag_moved) = redstone_gate(&*host, level, ASSEMBLER, pos, nbt);
+    let (disabled, flag_moved) = redstone_gate_scanned(&*host, level, ASSEMBLER, pos, nbt);
     let capacity = addons.capacity(ASSEMBLER_CAPACITY);
     let before = assembler_state(nbt, capacity);
     let before_burst = burst;
@@ -5394,6 +5433,8 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                 in2.as_ref().map(|(id, count)| (id.as_str(), *count)),
                 in3.as_ref().map(|(id, count)| (id.as_str(), *count)),
             ];
+            let ids = addon_ids(&found);
+            let fitted = found.iter().flatten().count();
             Some(assembler_line(
                 pos,
                 &AssemblerView {
@@ -5403,7 +5444,13 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                     output: output.as_ref().map(|(id, count)| (id.as_str(), *count)),
                 },
                 capacity,
-                &AddonView::of(&found, burst, addons.burst_ticks, redstone_state(&nbt)),
+                &AddonView::of_connected(
+                    &ids[..fitted],
+                    burst,
+                    addons.burst_ticks,
+                    redstone_state(&nbt),
+                    gate_connected(&ids[..fitted]),
+                ),
                 time,
             ))
         }

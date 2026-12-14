@@ -7176,3 +7176,155 @@ remaining machines (slice 27 deviation 1), the hunter-mode cycle
 (`blocked(no-bonemeal-validity-query)`), the splicer GUI button
 (slice 23 deviation 1) and the bio/fuel generator fallback stand
 unchanged.
+
+## Slice 29 — the redstone gate over the stopped scan on the assembler (0.2.37, SDK 7ec3f5b)
+
+**The family:** slice 28 deviation 1 (slice 26 deviation 2), surface
+first on the assembler — the same membership rule slice 28 landed for
+the pulverizer, over slice 26's slot-ordered stopped scan. Pin
+`7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins `e59da909…`, class
+`content`, tier `deep`, delivered in the **machines** shape. Version
+0.2.36 → **0.2.37**. No new content blocks; `carry_content.py --check`
+→ 543 files, 0 differ. Gate evidence:
+`ports/_shared/evidence/oritech/redstoneassembler-gate.log` (verdict
+LANDABLE on the assembler, no `blocked(<symbol>)`).
+
+### Upstream semantics (clone v1.2.13 `4069b6d`, gate log cited)
+
+| Fact | Upstream file | This port |
+|---|---|---|
+| push path: neighbour signal at the addon → `onRedstoneEvent` → `disabledViaRedstone`, tick returns before work | `RedstoneAddonBlock.java:54-62`; `RedstoneAddonBlockEntity.java:96-103`; `MachineBlockEntity.java:508-509,93` | pull read of the same signal, scanned membership below |
+| `writeAddons` sets the controller for exactly the `getAllAddons` result; the combi clears the queue and stops it | `MachineAddonController.java:273-288,108-212,197-201` | `gate_connected` = redstone inside `scan_stop` prefix |
+| assembler slots scan (0,0,-1), (0,0,2), (1,0,0) | `AssemblerBlockEntity.java:92-98` | `addon_slots(assembler)`, same order |
+
+### What was added
+
+- `src/runtime.rs`: `gate_connected` (the stopped-prefix membership
+  rule). Tests: combi-first excludes a queued Control Unit however
+  powered; control-first (or no combi) connects.
+- `src/support.rs`: `redstone_gate_scanned` (membership via
+  `gate_connected`, signal read only at redstone addons inside the
+  stopped prefix); the assembler tick gates through it and its
+  readout's redstone field follows the scanned membership. Other
+  machines keep the fitted-slot gate.
+- `tools/e2e.sh`: phases **LZ3** (LX rig: two-Speed combi clicked into
+  slot0, powered Control Unit setblock in slot1 with a redstone block
+  above it — the craft proceeds unscanned at LX case A's exactly
+  24 ticks / 8,616 FE, readout `addons combi`) and **LZ4** (the
+  differential: powered Control Unit setblock in slot0, combi clicked
+  into slot1 — held at recipe none / progress 0 / exactly 10,000 FE
+  for 60 ticks, readout `redstone+combi` / `redstone disabled`;
+  signal removed → exactly 48 ticks / 6,144 FE, AP's plain figures)
+  + `SELFTEST_REDSTONE_ASSEMBLER=1`.
+
+### Deviations (slice 29)
+
+1. **Slice 26 deviation 2 is closed for the assembler, stands for the
+   remaining multi-slot machines** (centrifuge, foundry, lava
+   generator): their gate still reads the fitted slots.
+2. **Extender traversal on multi-slot machines stays base-slot**
+   (slice 27 deviation 1 stands): the assembler's gate reads base
+   slots only, stopped — a Control Unit offered through an extender
+   beside the assembler still does not gate there.
+3. **Pull-vs-push stale-controller quirk** (slice 28 deviation 3
+   stands); **`ADDON_USED`-by-another skip still unmodelled**
+   (slice 27 deviation 3 stands); comparator modes still
+   `blocked(no-addon-mode-control)`.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (LANDABLE, assembler scope) | cited in gate log | `redstoneassembler-gate.log` |
+| red: 2 new `gate_connected` tests (`todo!()` stub) | **268 passed; 2 failed** | `redstoneassembler-test-red.log` |
+| green | **270 passed**, 0 failed | `redstoneassembler-test-green.log`, `redstoneassembler-test-green2.log` (after fmt) |
+| fmt + clippy (`-D warnings`) | exit 0 (two rewraps applied locally from the diff, forwarded fmt does not sync back) | `redstoneassembler-lint.log`, `redstoneassembler-lint2.log` |
+| carry `--check` | 543 files, 0 differ | `redstoneassembler-carry-check.log` |
+| package ×2 (0.2.36 → 0.2.37) | byte-identical **511,850 B**, sha256 `232d5da9…`, 553 entries | `redstoneassembler-package1.log`, `redstoneassembler-package2.log` |
+| check + fits | **forwarded** pair exit 0, `7ec3f5b made for` (full pin), `PAIR_EXIT:0` | `redstoneassembler-check-forwarded.log` |
+| verify-sdk-package | exit 0, 553 entries, tree matches | `redstoneassembler-verify.log` |
+| launcher forwarded attempt | EXIT:7 logged (remote has no 7ec3f5b install) | `redstoneassembler-launcher-forwarded.log` |
+| launcher build (0.2.37, override) | `native-7ec3f5b-ec27fbb91b94`, oritech 0.2.37 | `redstoneassembler-launcher-build.log` |
+| e2e default (local slot via `build-slot.sh run --step e2e` with `BUILD_LOCAL=1` on the override-built game; slot compiles forwarded) | **PASS + EXIT:0** (whole scenario incl. LZ3/LZ4; LY, LX and LW/LT/LU/LS/LR green in the same run) | `e2e-redstoneassembler-default.log` |
+| e2e `SELFTEST_REDSTONE_ASSEMBLER=1` | **FAIL + EXIT:1** — `ENERGY is '10000', expected '9872'` at LZ4 (the gated assembler held its prime; the selftest expects one 128 FE tick spent). Resumed 2026-12-15: the forwarded attempt was kept local by the runner's guards (offscreen + absolute game path) and completed this leg there — canonical log copied, no duplicate rerun | `e2e-redstoneassembler-selftest.log` (attempt record `redstoneassembler-selftest-forwarded.log`) |
+
+### In-game verdicts (0.2.37 code, `e2e-redstoneassembler-default.log`)
+
+```
+== LZ3: a powered Control Unit queued after the assembler's combi does not gate ==
+  queued control unscanned: the powered Control Unit behind the slot0 combi never gated (readout addons combi), two motors in exactly 24 ticks at 359 FE for exactly 8616 FE -- LX case A's figures with a control unit fitted
+== LZ4: a Control Unit in the scanned slot gates the assembler until released ==
+  scanned control powered: progress 0 recipe none after 60 ticks, buffer still 10000 FE, in0 oritech:nickel_ingot x1, addons redstone+combi, redstone disabled
+  signal removed: the same grid finished in exactly 48 ticks for exactly 6144 FE, buffer 3856 (AP's plain figures, control and combi neutral as fitted)
+PASS: … EXIT:0
+```
+
+The combis are splicer-produced and click-placed (LX rig), the
+Control Units and redstone blocks are setblock-placed (AK/LX
+precedent), the motor grid enters by harness slot writes and the FE
+by the `/oritech energy` prime, with progress/recipe/buffer parsed
+at both ends. No screenshot: the run is `--offscreen` headless
+parsed assertions, as every slice here.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| redstone gate, combi-queued control (assembler) | tested | LZ3: combi slot0 + powered Control Unit slot1 → proceeds unscanned, two motors in exactly 24 ticks / 8,616 FE, readout `addons combi` |
+| redstone gate, scanned-position control (assembler) | tested | LZ4: powered control slot0 → progress 0 / recipe none / exactly 10,000 FE held 60 ticks; signal removed → 48 ticks / 6,144 FE; `SELFTEST_REDSTONE_ASSEMBLER=1` FAIL EXIT:1 |
+| stopped-prefix gate membership (pure rule) | tested (unit) | `a_control_unit_queued_after_a_combi_is_not_connected`, `a_control_unit_scanned_before_a_combi_is_connected` |
+| redstone gate through an extender (pulverizer) | tested (slice 28, unchanged) | LZ/LZ2 green in the same run |
+| redstone gate on remaining multi-slot machines | not ported | deviation 1 |
+| extender traversal on other machines | not ported | slice 27 deviation 1 (stands) |
+| splicer GUI button | not ported | slice 23 deviation 1 (stands) |
+| laser arm addons/redstone (19), hunter/budding (20), special addons (21), combi (22), splicer (23), sole-combi base (24), combi loot (25), scan-stop (26), extender traversal (27), redstone-over-scanned (28) | tested (unchanged) | LA–LQ + LR + LS + LT + LU + LW + LX + LY + LZ + LZ2 green in the same run |
+| hunter modes `HOSTILE_NEUTRAL`/`ALL`, designator cycle | `blocked(no-hunter-mode-cycle)` | slice 20 deviation 3 stands |
+| crop filter, age-less bonemealables and modded crops | `blocked(no-bonemeal-validity-query)` | slice 21 deviation 6 stands |
+| player chestplate charging, creeper charging, hunter looting | not ported | slice 20 deviation 4 stands |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.37)
+
+> The redstone gate now reads the stopped scan on the assembler too:
+> a powered Control Unit Addon queued after the assembler's combi
+> does not gate — the craft proceeds unscanned at the combi's whole
+> tally (two motors in exactly 24 ticks for exactly 8,616 FE) — while
+> the same Control Unit in the scanned first slot holds the whole
+> craft at recipe none and exactly 10,000 FE until its signal goes,
+> then releases it at the plain 48 ticks and 6,144 FE. Package
+> 511,850 B, sha256
+> `232d5da9cabe4df2fdfd4779c93808dccd260e5ae0697443e48e7055373d3f2f`.
+
+## Next slice
+
+**Extender traversal on the assembler — an extender in a base slot
+offers its neighbours to the stopped scan, surface first.** Gap
+line: slice 27 deviation 1 as narrowed for the assembler by slices
+28–29 (every other machine's scan is still base-slot-only, and the
+assembler is the one multi-slot machine whose gate and tally now
+both read the scan). It fits the tier because it is slice 27's
+`extended_scan` over three base slots at the assembler's core
+quality (core average, already read for assembly), with the
+neighbour read proven on the pulverizer and the combi stop proven
+on this machine; the composition question — whether the scan-stop
+still truncates the extended queue at a combi neighbour, and how
+the extender budget spends across three slots at quality 2 — is
+the gate's first item. The in-game assertion that would prove it:
+an assembler with an extender in slot0 and a plain Speed Addon
+setblock on the extender's upper neighbour (a cell no base slot
+names) — the scan gathers speed through the extender at LX case
+B's 32 ticks / 7,392 FE against the extender-alone plain 48 / 6,144,
+with `SELFTEST_EXTENDER_ASSEMBLER=1` failing EXIT:1. Gate first:
+the assembler's quality source for the budget (multiblock core
+average vs the pulverizer override), the extended-queue gather
+surfaces on this machine, and whether a combi reached through an
+extender still stops the whole scan. Absent a part →
+`blocked(<symbol>)` per part; the redstone gate on the remaining
+multi-slot machines (deviation 1), the hunter-mode cycle
+(`blocked(no-hunter-mode-cycle)`), the age-less crop query
+(`blocked(no-bonemeal-validity-query)`), the splicer GUI button
+(slice 23 deviation 1) and the bio/fuel generator fallback stand
+unchanged.
