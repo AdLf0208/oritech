@@ -6598,3 +6598,190 @@ crop query (`blocked(no-bonemeal-validity-query)`), extender traversal
 on non-splicer machines (slice 23 deviation 3), the splicer GUI button
 (slice 23 deviation 1) and the bio/fuel generator fallback stand
 unchanged.
+
+## Slice 26 — the combi scan-stop on multi-slot machines (0.2.34, SDK 11cd443)
+
+**The family:** slice 24 deviation 1, taken as written — a combi fitted
+beside another addon, surface first. Pin
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins `e59da909…`, class
+`content`, tier `deep`, delivered in the **machines** shape (the addon
+gather seam every machine tick shares). Version 0.2.33 → **0.2.34**. No
+new content blocks; `carry_content.py --check` → 543 files, 0 differ.
+Gate evidence: `ports/_shared/evidence/oritech/scanstop-gate.log`.
+
+### The gate's two re-derivations (the brief's literal figures do not survive either)
+
+1. **A lone-Speed combi is degenerate.** The brief's rig — a combi spliced
+   from one Speed Addon beside a plain Speed Addon — stores exactly the
+   plain addon's tally (2/3, 1.2; LT/LW), so combi-first (stop → combi
+   whole), combi-later (gather speed + the combi's neutral block settings,
+   `BlockContent.java:268`) and both-gathered all run the assembler at
+   32 ticks / 7,392 FE, and no ticks/FE assertion can fail. The leg
+   therefore splices **two** Speed Addons through the splicer's extender
+   (the LS rig), storing speed 0.5 / efficiency 1.4 — still a spliced Speed
+   combi beside a plain Speed Addon, with both slot orders observable.
+2. **`processing_ticks` widened the speed to f64 (a port defect, fixed).**
+   LX case B stalled at progress 32 (`e2e-scanstop-default1.log`): upstream
+   compares `progress >= time * speed` in f32 (`MachineBlockEntity.java:
+   189`), and 48 × 0.6666667f rounds to exactly 32.0f (32 ticks); widening
+   the f32 speed to f64 first gives 32.00000095 and ceils to 33 — the
+   figure slice 8's unit test had pinned. `processing_ticks` now takes the
+   product in f32; the pinned test reads 32 with the reason, and every
+   other duration test stands (261 passed).
+
+### Upstream semantics (clone v1.2.13 `4069b6d`, cited in the gate log)
+
+| Fact | Upstream file | This port |
+|---|---|---|
+| scan queues base slots in order, adds each result entry, stops AT a combi (`toAdd.clear`, `maxIterationCount = 0`, `break`) | `MachineAddonController.java:134-136,187-201` | `scan_stop` over the slot-ordered fitted blocks |
+| result size 1 and combi → its stored base whole; otherwise gather the result (a combi gathers as its neutral block settings) | `MachineAddonController.java:217-265`; `BlockContent.java:268`; `CombiAddonEntity.getAsSettings` is never called | `sole_combi_tally` on the stopped result + `gathered` over `scan_stop` |
+| assembler slot order (0,0,-1), (0,0,2), (1,0,0) | `AssemblerBlockEntity.java:92-98` | `addon_slots(assembler_block)`, same order |
+| centrifuge fluid switch called on every result entry | `CentrifugeBlockEntity.java:160-164` over `:217-218,246` | `centrifuge_fluid_switch` over the stopped result |
+
+### What was added
+
+- `src/runtime.rs`: `scan_stop`; `sole_combi_tally` re-read on the stopped
+  result (a combi scanned first ends sole however many addons follow);
+  `centrifuge_fluid_switch` over the stopped result; `processing_ticks`
+  takes its product in f32. Tests: the stop prefix in slot order, the
+  two-Speed combi's assembler figures whole (359 FE/t, 24 ticks, 8,616 FE)
+  vs gathered (231, 32, 7,392), the later-combi non-sole cases, the fluid
+  switch beside a combi and after one.
+- `src/support.rs`: `gathered` gathers the stopped result; the combi tally
+  read split into `fitted_combi_tally` (any fitted combi, for the
+  centrifuge switch) and `sole_combi_data` (sole after the stop, for
+  `gathered_at`); the readout names the stopped result, as upstream's
+  connected list holds it.
+- `tools/e2e.sh`: phase **LX** (fresh assembler at (36,100,20); two-Speed
+  combi spliced, taken and click-placed in slot0 beside a plain Speed
+  Addon setblock in slot1: readout `addons combi`, two motors in exactly
+  24 ticks for exactly 8,616 FE; then plain Speed in slot0, combi clicked
+  into slot1: readout `addons speed+combi`, two motors in exactly 32 ticks
+  for exactly 7,392 FE; inputs consumed and output cleared between) +
+  `SELFTEST_SCANSTOP=1`.
+
+### Deviations (slice 26)
+
+1. **Slice 24 deviation 1 is closed for the base gather.** A combi scanned
+   first is the whole tally beside any later addons, and addons queued
+   after a combi are unscanned in the gather and the readout. On
+   one-slot machines the two rules coincided already.
+2. **The redstone gate still reads the fitted slots, not the stopped
+   result.** A Control Unit Addon queued after a combi would gate here
+   and stand disconnected upstream. No leg fits that pair; it is the
+   remaining scan-stop-adjacent gap, at the `redstone_gate` seam.
+3. **The laser arm is unchanged.** Its one slot makes the combi first and
+   only by construction (`combi_data_at` path), so the stop changes
+   nothing there; LR/LW/LT/LU stay green in the same run.
+4. **`generator_burn_ticks` keeps its f64 product.** The same widening
+   exists on the generator burn path (`(int)(time * speed / eff)`); no
+   carried duration lands on the boundary there, and LX measured only
+   the processing path. Recorded, not touched.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| red: 2 new tests + 2 updated expectations (`todo!()` stub) | **258 passed; 3 failed** | `scanstop-test-red.log` |
+| green 1 | **261 passed**, 0 failed | `scanstop-test-green.log` |
+| red 2: the f32 duration (33 pinned → 32 expected) | **259 passed; 2 failed** | `scanstop-test-red2.log` |
+| green 2: f32 product in `processing_ticks` | **261 passed**, 0 failed | `scanstop-test-green2.log` |
+| fmt + clippy (`-D warnings`) | exit 0 after two format fixes | `scanstop-lint.log`, `scanstop-lint2.log`, `scanstop-lint3.log` |
+| carry `--check` | 543 files, 0 differ | `scanstop-carry-check.log` |
+| package ×2 (final bytes, after the f32 fix) | byte-identical **507,212 B**, sha256 `efb58f89…`, 553 entries, no `Cargo.lock` | `scanstop-package3.log`, `scanstop-package4.log` |
+| check + fits (scoped local pair, `HORIZON_SDK_BASE=…/sdk/11cd443/channel`, from the port dir) | exit 0 ×2, `11cd443 made for`, `PAIR_EXIT:0` | `scanstop-check2.log` |
+| verify-sdk-package | exit 0, 553 entries, no packed Cargo.lock, tree matches | `scanstop-verify2.log` |
+| launcher build | `oritech 0.2.34` compiled (`native-11cd443-e8c6598e18d4`); `strings liboritech.so` shows `scan_stop`. (Offline `generate-lockfile` exited 101 again; the launcher build succeeded regardless, no tree lock left.) | `scanstop-launcher-build2.log`, `scanstop-lock2.log` |
+| e2e default (local slot via `build-slot.sh run --step e2e` with `BUILD_LOCAL=1`; slot compiles forwarded) | **PASS + EXIT:0** (whole scenario incl. LX both orders; LW loot, LT/LU sole-combi, LS splicer and LR green in the same run) | `e2e-scanstop-default.log` |
+| e2e `SELFTEST_SCANSTOP=1` | **FAIL + EXIT:1** — `PROGRESS is '20', expected '0'` at LX case A (primed the gathered 7,392 FE; the combi tally needs 8,616, so it stalled at 20 of 24 ticks) | `e2e-scanstop-selftest.log` |
+
+Failed attempts kept as evidence: `e2e-scanstop-default1.log` EXIT:1 at
+LX case B (`PROGRESS is '32'` — the f64-widened duration the f32 fix
+above closes; case A had already passed at 24/8,616 in that run);
+`e2e-scanstop-default2.log` EXIT:1 at LS's splicer assembly (the
+stance-lag class of slices 19–25 under a loaded box; the rerun passed).
+The first package pair (`scanstop-package1/2.log`, `scanstop-check.log`,
+506,995 B `3575631d…`) predates the f32 fix and was superseded by the
+package3/4 bytes the e2e ran.
+
+### In-game verdicts (0.2.34 code, `e2e-scanstop-default.log`)
+
+```
+== LX: a combi scanned first stops the assembler's addon scan ==
+  two-speed combi components: {"oritech:addon_data":{…,data:{efficiency:1.4000001f,…,speed:0.5f},…}}
+  combi scanned first: the plain Speed Addon in the later slot was never scanned (readout addons combi), two motors in exactly 24 ticks at 359 FE for exactly 8616 FE, every input consumed
+  combi scanned later: the scan gathered the plain speed addon and the combi's neutral settings (readout addons speed+combi), two motors in exactly 32 ticks at 231 FE for exactly 7392 FE -- against case A's 24/8616 and AP's plain 48/6144 in this run
+PASS: … EXIT:0
+```
+
+Both combis are splicer-produced stacks clicked in by hand (never
+give-entered), and the plain addons are setblock-placed blocks (AB's
+precedent); the motor inputs enter by the `/oritech slot` harness writes
+(the Atomic Forge precedent, the addon cells occluding the click faces).
+LT, LU, LW, LS and LR stay green in the same run as the differentials.
+No screenshot: the run is `--offscreen` headless parsed assertions, as
+every slice here.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| combi scan-stop, combi scanned first (multi-slot) | tested | LX case A: two-Speed combi in assembler slot0 beside plain Speed in slot1, readout `addons combi`, two motors in exactly 24 ticks / 8,616 FE, inputs consumed; `SELFTEST_SCANSTOP=1` stalls at progress 20 EXIT:1 |
+| combi scan-stop, combi scanned later (multi-slot) | tested | LX case B: plain Speed in slot0, combi in slot1, readout `addons speed+combi`, two motors in exactly 32 ticks / 7,392 FE (the plain speed addon's figures); AP plain 48/6,144 differential in the same run |
+| scan-stop prefix / sole-after-stop / fluid-beside-combi rules | tested (unit) | `the_scan_stops_at_the_first_combi_in_slot_order`, `a_combi_scanned_first_runs_whole_beside_a_plain_speed_addon`, `a_combi_beside_another_addon_is_not_the_sole_tally`, `centrifuge_fluid_switch_reads_a_sole_fluid_combi` |
+| processing duration float product (f32) | tested (unit + in game) | `processing_ticks(48, 2/3f) = 32` (slice 8 test re-pinned); LX case B finishes in 32 ticks in game |
+| redstone gate on a Control Unit queued after a combi | not ported | deviation 2 |
+| extender traversal on non-splicer machines | not ported | slice 23 deviation 3 (stands) |
+| splicer GUI shrink button | not ported | slice 23 deviation 1 (stands) |
+| laser arm addons/redstone (19), hunter/budding (20), special addons (21), combi (22), splicer (23), sole-combi base (24), combi loot (25) | tested (unchanged) | LA–LQ + LR + LS + LT + LU + LW green in the same run |
+| hunter modes `HOSTILE_NEUTRAL`/`ALL`, designator cycle | `blocked(no-hunter-mode-cycle)` | slice 20 deviation 3 stands |
+| crop filter, age-less bonemealables and modded crops | `blocked(no-bonemeal-validity-query)` | slice 21 deviation 6 stands |
+| player chestplate charging, creeper charging, hunter looting | not ported | slice 20 deviation 4 stands |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
+## Changelog (0.2.34)
+
+> A combi fitted ahead of another addon now stops the machine's addon
+> scan, as upstream's queue-clearing does. In an assembler with a combi
+> spliced from two Speed Addons in its first slot and a plain Speed
+> Addon in a later one, the plain addon is never scanned: the machine
+> runs at the combi's whole stored tally (speed 0.5, efficiency 1.4) and
+> makes two motors in exactly 24 ticks for exactly 8,616 FE, the
+> readout naming only the combi. With the plain addon in the earlier
+> slot the scan gathers speed and the combi's neutral settings — exactly
+> 32 ticks for exactly 7,392 FE, the plain speed addon's figures. The
+> processing duration now takes its product in f32 as the jar's float
+> comparison does, so that 32 is exact. Package 507,212 B, sha256
+> `efb58f89c2aa259a10d16b82991adc609144b7343983eb835c7df4ce7c2536d5`.
+
+## Next slice
+
+**Extender traversal on non-splicer machines — an extender in a base
+slot offers its neighbours, surface first.** Gap line: slice 23
+deviation 3 (lines 6073-6075: "On any other machine an extender in a
+slot gathers as a neutral block here; upstream's scan would extend
+there too. Only the splicer's tick reads its neighbours' reach."). It
+fits the tier because it is the same slot scan this slice stopped at a
+combi (`getAllAddons` queues an extender's six neighbours for the next
+iteration, `:187-195`, bounded by the extender budget `:170-177` and the
+core-quality iteration cap `:112`), with the neighbour read already in
+the port (`block_at` over the six offsets, as the splicer's link uses).
+The in-game assertion that would prove it: a pulverizer with an
+extender clicked into its one addon slot (5,100,0) and a plain Speed
+Addon setblock beside the extender at (5,101,0) — the bone finishes in
+exactly 67 ticks for exactly 3,886 FE (AB's figures) with the readout
+naming speed through the extender, against the extender-alone
+differential (100 ticks / 3,200 FE, AC) and a speed addon two cells from
+the extender staying unscanned, with `SELFTEST_EXTENDER=1` priming the
+plain 3,200 FE and failing EXIT:1. Gate first: the pulverizer's
+core-quality source (the `getCoreQuality` default 1 at `:53-55` against
+any override), whether the scan-stop still truncates the extended queue
+at a combi neighbour, and the pin's neighbour block reads. Absent a
+part → `blocked(<symbol>)` per part; the hunter-mode cycle
+(`blocked(no-hunter-mode-cycle)`), the age-less crop query
+(`blocked(no-bonemeal-validity-query)`), the splicer GUI button
+(slice 23 deviation 1), the redstone-after-combi gate (slice 26
+deviation 2) and the bio/fuel generator fallback stand unchanged.

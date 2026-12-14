@@ -1434,12 +1434,15 @@ pub fn efficiency_multiplier(addons: &Addons, burst_bonus: f32) -> f32 {
 
 /// The ticks `checkCraftingFinished` asks for: `progress >= time * speed`, the
 /// speed already carrying the base and the burst bonus. Never below one tick.
+/// The product is taken in f32, as the jar's float comparison computes it
+/// (`MachineBlockEntity.java:189`): 48 × 0.6666667f is exactly 32.0f there,
+/// where widening the speed to f64 first would ceil the craft to 33 ticks.
 #[must_use]
 pub fn processing_ticks(time: u32, speed: f32) -> u32 {
     if speed <= 0.0 {
         return 1;
     }
-    let ticks = (f64::from(time) * f64::from(speed)).ceil();
+    let ticks = f64::from(time as f32 * speed).ceil();
     if !ticks.is_finite() || ticks >= f64::from(u32::MAX) {
         return u32::MAX;
     }
@@ -3790,27 +3793,47 @@ pub fn splicer_can_shrink(energy: i32, connected: usize, output_empty: bool) -> 
 // Slice 24: the sole-combi base data on generic machines
 // ---------------------------------------------------------------------------
 
-/// The fitted combi's tally when it is the machine's only connected addon
-/// (`MachineAddonController.gatherAddonStats`, `:217-221`): the sole-combi
+/// Slice 26: the scan-stop prefix of a slot-ordered addon scan
+/// (`MachineAddonController.getAllAddons`, `:197-201`): every addon scanned
+/// up to and including the first combi; slots queued after it are never
+/// scanned. `connected` are the fitted addon blocks in slot order.
+#[must_use]
+pub fn scan_stop<'a>(connected: &'a [&'a str]) -> &'a [&'a str] {
+    match connected.iter().position(|block| *block == COMBI_ADDON) {
+        Some(index) => &connected[..=index],
+        None => connected,
+    }
+}
+
+/// The fitted combi's tally when the scan-stop result is that combi alone
+/// (`MachineAddonController.gatherAddonStats`, `:217-221` over the
+/// `getAllAddons` result, `:197-201`): a combi scanned first ends sole in
+/// the result however many addons sit in later slots, and the sole-combi
 /// gather takes `CombiAddonEntity.getBaseData()` as the whole machine tally.
 /// `combi` is the tally the glue read from the fitted combi's block entity;
-/// `connected` are the addon blocks its scan found, combi included.
+/// `connected` are the fitted blocks in slot order, combi included.
 #[must_use]
 pub fn sole_combi_tally<'a>(
     connected: &[&str],
     combi: Option<&'a ShrunkAddonData>,
 ) -> Option<&'a ShrunkAddonData> {
-    (connected == [COMBI_ADDON]).then_some(combi).flatten()
+    let stopped = scan_stop(connected);
+    (stopped.len() == 1 && stopped[0] == COMBI_ADDON)
+        .then_some(combi)
+        .flatten()
 }
 
 /// The centrifuge's fluid switch (`CentrifugeBlockEntity.java:160-164`): a
-/// Fluid Addon block connected, or a sole combi whose stored tally carries
-/// the fluid flag (`CombiAddonEntity.hasFluid`, `:77-80`). `sole_combi` is
-/// the tally [`sole_combi_tally`] admitted, when one was.
+/// Fluid Addon block in the scan-stop result switches it, and so does a combi
+/// the scan reached whose stored tally carries the fluid flag
+/// (`CombiAddonEntity.hasFluid`, `:77-80`) - `getAdditionalStatFromAddon` is
+/// called on every result entry, sole combi included (`:217-218`, `:246`).
+/// `combi` is the fitted combi's tally (first in slot order), when one fits.
 #[must_use]
-pub fn centrifuge_fluid_switch(connected: &[&str], sole_combi: Option<&ShrunkAddonData>) -> bool {
-    connected.contains(&FLUID_ADDON)
-        || sole_combi_tally(connected, sole_combi).is_some_and(|tally| tally.fluid)
+pub fn centrifuge_fluid_switch(connected: &[&str], combi: Option<&ShrunkAddonData>) -> bool {
+    let stopped = scan_stop(connected);
+    stopped.contains(&FLUID_ADDON)
+        || (stopped.contains(&COMBI_ADDON) && combi.is_some_and(|tally| tally.fluid))
 }
 
 impl Addons {
@@ -5413,11 +5436,14 @@ mod tests {
         // No addon: the recipe's own `time`.
         assert_eq!(assembler_ticks(48), 48);
         assert_eq!(assembler_ticks(96), 96);
-        // The speed addon's additive figures: `processing_ticks` rounds 48 ×
-        // (1/1.5) up from the f32's 0.6666667 to 33 ticks, at ceil(128 × 1.2 ×
-        // 3/2) = 231 FE a tick. The assembler is the first delivered machine
-        // whose base cost is not 32, so the formula is pinned here rather than
-        // assumed from the others (the game leg runs the base path only).
+        // The speed addon's additive figures: upstream's
+        // `progress >= time * speed` (`MachineBlockEntity.java:189`) computes
+        // the product in f32, and 48 × 0.6666667f rounds to exactly 32.0f, so
+        // 32 ticks at ceil(128 × 1.2 × 3/2) = 231 FE a tick. (Slice 26's LX
+        // leg measured the old f64-widened 33 on the plain-speed assembler;
+        // the f32 product is the jar's arithmetic.) The assembler is the
+        // first delivered machine whose base cost is not 32, so the formula
+        // is pinned here rather than assumed from the others.
         let addons = Addons::gather(&[SPEED_ADDON], ADDON_MODE);
         assert_eq!(
             energy_usage(
@@ -5430,7 +5456,7 @@ mod tests {
         );
         assert_eq!(
             processing_ticks(48, speed_multiplier(&addons, 1.0, 1.0)),
-            33
+            32
         );
     }
 
@@ -7650,13 +7676,85 @@ mod tests {
 
     #[test]
     fn a_combi_beside_another_addon_is_not_the_sole_tally() {
-        // The sole rule is `addons.size() == 1` (:217): any second connected
-        // addon, or a combi the scan did not read, leaves the plain gather.
+        // Slice 26: the sole rule is on the scan-stop result (:197-201 + :217),
+        // not on every fitted block. A combi scanned AFTER a plain addon
+        // leaves the plain gather (`addons.size() == 2`); a combi the scan
+        // did not read, or no tally, likewise.
         let tally = splicer_tally(&[SPEED_ADDON]);
-        assert!(sole_combi_tally(&[COMBI_ADDON, SPEED_ADDON], Some(&tally)).is_none());
+        assert!(sole_combi_tally(&[SPEED_ADDON, COMBI_ADDON], Some(&tally)).is_none());
         assert!(sole_combi_tally(&[SPEED_ADDON], Some(&tally)).is_none());
         assert!(sole_combi_tally(&[], Some(&tally)).is_none());
         assert!(sole_combi_tally(&[COMBI_ADDON], None).is_none());
+    }
+
+    #[test]
+    fn the_scan_stops_at_the_first_combi_in_slot_order() {
+        // `getAllAddons` (:134-136 queue order, :197-201 stop): the result is
+        // the scanned prefix through the first combi, other slots unscanned.
+        assert_eq!(
+            scan_stop(&[COMBI_ADDON, SPEED_ADDON, ULTIMATE_ADDON]),
+            [COMBI_ADDON]
+        );
+        assert_eq!(
+            scan_stop(&[SPEED_ADDON, COMBI_ADDON, ULTIMATE_ADDON]),
+            [SPEED_ADDON, COMBI_ADDON]
+        );
+        assert_eq!(
+            scan_stop(&[SPEED_ADDON, EFFICIENCY_ADDON]),
+            [SPEED_ADDON, EFFICIENCY_ADDON],
+            "no combi: the whole scan stands"
+        );
+        assert!(scan_stop(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_combi_scanned_first_runs_whole_beside_a_plain_speed_addon() {
+        // Slice 26, the assembler's figures. A combi spliced from TWO Speed
+        // Addons stores speed 0.5 / efficiency 1.4 (additive acc 2.0 / 0.6),
+        // distinct from one plain Speed Addon's 2/3 / 1.2, so the slot order
+        // is observable: combi first -> its whole tally (359 FE/t, 24 ticks,
+        // 8,616 FE for the 48-tick recipe); combi later -> the plain gather
+        // over speed + the combi's neutral settings (231 FE/t, 32 ticks,
+        // 7,392 FE), the figures the old both-fitted gather gave either way.
+        let tally = splicer_tally(&[SPEED_ADDON, SPEED_ADDON]);
+        let sole = sole_combi_tally(&[COMBI_ADDON, SPEED_ADDON], Some(&tally))
+            .expect("a combi scanned first is sole after the stop");
+        let combi = Addons::from_combi(sole);
+        assert!(close(combi.speed, 0.5), "the stored speed is the tally");
+        assert!(
+            close(combi.efficiency, 1.4),
+            "the stored efficiency rides along"
+        );
+        let bonus = Burst::default().bonus();
+        let speed = speed_multiplier(&combi, 1.0, bonus);
+        let cost = energy_usage(
+            ASSEMBLER_ENERGY_PER_TICK,
+            1.0,
+            speed,
+            efficiency_multiplier(&combi, bonus),
+        );
+        assert_eq!(cost, 359, "128 x 1.4 / 0.5 = 358.4, rounded up");
+        assert_eq!(processing_ticks(48, speed), 24, "48 x 0.5");
+        assert_eq!(cost * 24, 8_616);
+        let gathered = Addons::gather(scan_stop(&[SPEED_ADDON, COMBI_ADDON]), ADDON_MODE);
+        assert_eq!(
+            gathered,
+            Addons::gather(&[SPEED_ADDON], ADDON_MODE),
+            "a later combi gathers as its neutral block settings"
+        );
+        let plain_cost = energy_usage(
+            ASSEMBLER_ENERGY_PER_TICK,
+            1.0,
+            speed_multiplier(&gathered, 1.0, bonus),
+            efficiency_multiplier(&gathered, bonus),
+        );
+        assert_eq!(plain_cost, 231);
+        assert_eq!(
+            processing_ticks(48, speed_multiplier(&gathered, 1.0, bonus)),
+            32,
+            "48 x 0.6666667f is exactly 32.0f upstream"
+        );
+        assert_eq!(plain_cost * 32, 7_392);
     }
 
     #[test]
@@ -7691,6 +7789,9 @@ mod tests {
     fn centrifuge_fluid_switch_reads_a_sole_fluid_combi() {
         // `CentrifugeBlockEntity.getAdditionalStatFromAddon` (:160-164): the
         // Fluid Addon block, or a combi whose stored tally carries fluid.
+        // Slice 26: the switch reads the scan-stop result - a combi the scan
+        // reached (first, or after a plain addon) is called, a Fluid Addon
+        // queued after a combi never is.
         let fluid_tally = ShrunkAddonData {
             fluid: true,
             ..ShrunkAddonData::default()
@@ -7699,8 +7800,16 @@ mod tests {
         assert!(centrifuge_fluid_switch(&[COMBI_ADDON], Some(&fluid_tally)));
         assert!(!centrifuge_fluid_switch(&[COMBI_ADDON], Some(&dry_tally)));
         assert!(
-            !centrifuge_fluid_switch(&[COMBI_ADDON, SPEED_ADDON], Some(&fluid_tally)),
-            "only the sole combi's fluid flag switches the table"
+            centrifuge_fluid_switch(&[COMBI_ADDON, SPEED_ADDON], Some(&fluid_tally)),
+            "a combi scanned first is the sole result; its fluid flag switches"
+        );
+        assert!(
+            centrifuge_fluid_switch(&[SPEED_ADDON, COMBI_ADDON], Some(&fluid_tally)),
+            "a combi the scan reached beside a plain addon is called too"
+        );
+        assert!(
+            !centrifuge_fluid_switch(&[COMBI_ADDON, FLUID_ADDON], Some(&dry_tally)),
+            "a Fluid Addon after the combi is never scanned"
         );
         // The plain Fluid Addon still switches it without any combi.
         assert!(centrifuge_fluid_switch(&[FLUID_ADDON], None));

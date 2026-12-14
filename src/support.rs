@@ -53,8 +53,8 @@ use crate::runtime::{
     laser_minable, laser_mining_step, laser_redstone_disables, laser_scan_distance, laser_transfer,
     lava_output_targets, output_fits, processing_ticks, redstone_disables, redstone_rising_edge,
     refinery_add_outputs, refinery_can_output, refinery_item_multiplier, refinery_outputs,
-    sole_combi_tally, speed_multiplier, splicer_can_shrink, splicer_connected, splicer_tally,
-    tank_matches_where,
+    scan_stop, sole_combi_tally, speed_multiplier, splicer_can_shrink, splicer_connected,
+    splicer_tally, tank_matches_where,
 };
 
 use crate::json::Value;
@@ -664,19 +664,19 @@ fn hunter_addons(found: &[Option<&'static str>]) -> i32 {
     addon_count(found, HUNTER_ADDON)
 }
 
-/// `MachineAddonController.gatherAddonStats` over the blocks in the slots.
+/// `MachineAddonController.gatherAddonStats` over the scan-stop result
+/// (`getAllAddons`, `:197-201`): the fitted blocks in slot order up to and
+/// including the first combi; later slots are never scanned.
 fn gathered(found: &[Option<&'static str>]) -> Addons {
     let ids = addon_ids(found);
     let connected = found.iter().flatten().count();
-    Addons::gather(&ids[..connected], ADDON_MODE)
+    Addons::gather(scan_stop(&ids[..connected]), ADDON_MODE)
 }
 
-/// The tally stored in the combi fitted in one of this machine's slots, when
-/// the combi is its only connected addon (`gatherAddonStats`' sole-combi
-/// branch, `:217-221`; the fitted combi's entity is read the way the laser
-/// arm's `combi_data_at` reads its slot). Any other fit answers `None` and
-/// the plain gather stands.
-fn sole_combi_data(
+/// The tally stored in the first combi fitted in one of this machine's slots
+/// (the fitted combi's entity is read the way the laser arm's `combi_data_at`
+/// reads its slot).
+fn fitted_combi_tally(
     host: &dyn Host,
     level: LevelRef,
     block: &str,
@@ -686,14 +686,28 @@ fn sole_combi_data(
     let slot = found.iter().position(|id| *id == Some(COMBI_ADDON))?;
     let offset = addon_slots(block).get(slot)?;
     let entity = host.block_entity(level, offset_pos(pos, *offset))?;
-    let tally = shrunk_from_saved(&entity.data(host)?);
+    Some(shrunk_from_saved(&entity.data(host)?))
+}
+
+/// The fitted combi's tally when it ends sole in the scan-stop result
+/// (`gatherAddonStats`' sole-combi branch, `:217-221`): a combi scanned
+/// first, however many addons sit in later slots. Any other fit answers
+/// `None` and the plain gather over the stopped result stands.
+fn sole_combi_data(
+    host: &dyn Host,
+    level: LevelRef,
+    block: &str,
+    pos: [i32; 3],
+    found: &[Option<&'static str>],
+) -> Option<ShrunkAddonData> {
+    let tally = fitted_combi_tally(host, level, block, pos, found)?;
     let connected: Vec<&str> = found.iter().flatten().copied().collect();
     sole_combi_tally(&connected, Some(&tally)).copied()
 }
 
-/// The machine tally at the one seam every tick and readout shares: a sole
-/// combi's stored base whole (`CombiAddonEntity.getBaseData`), otherwise the
-/// gathered settings of the fitted blocks.
+/// The machine tally at the one seam every tick and readout shares: a
+/// scan-stop sole combi's stored base whole (`CombiAddonEntity.getBaseData`),
+/// otherwise the gathered settings of the stopped scan result.
 fn gathered_at(
     host: &dyn Host,
     level: LevelRef,
@@ -741,7 +755,10 @@ impl AddonView {
         let ids = addon_ids(found);
         let connected = found.iter().flatten().count();
         Self {
-            names: addon_names(&ids[..connected]),
+            // The connected list upstream keeps is the scan-stop result
+            // (`getAllAddons` :197-201): blocks queued after a combi are
+            // fitted but not connected, so the readout does not name them.
+            names: addon_names(scan_stop(&ids[..connected])),
             burst: burst.remaining,
             burst_max: max,
             redstone: found.contains(&Some(REDSTONE_ADDON)).then_some(disabled),
@@ -2208,13 +2225,13 @@ pub(crate) fn tick_centrifuge(
     let (addons, speed, cost, mut burst) =
         addon_tick(&*host, level, CENTRIFUGE, pos, nbt, CENTRIFUGE_PROFILE);
     let (disabled, flag_moved) = redstone_gate(&*host, level, CENTRIFUGE, pos, nbt);
-    // `hasFluidAddon`: a Fluid Addon (or a sole combi whose stored tally
-    // carries fluid, `getAdditionalStatFromAddon` :160-164) in a machine's own
-    // slot switches `getOwnRecipeType()` to the fluid table.
+    // `hasFluidAddon`: a Fluid Addon (or a combi the scan reached whose
+    // stored tally carries fluid, `getAdditionalStatFromAddon` :160-164) in
+    // a machine's own slot switches `getOwnRecipeType()` to the fluid table.
     let found = connected_addons(&*host, level, CENTRIFUGE, pos);
     let fluid_addon = centrifuge_fluid_switch(
         &found.iter().flatten().copied().collect::<Vec<_>>(),
-        sole_combi_data(&*host, level, CENTRIFUGE, pos, &found).as_ref(),
+        fitted_combi_tally(&*host, level, CENTRIFUGE, pos, &found).as_ref(),
     );
     let capacity = addons.capacity(CENTRIFUGE_CAPACITY);
     let before = centrifuge_state(nbt, capacity);
