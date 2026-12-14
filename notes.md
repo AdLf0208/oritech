@@ -6785,3 +6785,188 @@ part → `blocked(<symbol>)` per part; the hunter-mode cycle
 (`blocked(no-bonemeal-validity-query)`), the splicer GUI button
 (slice 23 deviation 1), the redstone-after-combi gate (slice 26
 deviation 2) and the bio/fuel generator fallback stand unchanged.
+
+## Slice 27 — extender traversal on the pulverizer (0.2.35, SDK 11cd443)
+
+**The family:** slice 23 deviation 3, taken at its minimum — an extender
+in a non-splicer machine's base slot offering its neighbours, surface
+first on the one-slot pulverizer. Pin
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins `e59da909…`, class
+`content`, tier `deep`, delivered in the **machines** shape (the addon
+scan the pulverizer tick shares). Version 0.2.34 → **0.2.35**. No new
+content blocks; `carry_content.py --check` → 543 files, 0 differ.
+Gate evidence: `ports/_shared/evidence/oritech/extender-gate.log`
+(verdict LANDABLE on the pulverizer minimum, no `blocked(<symbol>)`).
+This slice was adopted mid-flight after a provider outage and its gate,
+implementation, unit tests and package were re-verified from the
+artefacts before the in-game legs were finished; the harness fixes in
+the TDD table are the adoption's own.
+
+### Upstream semantics (clone v1.2.13 `4069b6d`, cited in the gate log)
+
+| Fact | Upstream file | This port |
+|---|---|---|
+| one scan queues base slots, then an admitted extender's six neighbours for the next iteration, no face or facing limit | `MachineAddonController.java:108-212,344-351` | `extended_scan` over the pulverizer's one base slot, neighbours through `block_at` |
+| extender budget `(int) quality`, iterations `(int) quality + 1`; a refused extender is skipped whole | `MachineAddonController.java:112,170-185` | the same budget in `extended_scan` at `PULVERIZER_CORE_QUALITY = 2.0` |
+| pulverizer core quality is its own override 2, not the default 1 | `PulverizerBlockEntity.java:135-137` (:128-132 one slot) | `PULVERIZER_CORE_QUALITY` |
+| a combi in the scan clears the queued extended positions and stops | `MachineAddonController.java:197-201` | `extended_scan` stops internally; `scan_stop` over its result is the identity (unit-pinned) |
+| extender settings are the neutral default | `BlockContent.java:258` | extender-alone gathers neutral (LY case 2) |
+
+### What was added
+
+- `src/runtime.rs`: `PULVERIZER_CORE_QUALITY`,
+  `EXTENDER_NEIGHBOUR_OFFSETS`, `extended_scan` (slot-ordered BFS:
+  budget, dedup, combi queue-clear). Tests: the slot extender offering
+  its upper neighbour, extender-alone/far-speed gathering plain, chained
+  extenders spending the quality budget (a third refused whole), two
+  extenders sharing a neighbour scanning it once, and a combi beside the
+  extender discarding the extended queue.
+- `src/support.rs`: `pulverizer_scan` (base slot through
+  `extended_scan` at quality 2 over `block_at` neighbour reads) and
+  `pulverizer_gathered` (a sole combi in the extended result whole,
+  otherwise the stopped scan gathered), wired into the pulverizer tick,
+  readout, buffer capacity and the `/oritech energy` seam.
+  `splicer_scan` now names the same `EXTENDER_NEIGHBOUR_OFFSETS` table
+  (behaviour unchanged).
+- `tools/e2e.sh`: phase **LY** (extender setblock in the pulverizer's
+  slot (5,100,0): a plain Speed Addon on its upper neighbour (5,101,0)
+  finishes the bone in exactly 67 ticks for exactly 3,886 FE with the
+  readout naming `speed+extender`; the extender alone takes the plain
+  100 ticks / 3,200 FE; a Speed Addon two cells above the extender at
+  (5,102,0) stays unscanned at the plain figures) +
+  `SELFTEST_EXTENDER=1`. Harness fixes from the adoption, assertions
+  unchanged: the LS splicer assembly loop takes the arm loop's
+  `ls_empty_hand` hardening (a lagging `clear` left a held item selected
+  and diverted the click from assembly — the slice-19-to-26 stance-lag
+  class), LY primes from `ADDON_TICKS * ADDON_RATE` because LI
+  reassigns `ADDON_SPENT` to its measured 1,536, LY empties out0 first
+  (48 bone meal accumulated by earlier legs; +18 would pass the 64
+  stack the output-fit gate refuses whole on), and the mid-craft read
+  holds at 30 ticks (60 plus overhead elapsed 81 game ticks, past the
+  67-tick craft).
+
+### Deviations (slice 27)
+
+1. **Slice 23 deviation 3 is narrowed to the pulverizer, not closed.**
+   Traversal on other machines (assembler, furnace, laser arm, …)
+   stays base-slot-only; their quality sources differ (multiblock core
+   averages, the default 1) and are not this slice's minimum.
+2. **The redstone gate does not read through an extender.**
+   `redstone_gate` reads base slots only (slice 26 deviation 2 stands
+   beside it): a Control Unit Addon offered through an extender gathers
+   neutral here and does not gate. Not attempted — LY asserts
+   speed/FE only.
+3. **`ADDON_USED`-by-another-controller skip not modelled** (standing:
+   no `addon_used` surface anywhere in the port).
+4. **`layeredExtenders=true` config not modelled** (shipped default
+   false, as the splicer's rule already assumes).
+5. **The splicer keeps its one-level `splicer_connected`** (slice 23
+   deviation 2 stands, chained extenders and the Capacitor Addon
+   Extender included); the full budget rule lives only on the
+   pulverizer path.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (verdict LANDABLE, pulverizer quality source 2.0) | adopted, re-read with citations | `extender-gate.log` |
+| red: 5 new `extended_scan` tests (`todo!()` stub) | **261 passed; 5 failed** | `extender-test-red.log` |
+| green | **266 passed**, 0 failed | `extender-test-green.log`; re-run fresh in the adoption: **266 passed** (`extender-adopt-test.log`) |
+| fmt + clippy (`-D warnings`) | exit 0 (one format fix) | `extender-lint.log`, `extender-lint2.log`; fresh: `extender-adopt-lint.log` exit 0 |
+| carry `--check` | 543 files, 0 differ | `extender-carry-check.log`, `extender-adopt-carry-check.log` |
+| package ×2 | byte-identical **509,881 B**, sha256 `50f476b2…`, 553 entries, no `Cargo.lock` | `extender-package1.log`, `extender-package2.log`; fresh: `extender-adopt-package1.log`, `extender-adopt-package2.log` (same sha) |
+| check + fits (scoped local pair, `HORIZON_SDK_BASE=…/sdk/11cd443/channel`, from the port dir) | exit 0 ×2, `11cd443 made for`, `PAIR_EXIT:0` | `extender-check.log`; fresh: `extender-adopt-check.log` |
+| verify-sdk-package | exit 0, 553 entries, tree matches | `extender-verify.log`, `extender-adopt-verify.log` |
+| launcher build | `oritech 0.2.35` compiled (`native-11cd443-032d6f818e6a`, `strings liboritech.so` shows `extended_scan`/`pulverizer_scan`). Adopted: a fresh build in the adoption exited 5 — the launcher's Nightly moved to pin `7ec3f5b` (owner ruling 2026-12-14) and refuses the 11cd443 pin; this in-flight slice finishes at 11cd443 as briefed (`extender-adopt-launcher-build.log`) | `extender-launcher-build.log` |
+| e2e default (local slot via `build-slot.sh run --step e2e` with `BUILD_LOCAL=1`; slot compiles forwarded) | **PASS + EXIT:0** (whole scenario incl. LY all three cases; LX 24/8,616 + 32/7,392, LW, LT, LU, LS and LR green in the same run) | `e2e-extender-default.log` |
+| e2e `SELFTEST_EXTENDER=1` | **FAIL + EXIT:1** — `PROGRESS is '55', expected '0'` at LY case 1 (primed the plain 3,200 FE; the through-extender tally needs 3,886 at 58 FE a tick, so it stalled at 55 of 67 ticks) | `e2e-extender-selftest.log` |
+
+Failed attempts kept as evidence: `e2e-extender-default1.log` EXIT:1 at
+LF's designator look (the stance-lag class; later runs pass it);
+`e2e-extender-default2.log` EXIT:1 at LS's splicer assembly (held-item
+clear lag, closed by the `ls_empty_hand` hardening above);
+`e2e-extender-default3.log` EXIT:1 at LY case 1 (primed LI's reassigned
+1,536 FE, stalled at progress 26 — the arithmetic 1536 − 28 = 26 × 58
+in the log proves it);
+`e2e-extender-default4.log` EXIT:1 at LY case 3 (out0 at 60 bone meal,
++6 past the 64 stack, craft refused whole at progress 0 with the prime
+unspent); `e2e-extender-default5.log` EXIT:1 at LY case 1's mid-craft
+read (81 game ticks elapsed past the 67-tick craft). Cases 1 and 2
+passed in default4 before its case-3 refusal, which is how the prime
+and traversal were first proven in game.
+
+### In-game verdicts (0.2.35 code, `e2e-extender-default.log`)
+
+```
+== LY: an extender in the pulverizer slot offers its neighbours ==
+  through the extender: a plain Speed Addon on the extender's neighbour finished the bone in exactly 67 ticks at 58 FE for exactly 3886 FE (readout addons speed+extender)
+  extender alone: exactly 100 ticks for exactly 3200 FE (the extender's own settings are neutral)
+  two cells away: the far Speed Addon stayed unscanned (readout addons extender), exactly 3200 FE for the bone
+PASS: … EXIT:0
+```
+
+The extender and the plain addons are setblock-placed blocks (AB/LX
+precedent); the bone enters by click (`feed`) and the FE by the
+`/oritech energy` harness prime, with ticks and buffer parsed at both
+ends. LX's two scan-stop cases and the LW/LT/LU/LS/LR legs stay green
+in the same run as the differentials. No screenshot: the run is
+`--offscreen` headless parsed assertions, as every slice here.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| extender traversal, pulverizer (neighbour offers, quality-2 budget) | tested | LY: extender in slot (5,100,0) + plain Speed neighbour (5,101,0) → 67 ticks / 3,886 FE, readout `speed+extender`; `SELFTEST_EXTENDER=1` stalls at progress 55 EXIT:1 |
+| extender alone gathers neutral | tested | LY case 2: exactly 100 ticks / 3,200 FE (AC's differential) |
+| scan-stop over the extended queue | tested (unit); combi cases in game via LX | `a_combi_beside_the_extender_discards_the_extended_queue`; LX A/B 24/8,616 + 32/7,392 green in the same run |
+| chained extenders / shared-neighbour dedup | tested (unit) | `chained_extenders_spend_the_quality_budget`, `two_extenders_sharing_a_neighbour_scan_it_once` |
+| extender traversal on other machines | not ported | deviation 1 (slice 23 deviation 3 narrowed, not closed) |
+| redstone gate through an extender | not ported | deviation 2 |
+| splicer GUI button | not ported | slice 23 deviation 1 (stands) |
+| laser arm addons/redstone (19), hunter/budding (20), special addons (21), combi (22), splicer (23), sole-combi base (24), combi loot (25), scan-stop (26) | tested (unchanged) | LA–LQ + LR + LS + LT + LU + LW + LX green in the same run |
+| hunter modes `HOSTILE_NEUTRAL`/`ALL`, designator cycle | `blocked(no-hunter-mode-cycle)` | slice 20 deviation 3 stands |
+| crop filter, age-less bonemealables and modded crops | `blocked(no-bonemeal-validity-query)` | slice 21 deviation 6 stands |
+| player chestplate charging, creeper charging, hunter looting | not ported | slice 20 deviation 4 stands |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.35)
+
+> An Extender in the pulverizer's addon slot now offers its six
+> neighbours to the addon scan, as upstream's queue does. A plain Speed
+> Addon beside the extender finishes the bone in exactly 67 ticks for
+> exactly 3,886 FE through the extender (the readout naming speed),
+> while the extender alone — and a speed addon two cells away — takes
+> the plain 100 ticks and 3,200 FE. The scan runs at the pulverizer's
+> own core quality 2 (its extender budget), stops at a combi in the
+> extended queue, and dedups shared neighbours. Package 509,881 B,
+> sha256 `50f476b20a28f8bdbbdc6558d140cd374ad184f8a4695cf5c1b0c4b9ce04aa4b`.
+
+## Next slice
+
+**The redstone gate over the scanned result — a Control Unit Addon
+offered through an extender (and queued after a combi) gates as
+upstream's connected list does, surface first on the pulverizer.**
+Gap lines: slice 27 deviation 2 (`redstone_gate` reads base slots only,
+so a Control Unit on an extender's neighbour gathers neutral here) and
+slice 26 deviation 2 (a Control Unit queued after a combi would gate
+here and stand disconnected upstream), the same `redstone_gate` seam.
+It fits the tier because it is the same stopped/extended scan result
+this slice and slice 26 already compute for the gather; only the gate's
+input list changes. The in-game assertion that would prove it: a
+pulverizer with an extender in its one slot and a powered Control Unit
+Addon on the extender's neighbour, a bone fed and 10,000 FE primed —
+progress 0, recipe none and exactly 10,000 FE held for 60 ticks (AK's
+gate figures through the extender) — then the signal removed and the
+same bone finishing in exactly 100 ticks for exactly 3,200 FE, with
+`SELFTEST_REDSTONE_EXTENDER=1` (signal left on) failing EXIT:1. Gate
+first: whether upstream's disabled check runs over the stopped result
+(`getAllAddons` list) or the fitted slots, and the pin's redstone-power
+read at a neighbour position. Absent a part → `blocked(<symbol>)` per
+part; extender traversal on the remaining machines (deviation 1), the
+hunter-mode cycle (`blocked(no-hunter-mode-cycle)`), the age-less crop
+query (`blocked(no-bonemeal-validity-query)`), the splicer GUI button
+(slice 23 deviation 1) and the bio/fuel generator fallback stand
+unchanged.

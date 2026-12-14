@@ -1,11 +1,11 @@
-# Package receipt — oritech 0.2.34
+# Package receipt — oritech 0.2.35
 
 | field | value |
 |---|---|
-| version | `0.2.34` |
+| version | `0.2.35` |
 | file | `oritech.hmod` |
-| bytes | 507,212 |
-| sha256 | `efb58f89c2aa259a10d16b82991adc609144b7343983eb835c7df4ce7c2536d5` |
+| bytes | 509,881 |
+| sha256 | `50f476b20a28f8bdbbdc6558d140cd374ad184f8a4695cf5c1b0c4b9ce04aa4b` |
 | source | this tag — the tree here is the source that produced the archive |
 | game | 26.3 |
 | horizon | `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` |

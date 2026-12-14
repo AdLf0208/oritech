@@ -28,25 +28,26 @@ use crate::runtime::{
     COOLER_MAX_INSERT, COOLER_TANK, CORE_OFFSET, CROP_FILTER_ADDON, Centrifuge, CentrifugeInstall,
     CentrifugeRecipe, CombiBase, Cooler, CoolerRecipe, DEEP_DRILL_CAPACITY,
     DEEP_DRILL_CORE_OFFSETS, DEEP_DRILL_ENERGY_PER_STEP, DEEP_DRILL_MAX_INSERT, DEEP_DRILL_SLOTS,
-    DEEP_DRILL_STEPS_PER_ORE, DeepDrill, DeepDrillRecipe, DesignatorAction, EnergyTarget,
-    FOUNDRY_CAPACITY, FOUNDRY_CORE_OFFSETS, FOUNDRY_ENERGY_PER_TICK, FOUNDRY_INPUTS,
-    FOUNDRY_MAX_INSERT, FOUNDRY_SLOTS, FURNACE_CAPACITY, FURNACE_ENERGY_PER_TICK,
-    FURNACE_MAX_INSERT, FURNACE_SPEED, FluidInput, Foundry, FoundryRecipe, Furnace,
-    GENERATOR_CAPACITY, GENERATOR_MAX_EXTRACT, GRINDER_CAPACITY, GRINDER_CORE_OFFSETS,
+    DEEP_DRILL_STEPS_PER_ORE, DeepDrill, DeepDrillRecipe, DesignatorAction,
+    EXTENDER_NEIGHBOUR_OFFSETS, EnergyTarget, FOUNDRY_CAPACITY, FOUNDRY_CORE_OFFSETS,
+    FOUNDRY_ENERGY_PER_TICK, FOUNDRY_INPUTS, FOUNDRY_MAX_INSERT, FOUNDRY_SLOTS, FURNACE_CAPACITY,
+    FURNACE_ENERGY_PER_TICK, FURNACE_MAX_INSERT, FURNACE_SPEED, FluidInput, Foundry, FoundryRecipe,
+    Furnace, GENERATOR_CAPACITY, GENERATOR_MAX_EXTRACT, GRINDER_CAPACITY, GRINDER_CORE_OFFSETS,
     GRINDER_ENERGY_PER_TICK, GRINDER_MAX_INSERT, GRINDER_OUTPUTS, GRINDER_SLOTS, Generator,
     Grinder, GrinderInstall, GrinderRecipe, HUNTER_ADDON, LASER_ARM_CAPACITY,
     LASER_ARM_CORE_OFFSET, LASER_ARM_MAX_INSERT, LASER_ARM_RANGE, LASER_ARM_SLOTS, LAVA_CAPACITY,
     LAVA_CORE_OFFSET, LAVA_ENERGY_PER_TICK, LAVA_MAX_EXTRACT, LAVA_TANK, LaserFeed, LavaGenRecipe,
-    LavaGenerator, MACHINE_ENERGY_PER_TICK, PULVERIZER_CAPACITY, PULVERIZER_MAX_INSERT, Pulverizer,
-    PulverizerRecipe, QUARRY_ADDON, REDSTONE_ADDON, REFINERY_CAPACITY, REFINERY_CORE_OFFSETS,
-    REFINERY_ENERGY_PER_TICK, REFINERY_MAX_INSERT, REFINERY_MODULE_CORE_OFFSETS, REFINERY_SLOTS,
-    REFINERY_TANK_CAPACITIES, RecipeResult, Refinery, RefineryRecipe, SHRINKER_ADDON_OFFSET,
-    SHRINKER_CAPACITY, SHRINKER_CORE_OFFSETS, SHRINKER_MAX_INSERT, SILK_ADDON, ShrunkAddonData,
-    SmeltingRecipe, Step, TankAfter, Work, YIELD_ADDON, addon_names, addon_settings, addon_slots,
-    after_consuming, after_draining, atomic_forge_charge, can_output, centrifuge_can_run_where,
-    centrifuge_fluid_switch, centrifuge_install_where, centrifuge_output_fits, clamp_energy,
-    cooler_output_fits, core_quality, craft_plan, designator_click, efficiency_multiplier,
-    energy_usage, first_node_in_column, generator_burn_ticks, generator_output, grinder_install,
+    LavaGenerator, MACHINE_ENERGY_PER_TICK, PULVERIZER_CAPACITY, PULVERIZER_CORE_QUALITY,
+    PULVERIZER_MAX_INSERT, Pulverizer, PulverizerRecipe, QUARRY_ADDON, REDSTONE_ADDON,
+    REFINERY_CAPACITY, REFINERY_CORE_OFFSETS, REFINERY_ENERGY_PER_TICK, REFINERY_MAX_INSERT,
+    REFINERY_MODULE_CORE_OFFSETS, REFINERY_SLOTS, REFINERY_TANK_CAPACITIES, RecipeResult, Refinery,
+    RefineryRecipe, SHRINKER_ADDON_OFFSET, SHRINKER_CAPACITY, SHRINKER_CORE_OFFSETS,
+    SHRINKER_MAX_INSERT, SILK_ADDON, ShrunkAddonData, SmeltingRecipe, Step, TankAfter, Work,
+    YIELD_ADDON, addon_names, addon_settings, addon_slots, after_consuming, after_draining,
+    atomic_forge_charge, can_output, centrifuge_can_run_where, centrifuge_fluid_switch,
+    centrifuge_install_where, centrifuge_output_fits, clamp_energy, cooler_output_fits,
+    core_quality, craft_plan, designator_click, efficiency_multiplier, energy_usage, extended_scan,
+    first_node_in_column, generator_burn_ticks, generator_output, grinder_install,
     grinder_output_fits, insert_slot, is_fuel, laser_accelerated, laser_area_offsets,
     laser_counters, laser_crop_skips, laser_drop_enchant, laser_energize_due, laser_firing_energy,
     laser_hunter_damage_due, laser_hunter_damage_tick, laser_hunter_range, laser_in_range,
@@ -721,6 +722,41 @@ fn gathered_at(
     }
 }
 
+/// The pulverizer's extended scan (slice 27): its one base slot through
+/// [`extended_scan`] at the pulverizer's own core quality (2,
+/// `PulverizerBlockEntity.java:135-137`), reading neighbours with the same
+/// `block_at` the splicer's link uses. Other machines keep the base-slot scan.
+fn pulverizer_scan(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Vec<&'static str> {
+    let base: Vec<[i32; 3]> = addon_slots(PULVERIZER)
+        .iter()
+        .map(|offset| offset_pos(pos, *offset))
+        .collect();
+    let at = |target: [i32; 3]| {
+        block_at(host, level, target)
+            .and_then(|id| ADDON_BLOCKS.iter().find(|addon| **addon == id).copied())
+    };
+    extended_scan(&base, &at, PULVERIZER_CORE_QUALITY)
+}
+
+/// The pulverizer's tally at the seam its tick, readout and buffer share: a
+/// sole combi in the extended result (the base-slot combi, as LT/LW fit it)
+/// runs whole, otherwise the stopped extended scan gathers - `scan_stop` over
+/// a result the scan already stopped is the identity, stated rather than
+/// assumed away.
+fn pulverizer_gathered(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    found: &[Option<&'static str>],
+) -> Addons {
+    let scan = pulverizer_scan(host, level, pos);
+    let tally = fitted_combi_tally(host, level, PULVERIZER, pos, found);
+    match sole_combi_tally(&scan, tally.as_ref()) {
+        Some(sole) => Addons::from_combi(sole),
+        None => Addons::gather(scan_stop(&scan), ADDON_MODE),
+    }
+}
+
 /// What a readout prints about a machine's addons: their names, the burst
 /// counter against the addons' own maximum, and — only while a Control Unit
 /// Addon is connected — the saved redstone gate.
@@ -754,14 +790,35 @@ impl AddonView {
     ) -> Self {
         let ids = addon_ids(found);
         let connected = found.iter().flatten().count();
+        Self::of_connected(
+            &ids[..connected],
+            burst,
+            max,
+            disabled,
+            found.contains(&Some(REDSTONE_ADDON)),
+        )
+    }
+
+    /// The view for an already-scanned connected list (the pulverizer's
+    /// extended scan, slice 27): names follow the scan-stop result, while the
+    /// redstone field follows `redstone_connected` - the base-slot set the
+    /// gate itself reads, so a control unit offered through an extender is
+    /// named but does not claim the gate field.
+    pub(crate) fn of_connected(
+        connected: &[&'static str],
+        burst: Burst,
+        max: i32,
+        disabled: bool,
+        redstone_connected: bool,
+    ) -> Self {
         Self {
             // The connected list upstream keeps is the scan-stop result
             // (`getAllAddons` :197-201): blocks queued after a combi are
             // fitted but not connected, so the readout does not name them.
-            names: addon_names(scan_stop(&ids[..connected])),
+            names: addon_names(scan_stop(connected)),
             burst: burst.remaining,
             burst_max: max,
-            redstone: found.contains(&Some(REDSTONE_ADDON)).then_some(disabled),
+            redstone: redstone_connected.then_some(disabled),
         }
     }
 
@@ -1794,7 +1851,11 @@ fn addon_tick(
     profile: MachineProfile,
 ) -> (Addons, f32, i32, Burst) {
     let found = connected_addons(host, level, block, pos);
-    let addons = gathered_at(host, level, block, pos, &found);
+    let addons = if block == PULVERIZER {
+        pulverizer_gathered(host, level, pos, &found)
+    } else {
+        gathered_at(host, level, block, pos, &found)
+    };
     let burst = burst_state(nbt).clamped(addons.burst_ticks);
     let bonus = burst.bonus();
     let speed = speed_multiplier(&addons, profile.base_speed, bonus);
@@ -3787,14 +3848,7 @@ fn splicer_scan(
     quality: f32,
 ) -> (Vec<[i32; 3]>, Vec<&'static str>) {
     let base_pos = offset_pos(pos, SHRINKER_ADDON_OFFSET);
-    let neighbour_offsets = [
-        [-1, 0, 0],
-        [1, 0, 0],
-        [0, 0, -1],
-        [0, 0, 1],
-        [0, -1, 0],
-        [0, 1, 0],
-    ];
+    let neighbour_offsets = EXTENDER_NEIGHBOUR_OFFSETS;
     let addon_at = |at: [i32; 3]| {
         block_at(host, level, at).and_then(|id| ADDON_BLOCKS.iter().find(|b| **b == id).copied())
     };
@@ -5196,7 +5250,7 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
         }
         PULVERIZER => {
             let found = connected_addons(&*host, level, PULVERIZER, pos);
-            let addons = gathered_at(&*host, level, PULVERIZER, pos, &found);
+            let addons = pulverizer_gathered(&*host, level, pos, &found);
             let burst = burst_state(&nbt).clamped(addons.burst_ticks);
             let capacity = addons.capacity(PULVERIZER_CAPACITY);
             let state = pulverizer_state(&nbt, capacity);
@@ -5213,7 +5267,13 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                 &state,
                 slots,
                 capacity,
-                &AddonView::of(&found, burst, addons.burst_ticks, redstone_state(&nbt)),
+                &AddonView::of_connected(
+                    &pulverizer_scan(&*host, level, pos),
+                    burst,
+                    addons.burst_ticks,
+                    redstone_state(&nbt),
+                    found.contains(&Some(REDSTONE_ADDON)),
+                ),
                 time,
             ))
         }
@@ -5510,7 +5570,11 @@ pub(crate) fn set_energy(host: &mut dyn ServerHost, pos: [i32; 3], amount: i32) 
     let level = host.level(host.dimension())?;
     let name = block_at(&*host, level, pos)?;
     let found = connected_addons(&*host, level, &name, pos);
-    let addons = gathered_at(&*host, level, &name, pos, &found);
+    let addons = if name == PULVERIZER {
+        pulverizer_gathered(&*host, level, pos, &found)
+    } else {
+        gathered_at(&*host, level, &name, pos, &found)
+    };
     let capacity = match name.as_str() {
         GENERATOR => GENERATOR_CAPACITY,
         PULVERIZER => addons.capacity(PULVERIZER_CAPACITY),

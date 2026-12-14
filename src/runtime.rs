@@ -1096,9 +1096,10 @@ pub const CROP_FILTER_ADDON: &str = "oritech:crop_filter_addon";
 pub const COMBI_ADDON: &str = "oritech:machine_combi_addon";
 
 /// The fifteen addon blocks, in the order the readout names them. The
-/// extender (slice 23) is scanned like the others; on a machine other than
-/// the splicer its multiplications are the neutral default and only the
-/// splicer's link reads its reach.
+/// extender (slice 23) is scanned like the others; its multiplications are
+/// the neutral default, and its reach is read by the splicer's link (slice
+/// 23) and, since slice 27, by the pulverizer's extended scan. On every
+/// other machine it still gathers as a neutral block in its base slot.
 pub const ADDON_BLOCKS: [&str; 15] = [
     SPEED_ADDON,
     EFFICIENCY_ADDON,
@@ -3834,6 +3835,97 @@ pub fn centrifuge_fluid_switch(connected: &[&str], combi: Option<&ShrunkAddonDat
     let stopped = scan_stop(connected);
     stopped.contains(&FLUID_ADDON)
         || (stopped.contains(&COMBI_ADDON) && combi.is_some_and(|tally| tally.fluid))
+}
+
+/// Slice 27: the pulverizer's core quality (`PulverizerBlockEntity.
+/// getCoreQuality`, `:135-137`), overriding the default 1
+/// (`MachineAddonController.java:53-55`): `(int) quality + 1` scan iterations
+/// and an extender budget of `(int) quality` (`:112,170-177`).
+pub const PULVERIZER_CORE_QUALITY: f32 = 2.0;
+
+/// `getNeighbors` (`MachineAddonController.java:344-351`): the six offsets an
+/// extender queues for the next scan iteration, in the order the jar lists
+/// them. No face or facing limit applies to any of the six.
+pub const EXTENDER_NEIGHBOUR_OFFSETS: [[i32; 3]; 6] = [
+    [-1, 0, 0],
+    [1, 0, 0],
+    [0, 0, -1],
+    [0, 0, 1],
+    [0, -1, 0],
+    [0, 1, 0],
+];
+
+/// `getAllAddons` over base slots at absolute `base` positions, with
+/// `block_at` the neighbour read: slot-ordered BFS where an admitted extender
+/// queues its six neighbours for the next iteration, extenders are admitted
+/// while `(int) quality` budget lasts (a refused extender is skipped whole),
+/// each position is scanned once, and a combi stops the scan discarding the
+/// queued extended positions (`:170-207`). Addon ids only, in scan order;
+/// non-addon positions queue nothing.
+#[must_use]
+pub fn extended_scan(
+    base: &[[i32; 3]],
+    block_at: &dyn Fn([i32; 3]) -> Option<&'static str>,
+    quality: f32,
+) -> Vec<&'static str> {
+    let max_iterations = quality as i32 + 1;
+    if max_iterations <= 0 {
+        return Vec::new();
+    }
+    let budget = max_iterations - 1;
+    let mut queued: Vec<[i32; 3]> = base.to_vec();
+    let mut searched: Vec<[i32; 3]> = Vec::new();
+    let mut result: Vec<&'static str> = Vec::new();
+    let mut found_extenders = 0;
+    for _ in 0..max_iterations {
+        if queued.is_empty() {
+            break;
+        }
+        let mut to_add: Vec<[i32; 3]> = Vec::new();
+        let mut stopped = false;
+        for pos in &queued {
+            if searched.contains(pos) {
+                continue;
+            }
+            searched.push(*pos);
+            let Some(id) = block_at(*pos) else {
+                continue;
+            };
+            if !ADDON_BLOCKS.contains(&id) {
+                continue;
+            }
+            if id == EXTENDER_ADDON {
+                if found_extenders < budget {
+                    found_extenders += 1;
+                } else {
+                    continue;
+                }
+            }
+            result.push(id);
+            if id == EXTENDER_ADDON {
+                for offset in EXTENDER_NEIGHBOUR_OFFSETS {
+                    let neighbour = [
+                        pos[0].saturating_add(offset[0]),
+                        pos[1].saturating_add(offset[1]),
+                        pos[2].saturating_add(offset[2]),
+                    ];
+                    if !searched.contains(&neighbour) && !to_add.contains(&neighbour) {
+                        to_add.push(neighbour);
+                    }
+                }
+            }
+            if id == COMBI_ADDON {
+                to_add.clear();
+                stopped = true;
+                break;
+            }
+        }
+        if stopped {
+            break;
+        }
+        queued = to_add;
+    }
+    result
 }
 
 impl Addons {
@@ -7755,6 +7847,154 @@ mod tests {
             "48 x 0.6666667f is exactly 32.0f upstream"
         );
         assert_eq!(plain_cost * 32, 7_392);
+    }
+
+    #[test]
+    fn an_extender_in_the_pulverizer_slot_offers_its_neighbours() {
+        // Slice 27, the LY rig: the pulverizer's one slot at (5,100,0) holds
+        // an extender and a plain Speed Addon stands on its upper neighbour.
+        // The scan gathers exactly AB's tally through the extender.
+        assert_eq!(PULVERIZER_CORE_QUALITY, 2.0);
+        let at = |pos: [i32; 3]| match pos {
+            [5, 100, 0] => Some(EXTENDER_ADDON),
+            [5, 101, 0] => Some(SPEED_ADDON),
+            _ => None,
+        };
+        let scan = extended_scan(&[[5, 100, 0]], &at, PULVERIZER_CORE_QUALITY);
+        assert_eq!(scan, vec![EXTENDER_ADDON, SPEED_ADDON]);
+        let gathered = Addons::gather(scan_stop(&scan), ADDON_MODE);
+        let bonus = Burst::default().bonus();
+        let speed = speed_multiplier(&gathered, 1.0, bonus);
+        let cost = energy_usage(
+            MACHINE_ENERGY_PER_TICK,
+            1.0,
+            speed,
+            efficiency_multiplier(&gathered, bonus),
+        );
+        assert_eq!(processing_ticks(100, speed), 67, "ceil(100 x 2/3)");
+        assert_eq!(cost, 58, "ceil(32 x 1.2 / (2/3))");
+        assert_eq!(cost * 67, 3_886);
+    }
+
+    #[test]
+    fn the_extender_alone_and_a_far_speed_addon_gather_plain() {
+        // AC's figures through the extender, and a Speed Addon two cells from
+        // the extender is never queued (only the six neighbours are).
+        let alone = |pos: [i32; 3]| match pos {
+            [5, 100, 0] => Some(EXTENDER_ADDON),
+            _ => None,
+        };
+        let scan = extended_scan(&[[5, 100, 0]], &alone, PULVERIZER_CORE_QUALITY);
+        assert_eq!(scan, vec![EXTENDER_ADDON]);
+        assert_eq!(
+            Addons::gather(scan_stop(&scan), ADDON_MODE),
+            Addons::default(),
+            "the extender's own settings are neutral"
+        );
+        let far = |pos: [i32; 3]| match pos {
+            [5, 100, 0] => Some(EXTENDER_ADDON),
+            [5, 102, 0] => Some(SPEED_ADDON),
+            _ => None,
+        };
+        assert_eq!(
+            extended_scan(&[[5, 100, 0]], &far, PULVERIZER_CORE_QUALITY),
+            vec![EXTENDER_ADDON],
+            "two cells above the extender stays unscanned"
+        );
+        // No extender in the base slot: the neighbour is not offered at all.
+        let bare = |pos: [i32; 3]| match pos {
+            [5, 101, 0] => Some(SPEED_ADDON),
+            _ => None,
+        };
+        assert!(extended_scan(&[[5, 100, 0]], &bare, PULVERIZER_CORE_QUALITY).is_empty());
+    }
+
+    #[test]
+    fn chained_extenders_spend_the_quality_budget() {
+        // Quality 2 admits two extenders and three iterations: base extender,
+        // chained extender, then its neighbour. Quality 1 refuses the chained
+        // extender whole; quality 0 refuses the base extender whole (:170-185).
+        let at = |pos: [i32; 3]| match pos {
+            [5, 100, 0] => Some(EXTENDER_ADDON),
+            [5, 101, 0] => Some(EXTENDER_ADDON),
+            [5, 102, 0] => Some(SPEED_ADDON),
+            _ => None,
+        };
+        assert_eq!(
+            extended_scan(&[[5, 100, 0]], &at, 2.0),
+            vec![EXTENDER_ADDON, EXTENDER_ADDON, SPEED_ADDON]
+        );
+        assert_eq!(
+            extended_scan(&[[5, 100, 0]], &at, 1.0),
+            vec![EXTENDER_ADDON],
+            "the chained extender is refused whole, its speed neighbour unscanned"
+        );
+        assert!(extended_scan(&[[5, 100, 0]], &at, 0.0).is_empty());
+        // A third extender at quality 2 is refused whole in the last iteration.
+        let deep = |pos: [i32; 3]| match pos {
+            [5, 100, 0] => Some(EXTENDER_ADDON),
+            [5, 101, 0] => Some(EXTENDER_ADDON),
+            [5, 102, 0] => Some(EXTENDER_ADDON),
+            [5, 103, 0] => Some(SPEED_ADDON),
+            _ => None,
+        };
+        assert_eq!(
+            extended_scan(&[[5, 100, 0]], &deep, 2.0),
+            vec![EXTENDER_ADDON, EXTENDER_ADDON]
+        );
+    }
+
+    #[test]
+    fn a_combi_beside_the_extender_discards_the_extended_queue() {
+        // The scan-stop composes over the extended queue (:197-201): a combi
+        // scanned in the neighbour iteration clears everything queued after
+        // it, and stays in the result gathering as its neutral settings.
+        let combi_first = |pos: [i32; 3]| match pos {
+            [5, 100, 0] => Some(EXTENDER_ADDON),
+            [4, 100, 0] => Some(COMBI_ADDON),
+            [6, 100, 0] => Some(SPEED_ADDON),
+            _ => None,
+        };
+        let scan = extended_scan(&[[5, 100, 0]], &combi_first, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON, COMBI_ADDON]);
+        assert_eq!(scan_stop(&scan), scan, "the stop already applied inside");
+        assert_eq!(
+            Addons::gather(scan_stop(&scan), ADDON_MODE),
+            Addons::default(),
+            "extender + combi neutral settings gather plain"
+        );
+        let speed_first = |pos: [i32; 3]| match pos {
+            [5, 100, 0] => Some(EXTENDER_ADDON),
+            [4, 100, 0] => Some(SPEED_ADDON),
+            [6, 100, 0] => Some(COMBI_ADDON),
+            _ => None,
+        };
+        assert_eq!(
+            extended_scan(&[[5, 100, 0]], &speed_first, 2.0),
+            vec![EXTENDER_ADDON, SPEED_ADDON, COMBI_ADDON]
+        );
+    }
+
+    #[test]
+    fn two_extenders_sharing_a_neighbour_scan_it_once() {
+        // searchedPositions dedups (:147-149): a neighbour queued by two
+        // extenders in one iteration is scanned (and gathered) once.
+        let at = |pos: [i32; 3]| match pos {
+            [0, 0, 0] | [2, 0, 0] => Some(EXTENDER_ADDON),
+            [1, 0, 0] => Some(SPEED_ADDON),
+            _ => None,
+        };
+        let scan = extended_scan(&[[0, 0, 0], [2, 0, 0]], &at, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON, EXTENDER_ADDON, SPEED_ADDON]);
+        assert_eq!(
+            Addons::gather(&scan, ADDON_MODE),
+            Addons::gather(&[EXTENDER_ADDON, EXTENDER_ADDON, SPEED_ADDON], ADDON_MODE)
+        );
+        assert_eq!(
+            Addons::gather(&scan, ADDON_MODE),
+            Addons::gather(&[SPEED_ADDON], ADDON_MODE),
+            "one speed gathering, not two"
+        );
     }
 
     #[test]
