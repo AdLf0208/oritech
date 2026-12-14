@@ -3868,6 +3868,23 @@ pub fn extended_scan(
     block_at: &dyn Fn([i32; 3]) -> Option<&'static str>,
     quality: f32,
 ) -> Vec<&'static str> {
+    extended_scan_entries(base, block_at, quality)
+        .into_iter()
+        .map(|entry| entry.1)
+        .collect()
+}
+
+/// [`extended_scan`] with the scanned positions kept, in scan order: the
+/// redstone gate's membership list (slice 28 — upstream's `writeAddons`
+/// sets the controller for exactly these positions, gate log cited).
+/// Same BFS, budget, dedup and combi stop as [`extended_scan`], which is
+/// this fn's id projection.
+#[must_use]
+pub fn extended_scan_entries(
+    base: &[[i32; 3]],
+    block_at: &dyn Fn([i32; 3]) -> Option<&'static str>,
+    quality: f32,
+) -> Vec<([i32; 3], &'static str)> {
     let max_iterations = quality as i32 + 1;
     if max_iterations <= 0 {
         return Vec::new();
@@ -3875,7 +3892,7 @@ pub fn extended_scan(
     let budget = max_iterations - 1;
     let mut queued: Vec<[i32; 3]> = base.to_vec();
     let mut searched: Vec<[i32; 3]> = Vec::new();
-    let mut result: Vec<&'static str> = Vec::new();
+    let mut result: Vec<([i32; 3], &'static str)> = Vec::new();
     let mut found_extenders = 0;
     for _ in 0..max_iterations {
         if queued.is_empty() {
@@ -3901,7 +3918,7 @@ pub fn extended_scan(
                     continue;
                 }
             }
-            result.push(id);
+            result.push((*pos, id));
             if id == EXTENDER_ADDON {
                 for offset in EXTENDER_NEIGHBOUR_OFFSETS {
                     let neighbour = [
@@ -7994,6 +8011,52 @@ mod tests {
             Addons::gather(&scan, ADDON_MODE),
             Addons::gather(&[SPEED_ADDON], ADDON_MODE),
             "one speed gathering, not two"
+        );
+    }
+
+    #[test]
+    fn the_extended_scan_entries_name_the_scanned_positions() {
+        // Slice 28: the gate reads the scanned result's positions, so the
+        // entries carry each scanned block's position in scan order.
+        let at = |pos: [i32; 3]| match pos {
+            [5, 100, 0] => Some(EXTENDER_ADDON),
+            [5, 101, 0] => Some(REDSTONE_ADDON),
+            _ => None,
+        };
+        let entries = extended_scan_entries(&[[5, 100, 0]], &at, PULVERIZER_CORE_QUALITY);
+        assert_eq!(
+            entries,
+            vec![([5, 100, 0], EXTENDER_ADDON), ([5, 101, 0], REDSTONE_ADDON)]
+        );
+        let connected = entries.iter().any(|entry| entry.1 == REDSTONE_ADDON);
+        assert!(
+            redstone_disables(connected, true),
+            "powered control neighbour gates"
+        );
+        assert!(!redstone_disables(connected, false), "unpowered does not");
+        // The id projection is extended_scan, unchanged.
+        assert_eq!(
+            entries.iter().map(|entry| entry.1).collect::<Vec<_>>(),
+            extended_scan(&[[5, 100, 0]], &at, PULVERIZER_CORE_QUALITY)
+        );
+    }
+
+    #[test]
+    fn a_combi_in_the_slot_keeps_the_queued_control_unit_out_of_the_gate() {
+        // Slice 28: a combi in the base slot stops the scan (:197-201), so
+        // the Control Unit on its neighbour is never written a controller
+        // and cannot gate — the stopped result is the membership list.
+        let at = |pos: [i32; 3]| match pos {
+            [5, 100, 0] => Some(COMBI_ADDON),
+            [5, 101, 0] => Some(REDSTONE_ADDON),
+            _ => None,
+        };
+        let entries = extended_scan_entries(&[[5, 100, 0]], &at, PULVERIZER_CORE_QUALITY);
+        assert_eq!(entries, vec![([5, 100, 0], COMBI_ADDON)]);
+        let connected = entries.iter().any(|entry| entry.1 == REDSTONE_ADDON);
+        assert!(
+            !redstone_disables(connected, true),
+            "unscanned control cannot gate"
         );
     }
 

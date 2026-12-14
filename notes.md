@@ -6970,3 +6970,209 @@ hunter-mode cycle (`blocked(no-hunter-mode-cycle)`), the age-less crop
 query (`blocked(no-bonemeal-validity-query)`), the splicer GUI button
 (slice 23 deviation 1) and the bio/fuel generator fallback stand
 unchanged.
+
+## Slice 28 — recut at 7ec3f5b, then the redstone gate over the scanned result (0.2.36)
+
+**The family:** slice 27 deviation 2 + slice 26 deviation 2 (the same
+`redstone_gate` seam), surface first on the pulverizer — after an
+express recut of 0.2.35 to the new pin. Pin
+`7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins `e59da909…`, class
+`content`, tier `deep`, delivered in the **machines** shape. Version
+0.2.35 → **0.2.36** (the recut itself kept 0.2.35). No new content
+blocks; `carry_content.py --check` → 543 files, 0 differ. Gate
+evidence: `ports/_shared/evidence/oritech/redstoneextender-gate.log`;
+recut evidence: `redstoneextender-recut.log`.
+
+### Recut record (step 1, before any behaviour edit)
+
+- Main entry verified first (GitLab `horizon-rust/horizon-mods`
+  `mods/oritech.toml` @ main): versions 0.2.13 (head), 0.2.12, 0.2.10,
+  0.2.2, 0.2.1 — 0.2.35 and 0.2.36 both unused on main, so the recut
+  keeps 0.2.35 with new bytes and the slice bumps 0.2.36. The published
+  0.2.35 @11cd443 package re-measured before the recut: 509,881 B,
+  sha256 `50f476b2…`.
+- `repin-port.sh oritech --apply --bump none`: one manifest line
+  (`[native] horizon` → `7ec3f5b…`) and the `.horizon/sdk` restage
+  (adds `horizon-simd`). Zero code adaptation: the port's `src/` uses
+  none of the §3 breaking-subset names (`entity_inside`,
+  `living_breathe`, `server_list_ping`, `scaffolding_collision`,
+  `GeneralEntityCategory`, `SceneBlock.light`,
+  `SpecialModelPart.item_transform` — grep 0 hits), and the 266-test
+  baseline ran green forwarded at the new pin (remote compiled
+  `horizon-simd` from the restaged SDK).
+- Recut package: **509,937 B**, sha256 `11a7b9aa…` (forwarded build).
+  Launcher: forwarded attempt logged EXIT:7 (remote has no 7ec3f5b
+  nightly/MC install), then the pinbuilt override scoped-local build
+  (`HORIZON_LAUNCHER_OVERRIDE=…/launcher-pinbuilt-7ec3f5b/…`):
+  `native-7ec3f5b-cd214d77dc0b`, oritech 0.2.35 compiled in 16 s.
+- Recut e2e attempts (`redstoneextender-recut-e2e-attempt1.log`,
+  `redstoneextender-recut-e2e2.log`, `redstoneextender-recut-e2e3.log`):
+  attempt 1 invalid — the adoption edited `tools/e2e.sh` (the LZ leg)
+  while the queued run was executing it, and bash offset corruption
+  killed it at AM (EXIT:127; AK/AL had passed on recut bytes).
+  Attempt 2 died at LF's designator look (the stance-lag class,
+  exhausted under a saturated box; no `tools/` edits during it).
+  Attempt 3 is the recut proof: LF passed, and LY's three cases, LX
+  A/B and LW/LT/LU/LS/LR all green on recut bytes, ending EXIT:1 at
+  LZ's pre-prime readout (`REDSTONE '' expected 'disabled'`) —
+  expected there, since the slice-28 behaviour does not exist on
+  recut bytes (the old readout's redstone field follows base slots).
+
+### Upstream semantics (clone v1.2.13 `4069b6d`, gate log cited)
+
+| Fact | Upstream file | This port |
+|---|---|---|
+| `neighborChanged` reads `hasNeighborSignal` at the addon's own position and pushes to its controller | `RedstoneAddonBlock.java:54-62` | pull read of the same signal at scanned positions |
+| `setRedstonePowered` (INPUT_CONTROL default) calls `cachedController.onRedstoneEvent` | `RedstoneAddonBlockEntity.java:96-103` | `redstone_disables(connected, powered)` |
+| the machine sets `disabledViaRedstone`; its tick returns before work | `MachineBlockEntity.java:508-509,93` | the saved `oritech.redstone` flag, same key |
+| `writeAddons` sets controllerPos for exactly the `getAllAddons` result; entries no longer scanned lose ADDON_USED | `MachineAddonController.java:273-288,58-73` | gate membership = `extended_scan_entries` (pulverizer) |
+
+### What was added
+
+- `src/runtime.rs`: `extended_scan_entries` (the slice-27 BFS with
+  positions; `extended_scan` is its id projection, behaviour
+  unchanged). Tests: entries naming the neighbour positions in scan
+  order with the gate rule over them, and a combi in the slot keeping
+  the queued Control Unit out of the entries.
+- `src/support.rs`: `pulverizer_entries`; `redstone_gate_at` over an
+  explicit position list (`redstone_gate` delegates with the base
+  slots, unchanged for other machines); the pulverizer tick gates over
+  its extended entries and its readout's redstone field follows the
+  same scanned set.
+- `tools/e2e.sh`: phase **LZ** (extender in the slot, powered Control
+  Unit on its upper neighbour, bone fed, 10,000 FE primed — progress
+  0, recipe none, exactly 10,000 FE held 60 ticks, readout naming
+  `redstone+extender` / `redstone disabled`; signal removed → the
+  same bone finishes in exactly 100 ticks for exactly 3,200 FE) and
+  **LZ2** (a spliced Speed combi in the slot stops the scan: the
+  powered Control Unit on its neighbour stays unscanned, readout
+  `addons combi`, bone finishes at LT's 67 ticks / 3,886 FE) +
+  `SELFTEST_REDSTONE_EXTENDER=1`, plus LF harness hardening from the
+  recut/final attempts: a look-failure diagnostic echo (state
+  position/target on the final attempt — it read `[43.5, 96.0, 21.5]`
+  twice while x/z already matched), Y added to `designator_click`'s
+  stance poll, and `designator_click` re-lays its stance cell's floor
+  with a checked setblock before teleporting — `arena()`'s single
+  fill can silently miss a cell, dropping the player onto the natural
+  terrain at y=96 under the stance (assertions unchanged).
+
+### Deviations (slice 28)
+
+1. **Slice 26 deviation 2 is closed for the pulverizer, stands for
+   multi-slot machines.** Their gate still reads the fitted base
+   slots, so a Control Unit queued after a combi there would gate
+   here and stand disconnected upstream.
+2. **Slice 27 deviation 2 is closed for the pulverizer** (extended
+   neighbours gate, combi-queued neighbours do not). Traversal and
+   the gate on other machines stay base-slot-only (slice 27
+   deviation 1 stands).
+3. **Pull vs push membership.** Upstream's `setRedstonePowered` does
+   not check `ADDON_USED`, so a still-placed Control Unit with a stale
+   controllerPos can still push after disconnection; this port reads
+   current scanned membership each tick. Only the
+   removed-extender/control-stays case differs; recorded, not
+   attempted.
+4. **`ADDON_USED`-by-another-controller skip still unmodelled**
+   (slice 27 deviation 3 stands); comparator modes stay
+   `blocked(no-addon-mode-control)` as before.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| recut: unit forwarded at 7ec3f5b | **266 passed**, zero code adaptation | `redstoneextender-recut-test.log` |
+| recut package forwarded | 509,937 B `11a7b9aa…` | `redstoneextender-recut-package.log` |
+| recut launcher forwarded attempt | EXIT:7 logged (remote has no 7ec3f5b install) | `redstoneextender-recut-launcher-forwarded.log` |
+| recut launcher override build | `native-7ec3f5b-cd214d77dc0b`, oritech 0.2.35 | `redstoneextender-recut-launcher-build.log` |
+| recut e2e attempts 1–3 | attempt1 invalid (script mutated mid-run, EXIT:127 at AM); attempt2 EXIT:1 at LF look; attempt3 LY/LX/LW/LT/LU/LS/LR green on recut bytes, EXIT:1 at LZ readout (expected — new behaviour absent) | `redstoneextender-recut-e2e-attempt1.log`, `redstoneextender-recut-e2e2.log`, `redstoneextender-recut-e2e3.log` |
+| gate (LANDABLE, pulverizer scope incl. combi-queued) | adopted into this section | `redstoneextender-gate.log` |
+| red: 2 new entry tests (`todo!()` stub) | **266 passed; 2 failed** | `redstoneextender-test-red.log` |
+| green | **268 passed**, 0 failed | `redstoneextender-test-green.log`, `redstoneextender-test-green2.log` (after fmt) |
+| fmt + clippy (`-D warnings`) | exit 0 (forwarded fmt does not sync back; the three rewraps applied locally from the diff) | `redstoneextender-lint.log`, `redstoneextender-lint2.log`, `redstoneextender-lint3.log` |
+| carry `--check` | 543 files, 0 differ | `redstoneextender-carry-check.log` |
+| package ×2 (0.2.36) | byte-identical **511,023 B**, sha256 `0359aa2b…`, 553 entries | `redstoneextender-package1.log`, `redstoneextender-package2.log` |
+| check + fits | **forwarded** pair exit 0, `7ec3f5b made for`, `PAIR_EXIT:0` (the slice-27 scoped-local caveat re-measured: not needed at this pin) | `redstoneextender-check-forwarded.log` |
+| verify-sdk-package | exit 0, 553 entries, tree matches | `redstoneextender-verify.log` |
+| launcher build (0.2.36, override) | `native-7ec3f5b-2600036f64de`, oritech 0.2.36 compiled (`strings` shows `extended_scan_entries`) | `redstoneextender-launcher-build.log` |
+| e2e default (local slot via `build-slot.sh run --step e2e` with `BUILD_LOCAL=1` on the override-built game; slot compiles forwarded) | **PASS + EXIT:0** on attempt 3 (attempts 1–2 EXIT:1 at LF's designator look — the stance-floor hole above, closed by the checked floor re-lay; logs `e2e-redstoneextender-default1/2.log`) | `e2e-redstoneextender-default.log` |
+| e2e `SELFTEST_REDSTONE_EXTENDER=1` | **FAIL + EXIT:1** — `ENERGY is '10000', expected '9968'` at LZ (the gated machine held the prime; the selftest expects a tick spent) | `e2e-redstoneextender-selftest.log` |
+
+### In-game verdicts (0.2.36 code, `e2e-redstoneextender-default.log`)
+
+```
+== LZ: a powered Control Unit on the extender's neighbour gates the pulverizer ==
+  through the extender, powered: progress 0 recipe none after 60 ticks, buffer still 10000 FE, input minecraft:bone x1, addons redstone+extender, redstone disabled
+  signal removed: the same bone finished in exactly 100 ticks for exactly 3200 FE after the extender gate released it, buffer 6800, out0 minecraft:bone_meal x24
+== LZ2: a combi in the slot leaves the queued Control Unit unscanned ==
+  combi queued control: the powered Control Unit stayed unscanned (readout addons combi), the bone finished in exactly 67 ticks for exactly 3886 FE -- the gate read the stopped scan, not the fitted slots
+PASS: … EXIT:0
+```
+
+The Control Unit and redstone block are setblock-placed (AK
+precedent), the combi in LZ2 is splicer-produced and click-placed
+(LT pattern), the bone enters by click and the FE by the
+`/oritech energy` prime, with progress/recipe/buffer parsed at both
+ends. LY, LX and LW/LT/LU/LS/LR stay green in the same run as the
+differentials. No screenshot: the run is `--offscreen` headless
+parsed assertions, as every slice here.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| redstone gate through an extender (pulverizer) | tested | LZ: powered Control Unit on the extender's neighbour holds progress 0 / recipe none / exactly 10,000 FE for 60 ticks; signal removed → 100 ticks / 3,200 FE; `SELFTEST_REDSTONE_EXTENDER=1` FAIL EXIT:1 |
+| redstone gate, combi-queued control (pulverizer) | tested | LZ2: combi in slot, powered Control Unit unscanned, bone finishes 67 ticks / 3,886 FE, readout `addons combi` |
+| scanned-entry positions / combi exclusion (pure rule) | tested (unit) | `the_extended_scan_entries_name_the_scanned_positions`, `a_combi_in_the_slot_keeps_the_queued_control_unit_out_of_the_gate` |
+| recut at 7ec3f5b (266 baseline, zero adaptation) | tested | recut test/package/launcher logs in `redstoneextender-recut.log`; LY/LX/LW legs on recut bytes (attempts above) |
+| redstone gate on multi-slot machines (combi-queued) | not ported | deviation 1 (slice 26 deviation 2 stands there) |
+| extender traversal on other machines | not ported | slice 27 deviation 1 (stands) |
+| splicer GUI button | not ported | slice 23 deviation 1 (stands) |
+| laser arm addons/redstone (19), hunter/budding (20), special addons (21), combi (22), splicer (23), sole-combi base (24), combi loot (25), scan-stop (26), extender traversal (27) | tested (unchanged) | LA–LQ + LR + LS + LT + LU + LW + LX + LY green in the same run |
+| hunter modes `HOSTILE_NEUTRAL`/`ALL`, designator cycle | `blocked(no-hunter-mode-cycle)` | slice 20 deviation 3 stands |
+| crop filter, age-less bonemealables and modded crops | `blocked(no-bonemeal-validity-query)` | slice 21 deviation 6 stands |
+| player chestplate charging, creeper charging, hunter looting | not ported | slice 20 deviation 4 stands |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.36)
+
+> Recut at the 7ec3f5b pin (zero code adaptation; 266 tests green
+> unchanged), and the redstone gate now reads the scanned result on
+> the pulverizer: a Control Unit Addon offered through an Extender in
+> its slot gates the machine like one in the slot itself — a powered
+> one on the extender's neighbour holds the craft at recipe none and
+> exactly 10,000 FE until the signal goes — while a Control Unit
+> queued after a combi is never scanned and does not gate. Package
+> 511,023 B, sha256
+> `0359aa2b1d43d02c00b5ad1068b5b032f74a6ef726c529a2262d05bcbf307926`.
+
+## Next slice
+
+**The redstone gate over the stopped scan on multi-slot machines —
+a Control Unit queued after a combi does not gate, surface first on
+the assembler.** Gap line: slice 28 deviation 1 (slice 26 deviation 2
+stands for every machine but the pulverizer: their gate reads the
+fitted slots, so a Control Unit in a later slot behind a combi would
+gate here and stand disconnected upstream). It fits the tier because
+it is the same membership rule this slice landed, over the slot-ordered
+scan slice 26 already stops at a combi (`scan_stop` + sole-combi
+tally), with the neighbour-signal read proven at any position. The
+in-game assertion that would prove it: the LX assembler rig with the
+two-Speed combi clicked into slot0 and a powered Control Unit Addon
+setblock in slot1 beside a redstone block — two motors in exactly 24
+ticks for exactly 8,616 FE (LX case A's figures, the control unit
+unscanned), against the control-in-slot0 ordering holding the craft
+at recipe none with its prime untouched — with
+`SELFTEST_REDSTONE_SCANSTOP=1` failing EXIT:1 on the combi-first
+ordering. Gate first: whether upstream's multi-slot machines write
+controllers for the stopped result exactly as the pulverizer's scan
+does (`writeAddons` over `getAllAddons`, cited in slice 28's gate),
+and the assembler's slot order against the redstone read. Absent a
+part → `blocked(<symbol>)` per part; extender traversal on the
+remaining machines (slice 27 deviation 1), the hunter-mode cycle
+(`blocked(no-hunter-mode-cycle)`), the age-less crop query
+(`blocked(no-bonemeal-validity-query)`), the splicer GUI button
+(slice 23 deviation 1) and the bio/fuel generator fallback stand
+unchanged.

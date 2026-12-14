@@ -46,16 +46,16 @@ use crate::runtime::{
     YIELD_ADDON, addon_names, addon_settings, addon_slots, after_consuming, after_draining,
     atomic_forge_charge, can_output, centrifuge_can_run_where, centrifuge_fluid_switch,
     centrifuge_install_where, centrifuge_output_fits, clamp_energy, cooler_output_fits,
-    core_quality, craft_plan, designator_click, efficiency_multiplier, energy_usage, extended_scan,
-    first_node_in_column, generator_burn_ticks, generator_output, grinder_install,
-    grinder_output_fits, insert_slot, is_fuel, laser_accelerated, laser_area_offsets,
-    laser_counters, laser_crop_skips, laser_drop_enchant, laser_energize_due, laser_firing_energy,
-    laser_hunter_damage_due, laser_hunter_damage_tick, laser_hunter_range, laser_in_range,
-    laser_minable, laser_mining_step, laser_redstone_disables, laser_scan_distance, laser_transfer,
-    lava_output_targets, output_fits, processing_ticks, redstone_disables, redstone_rising_edge,
-    refinery_add_outputs, refinery_can_output, refinery_item_multiplier, refinery_outputs,
-    scan_stop, sole_combi_tally, speed_multiplier, splicer_can_shrink, splicer_connected,
-    splicer_tally, tank_matches_where,
+    core_quality, craft_plan, designator_click, efficiency_multiplier, energy_usage,
+    extended_scan_entries, first_node_in_column, generator_burn_ticks, generator_output,
+    grinder_install, grinder_output_fits, insert_slot, is_fuel, laser_accelerated,
+    laser_area_offsets, laser_counters, laser_crop_skips, laser_drop_enchant, laser_energize_due,
+    laser_firing_energy, laser_hunter_damage_due, laser_hunter_damage_tick, laser_hunter_range,
+    laser_in_range, laser_minable, laser_mining_step, laser_redstone_disables, laser_scan_distance,
+    laser_transfer, lava_output_targets, output_fits, processing_ticks, redstone_disables,
+    redstone_rising_edge, refinery_add_outputs, refinery_can_output, refinery_item_multiplier,
+    refinery_outputs, scan_stop, sole_combi_tally, speed_multiplier, splicer_can_shrink,
+    splicer_connected, splicer_tally, tank_matches_where,
 };
 
 use crate::json::Value;
@@ -727,6 +727,21 @@ fn gathered_at(
 /// `PulverizerBlockEntity.java:135-137`), reading neighbours with the same
 /// `block_at` the splicer's link uses. Other machines keep the base-slot scan.
 fn pulverizer_scan(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Vec<&'static str> {
+    pulverizer_entries(host, level, pos)
+        .into_iter()
+        .map(|entry| entry.1)
+        .collect()
+}
+
+/// The same scan with positions (slice 28): the redstone gate's membership
+/// list — upstream's `writeAddons` sets the controller for exactly the
+/// scanned positions, extended neighbours included and anything queued
+/// after a combi excluded (gate log cited in notes).
+fn pulverizer_entries(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+) -> Vec<([i32; 3], &'static str)> {
     let base: Vec<[i32; 3]> = addon_slots(PULVERIZER)
         .iter()
         .map(|offset| offset_pos(pos, *offset))
@@ -735,7 +750,7 @@ fn pulverizer_scan(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Vec<&'sta
         block_at(host, level, target)
             .and_then(|id| ADDON_BLOCKS.iter().find(|addon| **addon == id).copied())
     };
-    extended_scan(&base, &at, PULVERIZER_CORE_QUALITY)
+    extended_scan_entries(&base, &at, PULVERIZER_CORE_QUALITY)
 }
 
 /// The pulverizer's tally at the seam its tick, readout and buffer share: a
@@ -801,9 +816,10 @@ impl AddonView {
 
     /// The view for an already-scanned connected list (the pulverizer's
     /// extended scan, slice 27): names follow the scan-stop result, while the
-    /// redstone field follows `redstone_connected` - the base-slot set the
-    /// gate itself reads, so a control unit offered through an extender is
-    /// named but does not claim the gate field.
+    /// redstone field follows `redstone_connected` - the scanned set the
+    /// gate itself reads (slice 28: the extended entries, so a control unit
+    /// offered through an extender both is named and claims the gate field,
+    /// and one queued after a combi does neither).
     pub(crate) fn of_connected(
         connected: &[&'static str],
         burst: Burst,
@@ -899,15 +915,32 @@ fn redstone_gate(
     pos: [i32; 3],
     nbt: &mut Compound,
 ) -> (bool, bool) {
+    let positions: Vec<[i32; 3]> = addon_slots(block)
+        .iter()
+        .take(MAX_ADDON_SLOTS)
+        .map(|offset| offset_pos(pos, *offset))
+        .collect();
+    redstone_gate_at(host, level, &positions, nbt)
+}
+
+/// The same gate over an explicit membership list of positions (slice 28):
+/// the pulverizer passes its extended-scan entries, so a Control Unit on
+/// an extender's neighbour gates and one queued after a combi does not —
+/// upstream's `writeAddons` membership, read as a pull instead of a push.
+fn redstone_gate_at(
+    host: &dyn Host,
+    level: LevelRef,
+    positions: &[[i32; 3]],
+    nbt: &mut Compound,
+) -> (bool, bool) {
     let mut connected = false;
     let mut powered = false;
-    for offset in addon_slots(block).iter().take(MAX_ADDON_SLOTS) {
-        let at = offset_pos(pos, *offset);
-        if block_at(host, level, at).as_deref() != Some(REDSTONE_ADDON) {
+    for at in positions {
+        if block_at(host, level, *at).as_deref() != Some(REDSTONE_ADDON) {
             continue;
         }
         connected = true;
-        powered |= level.has_neighbor_signal(host, at);
+        powered |= level.has_neighbor_signal(host, *at);
     }
     let disabled = redstone_disables(connected, powered);
     let moved = redstone_state(nbt) != disabled;
@@ -1703,7 +1736,9 @@ pub(crate) fn tick_pulverizer(
     }
     let (addons, speed, cost, mut burst) =
         addon_tick(&*host, level, PULVERIZER, pos, nbt, PULVERIZER_PROFILE);
-    let (disabled, flag_moved) = redstone_gate(&*host, level, PULVERIZER, pos, nbt);
+    let entries = pulverizer_entries(&*host, level, pos);
+    let gate_positions: Vec<[i32; 3]> = entries.iter().map(|entry| entry.0).collect();
+    let (disabled, flag_moved) = redstone_gate_at(&*host, level, &gate_positions, nbt);
     let capacity = addons.capacity(PULVERIZER_CAPACITY);
     let before = pulverizer_state(nbt, capacity);
     let before_burst = burst;
@@ -5251,6 +5286,8 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
         PULVERIZER => {
             let found = connected_addons(&*host, level, PULVERIZER, pos);
             let addons = pulverizer_gathered(&*host, level, pos, &found);
+            let entries = pulverizer_entries(&*host, level, pos);
+            let scan_ids: Vec<&'static str> = entries.iter().map(|entry| entry.1).collect();
             let burst = burst_state(&nbt).clamped(addons.burst_ticks);
             let capacity = addons.capacity(PULVERIZER_CAPACITY);
             let state = pulverizer_state(&nbt, capacity);
@@ -5268,11 +5305,11 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                 slots,
                 capacity,
                 &AddonView::of_connected(
-                    &pulverizer_scan(&*host, level, pos),
+                    &scan_ids,
                     burst,
                     addons.burst_ticks,
                     redstone_state(&nbt),
-                    found.contains(&Some(REDSTONE_ADDON)),
+                    entries.iter().any(|entry| entry.1 == REDSTONE_ADDON),
                 ),
                 time,
             ))
