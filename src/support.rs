@@ -44,18 +44,18 @@ use crate::runtime::{
     RefineryRecipe, SHRINKER_ADDON_OFFSET, SHRINKER_CAPACITY, SHRINKER_CORE_OFFSETS,
     SHRINKER_MAX_INSERT, SILK_ADDON, ShrunkAddonData, SmeltingRecipe, Step, TankAfter, Work,
     YIELD_ADDON, addon_names, addon_settings, addon_slots, after_consuming, after_draining,
-    atomic_forge_charge, can_output, centrifuge_can_run_where, centrifuge_fluid_switch,
-    centrifuge_install_where, centrifuge_output_fits, clamp_energy, cooler_output_fits,
-    core_quality, craft_plan, designator_click, efficiency_multiplier, energy_usage,
-    extended_scan_entries, first_node_in_column, gate_connected, generator_burn_ticks,
-    generator_output, grinder_install, grinder_output_fits, insert_slot, is_fuel,
-    laser_accelerated, laser_area_offsets, laser_counters, laser_crop_skips, laser_drop_enchant,
-    laser_energize_due, laser_firing_energy, laser_hunter_damage_due, laser_hunter_damage_tick,
-    laser_hunter_range, laser_in_range, laser_minable, laser_mining_step, laser_redstone_disables,
-    laser_scan_distance, laser_transfer, lava_output_targets, output_fits, processing_ticks,
-    redstone_disables, redstone_rising_edge, refinery_add_outputs, refinery_can_output,
-    refinery_item_multiplier, refinery_outputs, scan_stop, sole_combi_tally, speed_multiplier,
-    splicer_can_shrink, splicer_connected, splicer_tally, tank_matches_where,
+    assembler_scan, atomic_forge_charge, can_output, centrifuge_can_run_where,
+    centrifuge_fluid_switch, centrifuge_install_where, centrifuge_output_fits, clamp_energy,
+    cooler_output_fits, core_quality, craft_plan, designator_click, efficiency_multiplier,
+    energy_usage, extended_scan_entries, first_node_in_column, gate_connected,
+    generator_burn_ticks, generator_output, grinder_install, grinder_output_fits, insert_slot,
+    is_fuel, laser_accelerated, laser_area_offsets, laser_counters, laser_crop_skips,
+    laser_drop_enchant, laser_energize_due, laser_firing_energy, laser_hunter_damage_due,
+    laser_hunter_damage_tick, laser_hunter_range, laser_in_range, laser_minable, laser_mining_step,
+    laser_redstone_disables, laser_scan_distance, laser_transfer, lava_output_targets, output_fits,
+    processing_ticks, redstone_disables, redstone_rising_edge, refinery_add_outputs,
+    refinery_can_output, refinery_item_multiplier, refinery_outputs, scan_stop, sole_combi_tally,
+    speed_multiplier, splicer_can_shrink, splicer_connected, splicer_tally, tank_matches_where,
 };
 
 use crate::json::Value;
@@ -753,6 +753,54 @@ fn pulverizer_entries(
     extended_scan_entries(&base, &at, PULVERIZER_CORE_QUALITY)
 }
 
+/// The assembler's extended scan entries (slice 30): its three base
+/// slots through [`extended_scan_entries`] at the assembly's saved core
+/// quality (the multiblock core average upstream budgets by), reading
+/// neighbours with the same `block_at` the pulverizer's scan uses.
+fn assembler_entries(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    quality: f32,
+) -> Vec<([i32; 3], &'static str)> {
+    let base: Vec<[i32; 3]> = addon_slots(ASSEMBLER)
+        .iter()
+        .map(|offset| offset_pos(pos, *offset))
+        .collect();
+    let at = |target: [i32; 3]| {
+        block_at(host, level, target)
+            .and_then(|id| ADDON_BLOCKS.iter().find(|addon| **addon == id).copied())
+    };
+    extended_scan_entries(&base, &at, quality)
+}
+
+/// The assembler's tally at the seam its tick and readout share: a sole
+/// combi in the extended result runs whole (LX case A), otherwise the
+/// stopped extended scan gathers — the pulverizer's rule (slice 27)
+/// over three base slots at the assembly quality.
+fn assembler_gathered(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    found: &[Option<&'static str>],
+    quality: f32,
+) -> Addons {
+    let base: Vec<[i32; 3]> = addon_slots(ASSEMBLER)
+        .iter()
+        .map(|offset| offset_pos(pos, *offset))
+        .collect();
+    let at = |target: [i32; 3]| {
+        block_at(host, level, target)
+            .and_then(|id| ADDON_BLOCKS.iter().find(|addon| **addon == id).copied())
+    };
+    let scan = assembler_scan(&base, &at, quality);
+    let tally = fitted_combi_tally(host, level, ASSEMBLER, pos, found);
+    match sole_combi_tally(&scan, tally.as_ref()) {
+        Some(sole) => Addons::from_combi(sole),
+        None => Addons::gather(scan_stop(&scan), ADDON_MODE),
+    }
+}
+
 /// The pulverizer's tally at the seam its tick, readout and buffer share: a
 /// sole combi in the extended result (the base-slot combi, as LT/LW fit it)
 /// runs whole, otherwise the stopped extended scan gathers - `scan_stop` over
@@ -950,12 +998,13 @@ fn redstone_gate_at(
     (disabled, moved)
 }
 
-/// The gate over the stopped scan (slice 29, the assembler): membership
-/// is [`gate_connected`] over the fitted ids in slot order — a Control
-/// Unit queued after a combi is fitted but never scanned, so it holds
-/// no controller and cannot gate; the signal is read only at redstone
-/// addons inside the stopped prefix (the same prefix
-/// [`scan_stop`] returns for the tally).
+/// The gate over the stopped scan (slice 29, extended slice 30): the
+/// assembler's membership is its extended-scan entries at the saved
+/// assembly quality — [`gate_connected`] over the entry ids (the scan
+/// already stopped at any combi, base or reached through an extender),
+/// the signal read at redstone entries' own positions. With no
+/// extender fitted the entries are the base-slot stopped scan slice 29
+/// gated over, so LZ3/LZ4 behaviour is preserved by construction.
 fn redstone_gate_scanned(
     host: &dyn Host,
     level: LevelRef,
@@ -963,25 +1012,17 @@ fn redstone_gate_scanned(
     pos: [i32; 3],
     nbt: &mut Compound,
 ) -> (bool, bool) {
-    let found = connected_addons(host, level, block, pos);
-    let ids = addon_ids(&found);
-    let fitted = found.iter().flatten().count();
-    let prefix = scan_stop(&ids[..fitted]).len();
+    debug_assert_eq!(block, ASSEMBLER, "scanned gate is the assembler's");
+    let quality = assembler_state(nbt, ASSEMBLER_CAPACITY).assembly.quality;
+    let entries = assembler_entries(host, level, pos, quality);
+    let ids: Vec<&'static str> = entries.iter().map(|entry| entry.1).collect();
     let mut powered = false;
-    let mut scanned = 0usize;
-    for (slot, offset) in addon_slots(block).iter().take(MAX_ADDON_SLOTS).enumerate() {
-        let Some(id) = found[slot] else {
-            continue;
-        };
-        if scanned >= prefix {
-            break;
-        }
-        scanned += 1;
-        if id == REDSTONE_ADDON {
-            powered |= level.has_neighbor_signal(host, offset_pos(pos, *offset));
+    for (at, id) in &entries {
+        if *id == REDSTONE_ADDON {
+            powered |= level.has_neighbor_signal(host, *at);
         }
     }
-    let disabled = redstone_disables(gate_connected(&ids[..fitted]), powered);
+    let disabled = redstone_disables(gate_connected(&ids), powered);
     let moved = redstone_state(nbt) != disabled;
     if moved {
         store_redstone(nbt, disabled);
@@ -1927,6 +1968,9 @@ fn addon_tick(
     let found = connected_addons(host, level, block, pos);
     let addons = if block == PULVERIZER {
         pulverizer_gathered(host, level, pos, &found)
+    } else if block == ASSEMBLER {
+        let quality = assembler_state(nbt, ASSEMBLER_CAPACITY).assembly.quality;
+        assembler_gathered(host, level, pos, &found, quality)
     } else {
         gathered_at(host, level, block, pos, &found)
     };
@@ -5433,8 +5477,8 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                 in2.as_ref().map(|(id, count)| (id.as_str(), *count)),
                 in3.as_ref().map(|(id, count)| (id.as_str(), *count)),
             ];
-            let ids = addon_ids(&found);
-            let fitted = found.iter().flatten().count();
+            let entries = assembler_entries(&*host, level, pos, saved.assembly.quality);
+            let ids: Vec<&'static str> = entries.iter().map(|entry| entry.1).collect();
             Some(assembler_line(
                 pos,
                 &AssemblerView {
@@ -5445,11 +5489,11 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                 },
                 capacity,
                 &AddonView::of_connected(
-                    &ids[..fitted],
+                    &ids,
                     burst,
                     addons.burst_ticks,
                     redstone_state(&nbt),
-                    gate_connected(&ids[..fitted]),
+                    gate_connected(&ids),
                 ),
                 time,
             ))

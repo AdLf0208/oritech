@@ -3957,6 +3957,20 @@ pub fn extended_scan_entries(
     result
 }
 
+/// Slice 30: the assembler's scan ids over its three base slots at its
+/// assembly quality — [`extended_scan`] at the assembler's bases. The
+/// quality is the multiblock core average (`MultiblockMachineController`
+/// `:175-176`), read by the glue from saved assembly state; budget and
+/// combi stop are the shared scan's.
+#[must_use]
+pub fn assembler_scan(
+    base: &[[i32; 3]],
+    block_at: &dyn Fn([i32; 3]) -> Option<&'static str>,
+    quality: f32,
+) -> Vec<&'static str> {
+    extended_scan(base, block_at, quality)
+}
+
 impl Addons {
     /// A machine's tally from a combi's stored base
     /// (`CombiAddonEntity.getBaseData`, `:47-50`): the fields are the
@@ -7840,6 +7854,72 @@ mod tests {
             COMBI_ADDON,
             REDSTONE_ADDON
         ]));
+    }
+
+    #[test]
+    fn an_extender_in_the_assembler_slot_offers_its_upper_neighbour() {
+        // Slice 30, the MA1 rig at core quality 2 (three tier-2 cores):
+        // extender in slot0 (36,100,19), a plain Speed Addon on its upper
+        // neighbour (36,101,19) - a cell no base slot names. The scan
+        // gathers exactly LX case B's tally through the extender.
+        let bases = [[36, 100, 19], [36, 100, 22], [37, 100, 20]];
+        let at = |pos: [i32; 3]| match pos {
+            [36, 100, 19] => Some(EXTENDER_ADDON),
+            [36, 101, 19] => Some(SPEED_ADDON),
+            _ => None,
+        };
+        let scan = assembler_scan(&bases, &at, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON, SPEED_ADDON]);
+        let gathered = Addons::gather(scan_stop(&scan), ADDON_MODE);
+        let bonus = Burst::default().bonus();
+        let speed = speed_multiplier(&gathered, 1.0, bonus);
+        let cost = energy_usage(
+            ASSEMBLER_ENERGY_PER_TICK,
+            1.0,
+            speed,
+            efficiency_multiplier(&gathered, bonus),
+        );
+        assert_eq!(processing_ticks(48, speed), 32, "ceil(48 x 2/3)");
+        assert_eq!(cost, 231, "ceil(128 x 1.2 / (2/3))");
+        assert_eq!(cost * 32, 7_392);
+        // MA2, the extender alone: neutral settings, AP's plain figures.
+        let alone = |pos: [i32; 3]| match pos {
+            [36, 100, 19] => Some(EXTENDER_ADDON),
+            _ => None,
+        };
+        let scan = assembler_scan(&bases, &alone, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON]);
+        let gathered = Addons::gather(scan_stop(&scan), ADDON_MODE);
+        assert_eq!(gathered, Addons::default(), "the extender gathers neutral");
+        let speed = speed_multiplier(&gathered, 1.0, bonus);
+        let cost = energy_usage(
+            ASSEMBLER_ENERGY_PER_TICK,
+            1.0,
+            speed,
+            efficiency_multiplier(&gathered, bonus),
+        );
+        assert_eq!(processing_ticks(48, speed), 48);
+        assert_eq!(cost, 128);
+        assert_eq!(cost * 48, 6_144);
+    }
+
+    #[test]
+    fn a_combi_reached_through_an_extender_stops_the_assembler_scan() {
+        // Slice 30: the combi stop composes over the extended queue
+        // (`:197-201`): a combi on the extender's east neighbour ends
+        // the scan, so the queued Control Unit on its upper neighbour
+        // is never scanned and cannot gate (slice 29's membership rule
+        // over the extended result).
+        let bases = [[36, 100, 19], [36, 100, 22], [37, 100, 20]];
+        let at = |pos: [i32; 3]| match pos {
+            [36, 100, 19] => Some(EXTENDER_ADDON),
+            [37, 100, 19] => Some(COMBI_ADDON),
+            [36, 101, 19] => Some(REDSTONE_ADDON),
+            _ => None,
+        };
+        let scan = assembler_scan(&bases, &at, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON, COMBI_ADDON]);
+        assert!(!gate_connected(&scan), "queued behind the combi: unscanned");
     }
 
     #[test]

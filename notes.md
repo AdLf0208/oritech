@@ -7328,3 +7328,173 @@ multi-slot machines (deviation 1), the hunter-mode cycle
 (`blocked(no-bonemeal-validity-query)`), the splicer GUI button
 (slice 23 deviation 1) and the bio/fuel generator fallback stand
 unchanged.
+
+## Slice 30 — extender traversal on the assembler (0.2.38, SDK 7ec3f5b)
+
+**The family:** slice 27 deviation 1 as narrowed for the assembler by
+slices 28–29 — an extender in a base slot offering its neighbours to
+the stopped scan, surface first on the machine whose gate and tally
+already read that scan. Pin
+`7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins `e59da909…`, class
+`content`, tier `deep`, delivered in the **machines** shape. Version
+0.2.37 → **0.2.38**. No new content blocks; `carry_content.py --check`
+→ 543 files, 0 differ. Gate evidence:
+`ports/_shared/evidence/oritech/assemblerextender-gate.log` (verdict
+LANDABLE on the assembler, no `blocked(<symbol>)`).
+
+### Constants derivation (re-derived at the gate, not copied)
+
+Rig: the LX assembler (36,100,20) assembled with 3 × machine_core_2,
+quality 2 by the multiblock average (`MultiblockMachineController`
+`:175-176,232`), so budget (int)2 = 2, iterations 3.
+- MA1 through-extender: extender slot0, Speed Addon setblock on its
+  upper neighbour (36,101,19) → scan [extender, speed], the same
+  additive tally LX case B gathered from a fitted slot (speed 2/3,
+  efficiency 1.2): `processing_ticks(48, 2/3f)` = 32,
+  `ceil(128 × 1.2 / (2/3))` = 231 FE/tick → **7,392 FE**.
+- MA2 extender-alone: [extender] neutral → **48 ticks / 6,144 FE**
+  (AP's plain figures).
+- MA3 redstone over the extended scan: powered Control Unit on the
+  extender's upper neighbour is in the result (`writeAddons`), so it
+  gates (10,000 FE held); released → plain 48 / 6,144.
+
+### Upstream semantics (clone v1.2.13 `4069b6d`, gate log cited)
+
+| Fact | Upstream file | This port |
+|---|---|---|
+| assembler extends MultiblockMachineEntity; slots (0,0,-1), (0,0,2), (1,0,0) | `AssemblerBlockEntity.java:22,92-98` | `addon_slots(assembler_block)` |
+| core quality = average core tier; budget `(int) quality` | `MultiblockMachineController.java:175-176,232`; `MachineAddonController.java:112,170-185` | saved `assembly.quality` over `extended_scan_entries` |
+| extender queues six neighbours next iteration; combi clears queue and stops, over the extended queue too | `MachineAddonController.java:190-195,197-201,344-351` | shared `extended_scan` BFS (`assembler_scan` at the three bases) |
+| `writeAddons` sets the controller for the whole result | `MachineAddonController.java:273-288` | gate membership = extended entries (slice 29 rule, extended source) |
+
+### What was added
+
+- `src/runtime.rs`: `assembler_scan` (the shared scan at the
+  assembler's bases) + derivation tests (through-extender 32/7,392
+  vs extender-alone 48/6,144 figures; combi reached through an
+  extender stops the scan and excludes the queued control).
+- `src/support.rs`: `assembler_entries` + `assembler_gathered`
+  (sole combi in the extended result whole, otherwise the stopped
+  extended scan gathers — the pulverizer's rule over three bases at
+  the assembly quality), wired into `addon_tick`'s ASSEMBLER branch;
+  `redstone_gate_scanned` now reads the extended entries (with no
+  extender fitted they are slice 29's base-slot stopped scan, so
+  LZ3/LZ4 behaviour is preserved by construction); the assembler
+  readout follows the extended entries.
+- `tools/e2e.sh`: phases **MA1** (extender slot0 + Speed upper
+  neighbour → exactly 32 ticks / 7,392 FE, readout
+  `speed+extender`), **MA2** (extender alone → exactly 48 / 6,144)
+  and **MA3** (powered Control Unit on the extender's neighbour →
+  held at recipe none / exactly 10,000 FE for 60 ticks, readout
+  `redstone+extender`; released → 48 / 6,144).
+
+### Deviations (slice 30)
+
+1. **Slice 27 deviation 1 stands for every other machine.**
+   Traversal is now on the pulverizer (slice 27) and the assembler
+   (this slice); centrifuge, foundry, furnace, chiller, lava
+   generator and the laser arm keep base-slot scans, and the
+   remaining multi-slot gates keep the fitted-slot read (slice 29
+   deviation 1 stands there).
+2. **Unassembled assembler scans at quality 0** (budget 0, extender
+   refused whole — upstream's `(int) quality` rule over its zero
+   field); only the readout could differ from the previous
+   base-slot scan while unassembled, and only with an extender
+   fitted. No leg fits that shape; recorded, not attempted.
+3. Standing: `ADDON_USED`-by-another skip unmodelled (slice 27
+   deviation 3), pull-vs-push stale controller (slice 28 deviation
+   3), `layeredExtenders=true` unmodelled, comparator modes
+   `blocked(no-addon-mode-control)`.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (LANDABLE, assembler; constants re-derived) | cited in gate log | `assemblerextender-gate.log` |
+| red: 2 new `assembler_scan` derivation tests (`todo!()` stub) | **270 passed; 2 failed** | `assemblerextender-test-red.log` |
+| green | **272 passed**, 0 failed | `assemblerextender-test-green.log`, `assemblerextender-test-green2.log` (after fmt) |
+| fmt + clippy (`-D warnings`) | exit 0 (one import rewrap applied locally from the diff) | `assemblerextender-lint.log`, `assemblerextender-lint2.log` |
+| carry `--check` | 543 files, 0 differ | `assemblerextender-carry-check.log` |
+| package ×2 (0.2.37 → 0.2.38) | byte-identical **512,779 B**, sha256 `73b000d2…`, 553 entries | `assemblerextender-package1.log`, `assemblerextender-package2.log` |
+| check + fits | **forwarded** pair exit 0, `7ec3f5b made for` (full pin), `PAIR_EXIT:0` | `assemblerextender-check-forwarded.log` |
+| verify-sdk-package | exit 0, 553 entries, tree matches | `assemblerextender-verify.log` |
+| launcher forwarded attempt | EXIT:7 logged (remote has no 7ec3f5b install) | `assemblerextender-launcher-forwarded.log` |
+| launcher build (0.2.38, override) | `native-7ec3f5b-f4eab0e68bbf`, oritech 0.2.38 | `assemblerextender-launcher-build.log` |
+| e2e default (forwarded attempt kept local by runner guards, exported 7ec3f5b game; no duplicate scoped-local rerun) | **PASS + EXIT:0** (whole scenario incl. MA1/MA2/MA3; LZ3/LZ4, LY, LX and LW/LT/LU/LS/LR green in the same run) | `e2e-assemblerextender-default.log` (attempt record `assemblerextender-e2e-forwarded.log`) |
+| e2e `SELFTEST_REDSTONE_ASSEMBLER=1` | **FAIL + EXIT:1** — `ENERGY is '10000', expected '9872'` at LZ4 (the gated assembler held its prime; the selftest expects one 128 FE tick spent). The forwarded attempt was kept local by runner guards and completed the leg there; canonical log copied, no duplicate rerun | `e2e-assemblerextender-selftest.log` (attempt record `assemblerextender-selftest-forwarded.log`) |
+
+### In-game verdicts (0.2.38 code, `e2e-assemblerextender-default.log`)
+
+```
+== MA1: an extender in the assembler slot offers its upper neighbour ==
+  through the extender: the Speed Addon on the slot0 extender's upper neighbour was scanned (readout addons speed+extender), two motors in exactly 32 ticks at 231 FE for exactly 7392 FE, every input consumed
+== MA2: the extender alone gathers neutral on the assembler ==
+  extender alone: exactly 48 ticks at 128 FE for exactly 6144 FE (AP's plain figures -- the extender's own settings are neutral)
+== MA3: a powered Control Unit on the extender's neighbour gates the assembler ==
+  through the extender, powered: progress 0 recipe none after 60 ticks, buffer still 10000 FE, in0 oritech:nickel_ingot x1, addons redstone+extender, redstone disabled
+  signal removed: the same grid finished in exactly 48 ticks for exactly 6144 FE, buffer 3856 (extender and control neutral as fitted)
+PASS: … EXIT:0
+```
+
+The extender, Speed/Control addons and redstone blocks are
+setblock-placed (AB/LX/AK precedent), the motor grid enters by
+harness slot writes and the FE by the `/oritech energy` prime,
+with progress/recipe/buffer parsed at both ends. No screenshot:
+the run is `--offscreen` headless parsed assertions, as every
+slice here.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| extender traversal, assembler (through-extender gather) | tested | MA1: extender slot0 + Speed upper neighbour → exactly 32 ticks / 7,392 FE, readout `speed+extender` |
+| extender-alone control (assembler) | tested | MA2: exactly 48 ticks / 6,144 FE (AP figures) |
+| redstone gate over the extended scan (assembler) | tested | MA3: powered Control Unit on the extender's neighbour held recipe none / exactly 10,000 FE 60 ticks; released → 48 / 6,144 |
+| combi stop over the extended queue (pure rule) | tested (unit) | `a_combi_reached_through_an_extender_stops_the_assembler_scan` + `an_extender_in_the_assembler_slot_offers_its_upper_neighbour` (figures derivation) |
+| extender traversal on remaining machines | not ported | deviation 1 (slice 27 dev 1 stands there) |
+| redstone gate on remaining multi-slot machines | not ported | slice 29 deviation 1 (stands) |
+| splicer GUI button | not ported | slice 23 deviation 1 (stands) |
+| laser arm addons/redstone (19), hunter/budding (20), special addons (21), combi (22), splicer (23), sole-combi base (24), combi loot (25), scan-stop (26), extender traversal pulverizer (27), redstone-over-scanned pulverizer (28), redstone-over-stopped assembler (29) | tested (unchanged) | LA–LQ + LR + LS + LT + LU + LW + LX + LY + LZ + LZ2 + LZ3 + LZ4 green in the same run |
+| hunter modes `HOSTILE_NEUTRAL`/`ALL`, designator cycle | `blocked(no-hunter-mode-cycle)` | slice 20 deviation 3 stands |
+| crop filter, age-less bonemealables and modded crops | `blocked(no-bonemeal-validity-query)` | slice 21 deviation 6 stands |
+| player chestplate charging, creeper charging, hunter looting | not ported | slice 20 deviation 4 stands |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.38)
+
+> An Extender in the assembler base slot now offers its neighbours
+> to the scan at the assembly core quality: a Speed Addon on the
+> extender upper neighbour gathers through it — two motors in
+> exactly 32 ticks for exactly 7,392 FE — against the
+> extender-alone plain 48 ticks and 6,144 FE, and a powered Control
+> Unit offered through the extender gates the assembler until its
+> signal goes. Package 512,779 B, sha256
+> `73b000d2ec9dfe51abba23bae6c838144aca026058e22d1b82a29e26f9e2e098`.
+
+## Next slice
+
+**Extender traversal on the centrifuge and foundry — the remaining
+two-slot machines, surface first on the centrifuge.** Gap line:
+slice 30 deviation 1 (traversal now on pulverizer + assembler only;
+the centrifuge's two base slots and fluid switch read the same
+scan, so traversal there composes with slice 29's stopped-scan
+fluid rule). It fits the tier because it is slice 27's
+`extended_scan` over two bases at each machine's assembly quality
+(core average for the foundry, single core above for the centrifuge),
+with queue composition proven on two machine shapes already. The
+in-game assertion that would prove it: a centrifuge with an extender
+in slot0 and a Fluid Addon... or Speed Addon on its upper neighbour
+— figures re-derived at that gate (plain clay/carbon costs against
+through-extender costs), with `SELFTEST_EXTENDER_CENTRIFUGE=1`
+failing EXIT:1. Gate first: each machine's quality-for-budget
+source, the fluid-switch composition over the extended queue, and
+the neighbour cells no base slot names. Absent a part →
+`blocked(<symbol>)` per part; traversal/gate on the remaining
+machines (deviation 1), the hunter-mode cycle
+(`blocked(no-hunter-mode-cycle)`), the age-less crop query
+(`blocked(no-bonemeal-validity-query)`), the splicer GUI button
+(slice 23 deviation 1) and the bio/fuel generator fallback stand
+unchanged.
