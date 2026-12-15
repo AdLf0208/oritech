@@ -3971,6 +3971,30 @@ pub fn assembler_scan(
     extended_scan(base, block_at, quality)
 }
 
+/// Slice 31: the centrifuge's scan ids over its two base slots at its
+/// assembly quality (the single core above, tier as the average) —
+/// [`extended_scan`] at the centrifuge's bases.
+#[must_use]
+pub fn centrifuge_scan(
+    base: &[[i32; 3]],
+    block_at: &dyn Fn([i32; 3]) -> Option<&'static str>,
+    quality: f32,
+) -> Vec<&'static str> {
+    extended_scan(base, block_at, quality)
+}
+
+/// Slice 31: the foundry's scan ids over its two base slots at its
+/// assembly quality (the three-core average) — [`extended_scan`] at
+/// the foundry's bases, the assembler's composition (slice 30).
+#[must_use]
+pub fn foundry_scan(
+    base: &[[i32; 3]],
+    block_at: &dyn Fn([i32; 3]) -> Option<&'static str>,
+    quality: f32,
+) -> Vec<&'static str> {
+    extended_scan(base, block_at, quality)
+}
+
 impl Addons {
     /// A machine's tally from a combi's stored base
     /// (`CombiAddonEntity.getBaseData`, `:47-50`): the fields are the
@@ -7920,6 +7944,122 @@ mod tests {
         let scan = assembler_scan(&bases, &at, 2.0);
         assert_eq!(scan, vec![EXTENDER_ADDON, COMBI_ADDON]);
         assert!(!gate_connected(&scan), "queued behind the combi: unscanned");
+    }
+
+    #[test]
+    fn an_extender_in_the_centrifuge_slot_offers_its_upper_neighbour() {
+        // Slice 31, the NB1 rig: bases (16,100,9) slot0, (16,100,11)
+        // slot1 at quality 2 (the tier-2 core above); extender in
+        // slot0, Speed on its upper neighbour (16,101,9). Carbon
+        // recipe: 50 ticks at 64 FE/tick plain.
+        let bases = [[16, 100, 9], [16, 100, 11]];
+        let at = |pos: [i32; 3]| match pos {
+            [16, 100, 9] => Some(EXTENDER_ADDON),
+            [16, 101, 9] => Some(SPEED_ADDON),
+            _ => None,
+        };
+        let scan = centrifuge_scan(&bases, &at, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON, SPEED_ADDON]);
+        let gathered = Addons::gather(scan_stop(&scan), ADDON_MODE);
+        let bonus = Burst::default().bonus();
+        let speed = speed_multiplier(&gathered, 1.0, bonus);
+        let cost = energy_usage(
+            CENTRIFUGE_ENERGY_PER_TICK,
+            1.0,
+            speed,
+            efficiency_multiplier(&gathered, bonus),
+        );
+        assert_eq!(processing_ticks(50, speed), 34, "ceil(50 x 2/3)");
+        assert_eq!(cost, 116, "ceil(64 x 1.2 / (2/3))");
+        assert_eq!(cost * 34, 3_944);
+        // Extender alone: neutral, CB's plain figures.
+        let alone = |pos: [i32; 3]| match pos {
+            [16, 100, 9] => Some(EXTENDER_ADDON),
+            _ => None,
+        };
+        let scan = centrifuge_scan(&bases, &alone, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON]);
+        let gathered = Addons::gather(scan_stop(&scan), ADDON_MODE);
+        let speed = speed_multiplier(&gathered, 1.0, bonus);
+        let cost = energy_usage(
+            CENTRIFUGE_ENERGY_PER_TICK,
+            1.0,
+            speed,
+            efficiency_multiplier(&gathered, bonus),
+        );
+        assert_eq!(processing_ticks(50, speed), 50);
+        assert_eq!(cost, 64);
+        assert_eq!(cost * 50, 3_200);
+    }
+
+    #[test]
+    fn a_fluid_addon_offered_through_an_extender_switches_the_centrifuge() {
+        // Slice 31, NB3: `getAdditionalStatFromAddon` runs per result
+        // entry, extended ones included, so a Fluid Addon on the
+        // extender's neighbour switches the clay table; a combi
+        // reached through the extender stops the scan before it.
+        let bases = [[16, 100, 9], [16, 100, 11]];
+        let fluid = |pos: [i32; 3]| match pos {
+            [16, 100, 9] => Some(EXTENDER_ADDON),
+            [16, 101, 9] => Some(FLUID_ADDON),
+            _ => None,
+        };
+        let scan = centrifuge_scan(&bases, &fluid, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON, FLUID_ADDON]);
+        assert!(centrifuge_fluid_switch(&scan, None));
+        let queued = |pos: [i32; 3]| match pos {
+            [16, 100, 9] => Some(EXTENDER_ADDON),
+            [17, 100, 9] => Some(COMBI_ADDON),
+            [16, 101, 9] => Some(FLUID_ADDON),
+            _ => None,
+        };
+        let scan = centrifuge_scan(&bases, &queued, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON, COMBI_ADDON]);
+        assert!(!centrifuge_fluid_switch(&scan, None));
+    }
+
+    #[test]
+    fn an_extender_in_the_foundry_slot_offers_its_upper_neighbour() {
+        // Slice 31, NB5: bases (4,100,13) slot0, (4,100,16) slot1 at
+        // quality 2 (three tier-2 cores); steel alloy 26 ticks at
+        // 128 FE/tick plain.
+        let bases = [[4, 100, 13], [4, 100, 16]];
+        let at = |pos: [i32; 3]| match pos {
+            [4, 100, 13] => Some(EXTENDER_ADDON),
+            [4, 101, 13] => Some(SPEED_ADDON),
+            _ => None,
+        };
+        let scan = foundry_scan(&bases, &at, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON, SPEED_ADDON]);
+        let gathered = Addons::gather(scan_stop(&scan), ADDON_MODE);
+        let bonus = Burst::default().bonus();
+        let speed = speed_multiplier(&gathered, 1.0, bonus);
+        let cost = energy_usage(
+            FOUNDRY_ENERGY_PER_TICK,
+            1.0,
+            speed,
+            efficiency_multiplier(&gathered, bonus),
+        );
+        assert_eq!(processing_ticks(26, speed), 18, "ceil(26 x 2/3)");
+        assert_eq!(cost, 231, "ceil(128 x 1.2 / (2/3))");
+        assert_eq!(cost * 18, 4_158);
+        let alone = |pos: [i32; 3]| match pos {
+            [4, 100, 13] => Some(EXTENDER_ADDON),
+            _ => None,
+        };
+        let scan = foundry_scan(&bases, &alone, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON]);
+        let gathered = Addons::gather(scan_stop(&scan), ADDON_MODE);
+        let speed = speed_multiplier(&gathered, 1.0, bonus);
+        let cost = energy_usage(
+            FOUNDRY_ENERGY_PER_TICK,
+            1.0,
+            speed,
+            efficiency_multiplier(&gathered, bonus),
+        );
+        assert_eq!(processing_ticks(26, speed), 26);
+        assert_eq!(cost, 128);
+        assert_eq!(cost * 26, 3_328);
     }
 
     #[test]

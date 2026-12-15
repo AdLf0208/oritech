@@ -45,11 +45,11 @@ use crate::runtime::{
     SHRINKER_MAX_INSERT, SILK_ADDON, ShrunkAddonData, SmeltingRecipe, Step, TankAfter, Work,
     YIELD_ADDON, addon_names, addon_settings, addon_slots, after_consuming, after_draining,
     assembler_scan, atomic_forge_charge, can_output, centrifuge_can_run_where,
-    centrifuge_fluid_switch, centrifuge_install_where, centrifuge_output_fits, clamp_energy,
-    cooler_output_fits, core_quality, craft_plan, designator_click, efficiency_multiplier,
-    energy_usage, extended_scan_entries, first_node_in_column, gate_connected,
-    generator_burn_ticks, generator_output, grinder_install, grinder_output_fits, insert_slot,
-    is_fuel, laser_accelerated, laser_area_offsets, laser_counters, laser_crop_skips,
+    centrifuge_fluid_switch, centrifuge_install_where, centrifuge_output_fits, centrifuge_scan,
+    clamp_energy, cooler_output_fits, core_quality, craft_plan, designator_click,
+    efficiency_multiplier, energy_usage, extended_scan_entries, first_node_in_column, foundry_scan,
+    gate_connected, generator_burn_ticks, generator_output, grinder_install, grinder_output_fits,
+    insert_slot, is_fuel, laser_accelerated, laser_area_offsets, laser_counters, laser_crop_skips,
     laser_drop_enchant, laser_energize_due, laser_firing_energy, laser_hunter_damage_due,
     laser_hunter_damage_tick, laser_hunter_range, laser_in_range, laser_minable, laser_mining_step,
     laser_redstone_disables, laser_scan_distance, laser_transfer, lava_output_targets, output_fits,
@@ -795,6 +795,100 @@ fn assembler_gathered(
     };
     let scan = assembler_scan(&base, &at, quality);
     let tally = fitted_combi_tally(host, level, ASSEMBLER, pos, found);
+    match sole_combi_tally(&scan, tally.as_ref()) {
+        Some(sole) => Addons::from_combi(sole),
+        None => Addons::gather(scan_stop(&scan), ADDON_MODE),
+    }
+}
+
+/// The centrifuge's extended scan entries (slice 31): its two base
+/// slots through [`extended_scan_entries`] at the saved assembly
+/// quality (the single core above, upstream's multiblock average).
+fn centrifuge_entries(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    quality: f32,
+) -> Vec<([i32; 3], &'static str)> {
+    let base: Vec<[i32; 3]> = addon_slots(CENTRIFUGE)
+        .iter()
+        .map(|offset| offset_pos(pos, *offset))
+        .collect();
+    let at = |target: [i32; 3]| {
+        block_at(host, level, target)
+            .and_then(|id| ADDON_BLOCKS.iter().find(|addon| **addon == id).copied())
+    };
+    extended_scan_entries(&base, &at, quality)
+}
+
+/// The centrifuge's tally at the seam its tick and readout share: a
+/// sole combi in the extended result whole (LU), otherwise the stopped
+/// extended scan gathers — the assembler's rule (slice 30) over two
+/// base slots. The fluid switch reads the same extended ids in
+/// `tick_centrifuge`.
+fn centrifuge_gathered(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    found: &[Option<&'static str>],
+    quality: f32,
+) -> Addons {
+    let base: Vec<[i32; 3]> = addon_slots(CENTRIFUGE)
+        .iter()
+        .map(|offset| offset_pos(pos, *offset))
+        .collect();
+    let at = |target: [i32; 3]| {
+        block_at(host, level, target)
+            .and_then(|id| ADDON_BLOCKS.iter().find(|addon| **addon == id).copied())
+    };
+    let scan = centrifuge_scan(&base, &at, quality);
+    let tally = fitted_combi_tally(host, level, CENTRIFUGE, pos, found);
+    match sole_combi_tally(&scan, tally.as_ref()) {
+        Some(sole) => Addons::from_combi(sole),
+        None => Addons::gather(scan_stop(&scan), ADDON_MODE),
+    }
+}
+
+/// The foundry's extended scan entries (slice 31): its two base slots
+/// through [`extended_scan_entries`] at the saved assembly quality
+/// (the three-core average).
+fn foundry_entries(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    quality: f32,
+) -> Vec<([i32; 3], &'static str)> {
+    let base: Vec<[i32; 3]> = addon_slots(FOUNDRY)
+        .iter()
+        .map(|offset| offset_pos(pos, *offset))
+        .collect();
+    let at = |target: [i32; 3]| {
+        block_at(host, level, target)
+            .and_then(|id| ADDON_BLOCKS.iter().find(|addon| **addon == id).copied())
+    };
+    extended_scan_entries(&base, &at, quality)
+}
+
+/// The foundry's tally: the assembler's rule (slice 30) over its two
+/// base slots — sole fitted combi whole, otherwise the stopped
+/// extended scan gathers.
+fn foundry_gathered(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    found: &[Option<&'static str>],
+    quality: f32,
+) -> Addons {
+    let base: Vec<[i32; 3]> = addon_slots(FOUNDRY)
+        .iter()
+        .map(|offset| offset_pos(pos, *offset))
+        .collect();
+    let at = |target: [i32; 3]| {
+        block_at(host, level, target)
+            .and_then(|id| ADDON_BLOCKS.iter().find(|addon| **addon == id).copied())
+    };
+    let scan = foundry_scan(&base, &at, quality);
+    let tally = fitted_combi_tally(host, level, FOUNDRY, pos, found);
     match sole_combi_tally(&scan, tally.as_ref()) {
         Some(sole) => Addons::from_combi(sole),
         None => Addons::gather(scan_stop(&scan), ADDON_MODE),
@@ -1971,6 +2065,12 @@ fn addon_tick(
     } else if block == ASSEMBLER {
         let quality = assembler_state(nbt, ASSEMBLER_CAPACITY).assembly.quality;
         assembler_gathered(host, level, pos, &found, quality)
+    } else if block == CENTRIFUGE {
+        let quality = centrifuge_state(nbt, CENTRIFUGE_CAPACITY).assembly.quality;
+        centrifuge_gathered(host, level, pos, &found, quality)
+    } else if block == FOUNDRY {
+        let quality = foundry_state(nbt, FOUNDRY_CAPACITY).assembly.quality;
+        foundry_gathered(host, level, pos, &found, quality)
     } else {
         gathered_at(host, level, block, pos, &found)
     };
@@ -2408,8 +2508,14 @@ pub(crate) fn tick_centrifuge(
     // stored tally carries fluid, `getAdditionalStatFromAddon` :160-164) in
     // a machine's own slot switches `getOwnRecipeType()` to the fluid table.
     let found = connected_addons(&*host, level, CENTRIFUGE, pos);
+    // Slice 31: the switch reads the extended-scan entries (upstream
+    // calls `getAdditionalStatFromAddon` per result entry, extended
+    // ones included); the combi tally still reads the fitted slot.
+    let quality = centrifuge_state(nbt, CENTRIFUGE_CAPACITY).assembly.quality;
+    let entries = centrifuge_entries(&*host, level, pos, quality);
+    let entry_ids: Vec<&'static str> = entries.iter().map(|entry| entry.1).collect();
     let fluid_addon = centrifuge_fluid_switch(
-        &found.iter().flatten().copied().collect::<Vec<_>>(),
+        &entry_ids,
         fitted_combi_tally(&*host, level, CENTRIFUGE, pos, &found).as_ref(),
     );
     let capacity = addons.capacity(CENTRIFUGE_CAPACITY);
@@ -5500,7 +5606,10 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
         }
         CENTRIFUGE => {
             let found = connected_addons(&*host, level, CENTRIFUGE, pos);
-            let addons = gathered_at(&*host, level, CENTRIFUGE, pos, &found);
+            let quality = multiblock_state(&nbt).quality;
+            let addons = centrifuge_gathered(&*host, level, pos, &found, quality);
+            let entries = centrifuge_entries(&*host, level, pos, quality);
+            let entry_ids: Vec<&'static str> = entries.iter().map(|entry| entry.1).collect();
             let burst = burst_state(&nbt).clamped(addons.burst_ticks);
             let capacity = addons.capacity(CENTRIFUGE_CAPACITY);
             let saved = centrifuge_state(&nbt, capacity);
@@ -5520,13 +5629,22 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                     ],
                 },
                 capacity,
-                &AddonView::of(&found, burst, addons.burst_ticks, redstone_state(&nbt)),
+                &AddonView::of_connected(
+                    &entry_ids,
+                    burst,
+                    addons.burst_ticks,
+                    redstone_state(&nbt),
+                    found.contains(&Some(REDSTONE_ADDON)),
+                ),
                 time,
             ))
         }
         FOUNDRY => {
             let found = connected_addons(&*host, level, FOUNDRY, pos);
-            let addons = gathered_at(&*host, level, FOUNDRY, pos, &found);
+            let quality = multiblock_state(&nbt).quality;
+            let addons = foundry_gathered(&*host, level, pos, &found, quality);
+            let entries = foundry_entries(&*host, level, pos, quality);
+            let entry_ids: Vec<&'static str> = entries.iter().map(|entry| entry.1).collect();
             let burst = burst_state(&nbt).clamped(addons.burst_ticks);
             let capacity = addons.capacity(FOUNDRY_CAPACITY);
             let saved = foundry_state(&nbt, capacity);
@@ -5546,7 +5664,13 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                     output: output.as_ref().map(|(id, count)| (id.as_str(), *count)),
                 },
                 capacity,
-                &AddonView::of(&found, burst, addons.burst_ticks, redstone_state(&nbt)),
+                &AddonView::of_connected(
+                    &entry_ids,
+                    burst,
+                    addons.burst_ticks,
+                    redstone_state(&nbt),
+                    found.contains(&Some(REDSTONE_ADDON)),
+                ),
                 time,
             ))
         }

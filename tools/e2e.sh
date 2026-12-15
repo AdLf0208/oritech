@@ -5402,6 +5402,12 @@ for attempt in 1 2 3 4 5 6; do
     # attempts in the slice-27 runs under full-box load (the same class as
     # splicer-e2e-default7/8); assertions unchanged.
     ls_empty_hand || true
+    # Slice 31: re-lay the stance floor (checked) before teleporting --
+    # arena()'s single fill can silently miss this cell, dropping the
+    # player under the floor so every look/interact misses (six null
+    # interacts in centrifugeextender-e2e-forwarded.log; same class as
+    # designator_click's stance-floor fix in slice 30).
+    setblock_checked 43 99 20 minecraft:stone
     ctl command "execute in minecraft:overworld run tp @s 43.5 100 20.5" >/dev/null 2>&1 || true
     ctl wait 4
     wait_stance "43.5" "20.5"
@@ -6540,4 +6546,212 @@ slot_put 36 100 20 4 0 minecraft:air >/dev/null
 setblock_checked 36 101 19 minecraft:air
 setblock_checked 36 100 19 minecraft:air
 
-echo "PASS: an unfuelled generator made no FE, a pulverizer with no power kept its bone, one coal click started the burn at 32 FE a tick, bone became exactly 6 bone meal in exactly 100 ticks for exactly 3,200 FE, the adjacent pulverizer ran on the generator's FE, stone was refused by both machines, the machines survived a relaunch, a powered furnace with no core smelted nothing even with ore and 5,000 FE in it, its core arrived by a right click and assembly gated it, 320 FE advanced a smelt exactly ten ticks, iron ore became an iron ingot for exactly 3,200 FE, breaking the core disassembled the machine mid-smelt and kept its progress and reassembly resumed it, every new block placed and read back, every one of the seven carried pulverizer recipes crafted with its input consumed, an industrial chiller with no core froze nothing even with a bucket of water and 5,000 FE, its core assembled it one block to the north, a bucket of water entered the tank through the block's own declared fluid handler, 320 FE advanced the freeze exactly ten ticks, water became exactly 3 ice for exactly 6,400 FE with the tank emptied, lava became exactly 2 obsidian, 1000 mB of declared still_steam froze exactly 3 snow blocks for exactly 6,400 FE while water against the snow recipe stayed at progress 0, only the chiller had a tank, a lava generator with an empty tank made no FE and one with no core burned the lava in its tank for nothing, its core assembled it one block above, 100 mB of lava entered its tank through the block's own declared fluid handler and left it when the burn loaded, a 120-tick burn made exactly 7,680 FE at exactly 64 a tick, its ten-target push handed that whole 7,680 FE to an adjacent pulverizer which spent it on a bone, an unassembled one pushed nothing until its core came back, a tank of water made no FE, 100 mB of declared still_sheol_fire burned exactly 800 ticks for exactly 51,200 FE, all seven default addon blocks placed and read back and an undeclared one was refused, a speed addon made the pulverizer finish a bone in exactly 67 ticks for exactly 3,886 FE while the same machine without it took 100 ticks and 3,200, an efficiency addon made the same craft cost exactly 2,700 FE, a capacitor addon raised the buffer to 2,025,000 FE and held both a 25,000 and a 1,000,000 write before clamping back, a charged burst addon crafted in exactly 13 ticks for 416 FE, a processing addon turned two bones into twelve bone meal in one completion for 4,800 FE, the furnace, chiller and lava generator each ran their own addon slot for exactly 3,886, 7,772 and 7,590 FE, all seven addon blocks placed and read back, a Control Unit Addon beside a redstone block held a pulverizer's whole tick for 40 ticks and left its bone, its recipe and exactly 10,000 FE untouched, removing the signal let the same machine finish the bone for exactly 3,200 FE, all nineteen carried crafting recipes crafted in a real table with their ingredients consumed and the generator's grid one nickel short crafting nothing, raw silicon smelted into silicon in exactly 30 ticks for exactly 960 FE, an assembler with a full motor grid and 1,280 FE but no core crafted nothing, its three cores assembled it and exactly 6,144 FE made two motors in 48 ticks with every input slot emptied, a second craft spent exactly 6,144 and left the extra 1,280 in its buffer, one coil short it made and spent nothing, a slot holding two steel paid for one ingredient and kept the spare, and all five carried assembler recipes crafted their declared output for their own exact cost, and every carried loot table rolled its own block, an unassembled centrifuge with coal dust and 5,000 FE made no carbon fibre and spent nothing, its core above assembled it and 50 ticks turned one coal dust into exactly one carbon fibre strand for exactly 3,200 FE with the input emptied, a Fluid Addon and a tank of only 100 mB of water made no clay and spent no FE (the recipe needs 250), the same machine with 250 mB made exactly one clay in 100 ticks for exactly 6,400 FE and emptied its tank, and the same water and dirt without the Fluid Addon made nothing, a foundry with a valid pair and 5,000 FE but no core made nothing, its three cores assembled it with their average quality, two iron ingots made no alloy and spent no FE, one coal dust and one iron in the slots opposite the file's order became exactly one steel ingot in exactly 26 ticks for exactly 3,328 FE with both inputs emptied, and its adamant, electrum and netherite alloys each crafted their declared output for exactly 10,240 FE, a centrifuge whose output slot was already full of the result neither took its coal dust nor spent a single FE in 60 ticks and the same machine with the slot emptied again made one carbon fibre for exactly 3,200 FE, a full 8,000 mB tank and a full clay slot took neither the dirt nor a millibucket and the same machine with the slot emptied made one clay and drained exactly 250 mB, an unassembled Fragment Forge with iron ore and 5,000 FE made nothing, seven cores assembled it with their average quality, one iron ore became exactly two raw iron and one raw nickel in 40 ticks for exactly 10,240 FE with the buffer at 0, the raw nickel smelted into one ingot in the powered furnace in exactly 100 ticks for 3,200 FE, a cobblestone no grinder recipe names made nothing and spent nothing, a full byproduct slot took neither the ore nor a single FE until it was emptied, every other carried grinder recipe crafted its declared output for its own exact cost, an unassembled Atomic Forge with all three wafer inputs and a full 5,120 FE made nothing, eight core positions in a ring assembled it with average quality 3, a full charge made exactly one silicon wafer and emptied the buffer, one FE less left the inputs and all 5,119 FE untouched for 60 ticks, a deepslate input whose jar recipe's result has no consumer here made nothing, an unassembled refinery with 10,000 FE made nothing, its nine cores and two chamber modules assembled it and an empty tank still made nothing, 1000 mB of lava became exactly 4000 still_steam + 100 still_sulfuric_acid + 200 still_sheol_fire mB in 80 ticks for exactly 5,120 FE, a second craft filled the tanks to 8000/200/400 and a third was refused whole with the lava kept, and every carried loot table rolled its own block, ore_nickel placed in stone wrote nickel ore and in deepslate wrote deepslate nickel ore while the same feature in air wrote nothing, ore_platinum wrote deepslate platinum ore in deepslate and endstone platinum ore in end stone, and the nickel and platinum ore loot tables gave raw nickel and raw platinum, all eleven resource-node blocks were given and read back with the nickel node's loot roll giving nothing, an unassembled Deep Drill over a placed nickel node made nothing, its twenty-six cores assembled it, an unpowered drill targeted the node and spent nothing, air below targeted nothing and kept its 5,000 FE, a stone-covered node targeted nothing, and a powered drill made exactly one raw nickel in exactly twenty steps for exactly 20,480 FE (a 20,000 FE prime to nineteen steps, then the last step's 1,024 FE) with the buffer at 0 and the node block unconsumed, an unfuelled generator beside an aimed assembled laser arm moved nothing, the arm aimed at air fired nothing and kept the generator's FE, an unassembled drill's buffer rose through the arm while it made nothing, and an assembled drill fed only by a generator through the arm made exactly one raw nickel for exactly 20,480 FE with one coal accounting for every FE at the frozen snapshot and the node block unconsumed, and the target designator aimed that arm by clicks alone (air storing nothing, the drill click storing its position on the held stack, the arm click aiming it there, with no /oritech target command in the laser leg), and a generator-fed designator-aimed arm mined a lone stone for exactly 1280 FE (ten firings for 1254 needed progress) into one cobblestone in slot 0 with the target cell air and 26 progress carried, while an aimed unfuelled arm, a fuelled unaimed arm and bedrock all stayed inert, a speed addon in its slot made the arm mine a lone stone for exactly 1536 FE (eight firings at 192 FE for 1504 needed progress, 32 carried) against the unfitted rig's 1280 FE, a redstone block beside the arm itself and a powered Control Unit Addon in its slot each held it inert with buffer and progress exact for 60 ticks, and removing either signal let it resume — at the addon cost with the speed addon, at the baseline 1280 FE with the neutral control unit, a Hunter Addon in the arm's slot made it hunt a summoned hostile in range for exactly 20.0 health over exactly 100 firings at 128 FE while an out-of-range hostile stayed at full health, and an aimed budding amethyst was energized into budding beside itself by the arm's random ticks (with random_tick_speed 0 and no FE it grew nothing) while the budding block itself stayed standing, a Silk Touch Addon made the arm mine a lone stone back as minecraft:stone x1 for exactly 1280 FE against the unfitted arm's cobblestone, a Yield Addon broke nine diamond ore for more diamonds in its slots than the unfitted arm's exact nine, a Quarry Addon mined all four stones of a floating 2x2 patch around its aim for exactly 5120 FE, and a Crop Filter Addon held immature wheat unpaid and standing while mature wheat mined for exactly 128 FE and the same immature wheat mined unfitted, a Combi Addon carrying a spliced tally mined a lone stone back as minecraft:stone x1 for exactly 1280 FE with its silk bool winning over its yield count, mined all four stones of a floating 2x2 patch around its aim for exactly 5120 FE with silk drops, and held immature wheat unpaid while mature wheat mined, all from the one stored tally, and a generator beside an assembled Addon Splicer primed full held its charge and its connected extender-linked Silk Touch and Yield addons until a redstone rising edge spent the whole 50,000,000 FE, consumed all three blocks to air and left one combi stack whose parsed addon_data carried silk true and yield_count 1, which taken by hand into a fresh laser arm mined a lone stone back as minecraft:stone x1 for exactly 1280 FE, a pulverizer with one spliced Speed combi alone in its slot finished a bone in exactly 67 ticks for exactly 3,886 FE against the plain machine's 100 ticks and 3,200 FE in the same run, and a centrifuge with a fluid-carrying combi alone in its slot ran the 250 mB water clay recipe for exactly 6,400 FE with no Fluid Addon block fitted, and a spliced Speed combi broken by hand dropped a stack whose parsed addon_data carried speed 2/3 and efficiency 1.2, which in a fresh pulverizer finished a bone in exactly 67 ticks for exactly 3,886 FE again, while a plain combi broken the same way dropped component-free, and an assembler whose first-scanned slot held a spliced two-Speed combi beside a plain Speed Addon in a later slot ran at the combi's whole tally (two motors in 24 ticks for 8,616 FE, the plain addon unscanned) while the combi in the later slot gathered with the plain addon before it (32 ticks, 7,392 FE), and a pulverizer whose one slot held an extender beside a plain Speed Addon on the extender's neighbour finished a bone in exactly 67 ticks for exactly 3,886 FE with speed named through the extender, while the extender alone and a speed addon two cells from the extender took the plain 100 ticks and 3,200 FE, and a powered Control Unit Addon on the extender's neighbour held the pulverizer at recipe none, progress 0 and exactly 10,000 FE for 60 ticks until the signal was removed and the same bone finished in exactly 100 ticks for exactly 3,200 FE, while a combi in the slot left a powered Control Unit unscanned and the bone finished at the sole combi's 67 ticks for exactly 3,886 FE, and on the assembler a powered Control Unit queued after the slot0 combi stayed unscanned while two motors ran in exactly 24 ticks for exactly 8,616 FE, against the same control unit in the scanned slot holding the assembler at recipe none and exactly 10,000 FE until its signal was removed and the grid finished in exactly 48 ticks for exactly 6,144 FE, and an Extender in the assembler slot offered its upper neighbour to the scan -- a Speed Addon there gathered through it for exactly 32 ticks and 7,392 FE against the extender-alone 48 ticks and 6,144 FE, while a powered Control Unit on that neighbour gated the assembler until its signal was removed"
+# Slice 31: extender traversal on the centrifuge and foundry (gate log
+# cited; constants re-derived there). Centrifuge carbon recipe: 50 ticks
+# at 64 FE plain; through the extender a Speed Addon on the slot0
+# extender's upper neighbour gathers (34 ticks at 116 FE = 3,944). The
+# clay leg proves the fluid switch over the extended queue
+# (getAdditionalStatFromAddon per result entry): Fluid Addon on the
+# neighbour switches the table, extender alone does not (CE's shape).
+echo "== NB1: an extender in the centrifuge slot offers its upper neighbour =="
+# LU cleared its centrifuge at the end, so build and assemble a fresh
+# one (LU/CE rig, LX-style checked assembly loop) before fitting.
+setblock_checked 16 100 10 "$CENTRIFUGE"
+setblock_checked 16 101 10 oritech:machine_core_2
+setblock_checked 16 100 11 minecraft:air
+ctl wait 8
+for attempt in 1 2 3 4 5 6; do
+    ctl command "clear @s" >/dev/null 2>&1 || true
+    ctl wait 4
+    ls_empty_hand || true
+    setblock_checked 16 99 8 minecraft:stone
+    ctl command "execute in minecraft:overworld run tp @s 16.5 100 8.5" >/dev/null 2>&1 || true
+    ctl wait 4
+    wait_stance "16.5" "8.5"
+    ls_look 16 100 10 north || true
+    ctl wait 2
+    ctl interact 16 100 10 >/dev/null 2>&1 || true
+    ctl wait 8
+    line=$(info 16 100 10)
+    read_info "$line"
+    [ "$ASSEMBLED" = yes ] && break
+    echo "  centrifuge assembly click (attempt $attempt) did not assemble; retrying"
+    [ "$attempt" = 6 ] && fail "the NB centrifuge never assembled"
+done
+expect ASSEMBLED yes
+setblock_checked 16 100 9 "$EXTENDER_ADDON"
+setblock_checked 16 101 9 "$SPEED_ADDON"
+ctl wait 6
+drain 16 100 10
+feed_south 16 100 10 oritech:coal_dust
+line=$(info 16 100 10)
+read_info "$line"
+expect ADDONS speed+extender
+expect INPUT "oritech:coal_dust x1"
+expect ENERGY 0
+say "oritech energy 16 100 10 3944"
+ctl wait 60
+line=$(info 16 100 10)
+read_info "$line"
+expect PROGRESS 0
+expect RECIPE none
+expect ENERGY 0
+expect INPUT empty
+expect OUT0 "oritech:carbon_fibre_strands x1"
+echo "  through the extender: coal dust became one carbon fibre strand in exactly 34 ticks at 116 FE for exactly 3944 FE (readout addons $ADDONS), input emptied"
+slot_put 16 100 10 1 0 minecraft:air >/dev/null
+
+echo "== NB2: the extender alone gathers neutral on the centrifuge =="
+setblock_checked 16 101 9 minecraft:air
+ctl wait 6
+drain 16 100 10
+feed_south 16 100 10 oritech:coal_dust
+line=$(info 16 100 10)
+read_info "$line"
+expect ADDONS extender
+expect INPUT "oritech:coal_dust x1"
+expect ENERGY 0
+say "oritech energy 16 100 10 3200"
+ctl wait 80
+line=$(info 16 100 10)
+read_info "$line"
+expect PROGRESS 0
+expect RECIPE none
+expect ENERGY 0
+expect INPUT empty
+expect OUT0 "oritech:carbon_fibre_strands x1"
+echo "  extender alone: exactly 50 ticks at 64 FE for exactly 3200 FE (CB's plain figures)"
+# Two-step clear: slot_put polls for a reply line DIFFERENT from the last,
+# and NB1's identical "slot 1 = empty" reply would hang this cleanup.
+slot_put 16 100 10 2 0 minecraft:air >/dev/null
+slot_put 16 100 10 1 0 minecraft:air >/dev/null
+
+echo "== NB3: a Fluid Addon through the extender switches the centrifuge to clay =="
+setblock_checked 16 101 9 "$FLUID_ADDON"
+ctl wait 6
+line=$(fluid_put 16 100 10 minecraft:water 250)
+read_info "$line"
+expect TANK_AMOUNT 250
+feed_south 16 100 10 minecraft:dirt
+line=$(info 16 100 10)
+read_info "$line"
+expect ADDONS fluid+extender
+expect INPUT "minecraft:dirt x1"
+expect ENERGY 0
+say "oritech energy 16 100 10 $CENTRIFUGE_FLUID_SPENT"
+ctl wait 130
+line=$(info 16 100 10)
+read_info "$line"
+expect PROGRESS 0
+expect ENERGY 0
+expect INPUT empty
+expect TANK_AMOUNT 0
+expect OUT0 "minecraft:clay x1"
+echo "  fluid through the extender: 250 mB of water and one dirt became exactly one clay in exactly 100 ticks for exactly $CENTRIFUGE_FLUID_SPENT FE, tank emptied (readout addons $ADDONS)"
+slot_put 16 100 10 2 0 minecraft:air >/dev/null
+slot_put 16 100 10 1 0 minecraft:air >/dev/null
+
+echo "== NB4: the extender alone cannot switch the centrifuge to clay =="
+setblock_checked 16 101 9 minecraft:air
+ctl wait 6
+# Two-step prime: fluid_put polls for a reply line different from the last,
+# and NB3's identical "250/8000 (asked 250)" reply would hang this one.
+line=$(fluid_put 16 100 10 minecraft:water 100)
+read_info "$line"
+line=$(fluid_put 16 100 10 minecraft:water 150)
+read_info "$line"
+expect TANK_AMOUNT 250
+feed_south 16 100 10 minecraft:dirt
+line=$(info 16 100 10)
+read_info "$line"
+expect ADDONS extender
+expect INPUT "minecraft:dirt x1"
+say "oritech energy 16 100 10 $CENTRIFUGE_FLUID_SPENT"
+ctl wait 60
+line=$(info 16 100 10)
+read_info "$line"
+expect OUT0 empty
+expect INPUT "minecraft:dirt x1"
+expect ENERGY "$CENTRIFUGE_FLUID_SPENT"
+echo "  extender alone, fluid offered nowhere: the same tank and dirt made no clay and spent nothing (CE's differential through the extender)"
+setblock_checked 16 100 9 minecraft:air
+
+# Foundry (same composition, gate census): steel alloy 26 ticks at
+# 128 FE plain; through the extender 18 ticks at 231 FE = 4,158.
+echo "== NB5: an extender in the foundry slot offers its upper neighbour =="
+# FE cleared the foundry and its cores; rebuild and assemble (FD rig).
+setblock_checked 4 100 14 "$FOUNDRY"
+setblock_checked 4 100 15 oritech:machine_core_2
+setblock_checked 4 101 14 oritech:machine_core_2
+setblock_checked 4 101 15 oritech:machine_core_2
+ctl wait 8
+for attempt in 1 2 3 4 5 6; do
+    ctl command "clear @s" >/dev/null 2>&1 || true
+    ctl wait 4
+    ls_empty_hand || true
+    setblock_checked 4 99 12 minecraft:stone
+    ctl command "execute in minecraft:overworld run tp @s 4.5 100 12.5" >/dev/null 2>&1 || true
+    ctl wait 4
+    wait_stance "4.5" "12.5"
+    ls_look 4 100 14 north || true
+    ctl wait 2
+    ctl interact 4 100 14 >/dev/null 2>&1 || true
+    ctl wait 8
+    line=$(info 4 100 14)
+    read_info "$line"
+    [ "$ASSEMBLED" = yes ] && break
+    echo "  foundry assembly click (attempt $attempt) did not assemble; retrying"
+    [ "$attempt" = 6 ] && fail "the NB foundry never assembled"
+done
+expect ASSEMBLED yes
+setblock_checked 4 100 13 "$EXTENDER_ADDON"
+setblock_checked 4 101 13 "$SPEED_ADDON"
+ctl wait 6
+drain 4 100 14
+slot_put 4 100 14 0 1 oritech:coal_dust >/dev/null
+slot_put 4 100 14 1 1 minecraft:iron_ingot >/dev/null
+line=$(info 4 100 14)
+read_info "$line"
+expect ADDONS speed+extender
+expect IN0 "oritech:coal_dust x1"
+expect IN1 "minecraft:iron_ingot x1"
+expect ENERGY 0
+say "oritech energy 4 100 14 4158"
+ctl wait 60
+line=$(info 4 100 14)
+read_info "$line"
+expect PROGRESS 0
+expect RECIPE none
+expect ENERGY 0
+expect IN0 empty
+expect IN1 empty
+expect OUT0 "oritech:steel_ingot x1"
+echo "  through the extender: one coal dust and one iron became exactly one steel ingot in exactly 18 ticks at 231 FE for exactly 4158 FE (readout addons $ADDONS), every input consumed"
+slot_put 4 100 14 2 0 minecraft:air >/dev/null
+
+echo "== NB6: the extender alone gathers neutral on the foundry =="
+setblock_checked 4 101 13 minecraft:air
+ctl wait 6
+drain 4 100 14
+slot_put 4 100 14 0 1 oritech:coal_dust >/dev/null
+slot_put 4 100 14 1 1 minecraft:iron_ingot >/dev/null
+line=$(info 4 100 14)
+read_info "$line"
+expect ADDONS extender
+expect ENERGY 0
+say "oritech energy 4 100 14 3328"
+ctl wait 70
+line=$(info 4 100 14)
+read_info "$line"
+expect PROGRESS 0
+expect RECIPE none
+expect ENERGY 0
+expect IN0 empty
+expect IN1 empty
+expect OUT0 "oritech:steel_ingot x1"
+echo "  extender alone: exactly 26 ticks at 128 FE for exactly 3328 FE (FD's plain figures)"
+slot_put 4 100 14 0 0 minecraft:air >/dev/null
+slot_put 4 100 14 2 0 minecraft:air >/dev/null
+setblock_checked 4 100 13 minecraft:air
+
+echo "PASS: an unfuelled generator made no FE, a pulverizer with no power kept its bone, one coal click started the burn at 32 FE a tick, bone became exactly 6 bone meal in exactly 100 ticks for exactly 3,200 FE, the adjacent pulverizer ran on the generator's FE, stone was refused by both machines, the machines survived a relaunch, a powered furnace with no core smelted nothing even with ore and 5,000 FE in it, its core arrived by a right click and assembly gated it, 320 FE advanced a smelt exactly ten ticks, iron ore became an iron ingot for exactly 3,200 FE, breaking the core disassembled the machine mid-smelt and kept its progress and reassembly resumed it, every new block placed and read back, every one of the seven carried pulverizer recipes crafted with its input consumed, an industrial chiller with no core froze nothing even with a bucket of water and 5,000 FE, its core assembled it one block to the north, a bucket of water entered the tank through the block's own declared fluid handler, 320 FE advanced the freeze exactly ten ticks, water became exactly 3 ice for exactly 6,400 FE with the tank emptied, lava became exactly 2 obsidian, 1000 mB of declared still_steam froze exactly 3 snow blocks for exactly 6,400 FE while water against the snow recipe stayed at progress 0, only the chiller had a tank, a lava generator with an empty tank made no FE and one with no core burned the lava in its tank for nothing, its core assembled it one block above, 100 mB of lava entered its tank through the block's own declared fluid handler and left it when the burn loaded, a 120-tick burn made exactly 7,680 FE at exactly 64 a tick, its ten-target push handed that whole 7,680 FE to an adjacent pulverizer which spent it on a bone, an unassembled one pushed nothing until its core came back, a tank of water made no FE, 100 mB of declared still_sheol_fire burned exactly 800 ticks for exactly 51,200 FE, all seven default addon blocks placed and read back and an undeclared one was refused, a speed addon made the pulverizer finish a bone in exactly 67 ticks for exactly 3,886 FE while the same machine without it took 100 ticks and 3,200, an efficiency addon made the same craft cost exactly 2,700 FE, a capacitor addon raised the buffer to 2,025,000 FE and held both a 25,000 and a 1,000,000 write before clamping back, a charged burst addon crafted in exactly 13 ticks for 416 FE, a processing addon turned two bones into twelve bone meal in one completion for 4,800 FE, the furnace, chiller and lava generator each ran their own addon slot for exactly 3,886, 7,772 and 7,590 FE, all seven addon blocks placed and read back, a Control Unit Addon beside a redstone block held a pulverizer's whole tick for 40 ticks and left its bone, its recipe and exactly 10,000 FE untouched, removing the signal let the same machine finish the bone for exactly 3,200 FE, all nineteen carried crafting recipes crafted in a real table with their ingredients consumed and the generator's grid one nickel short crafting nothing, raw silicon smelted into silicon in exactly 30 ticks for exactly 960 FE, an assembler with a full motor grid and 1,280 FE but no core crafted nothing, its three cores assembled it and exactly 6,144 FE made two motors in 48 ticks with every input slot emptied, a second craft spent exactly 6,144 and left the extra 1,280 in its buffer, one coil short it made and spent nothing, a slot holding two steel paid for one ingredient and kept the spare, and all five carried assembler recipes crafted their declared output for their own exact cost, and every carried loot table rolled its own block, an unassembled centrifuge with coal dust and 5,000 FE made no carbon fibre and spent nothing, its core above assembled it and 50 ticks turned one coal dust into exactly one carbon fibre strand for exactly 3,200 FE with the input emptied, a Fluid Addon and a tank of only 100 mB of water made no clay and spent no FE (the recipe needs 250), the same machine with 250 mB made exactly one clay in 100 ticks for exactly 6,400 FE and emptied its tank, and the same water and dirt without the Fluid Addon made nothing, a foundry with a valid pair and 5,000 FE but no core made nothing, its three cores assembled it with their average quality, two iron ingots made no alloy and spent no FE, one coal dust and one iron in the slots opposite the file's order became exactly one steel ingot in exactly 26 ticks for exactly 3,328 FE with both inputs emptied, and its adamant, electrum and netherite alloys each crafted their declared output for exactly 10,240 FE, a centrifuge whose output slot was already full of the result neither took its coal dust nor spent a single FE in 60 ticks and the same machine with the slot emptied again made one carbon fibre for exactly 3,200 FE, a full 8,000 mB tank and a full clay slot took neither the dirt nor a millibucket and the same machine with the slot emptied made one clay and drained exactly 250 mB, an unassembled Fragment Forge with iron ore and 5,000 FE made nothing, seven cores assembled it with their average quality, one iron ore became exactly two raw iron and one raw nickel in 40 ticks for exactly 10,240 FE with the buffer at 0, the raw nickel smelted into one ingot in the powered furnace in exactly 100 ticks for 3,200 FE, a cobblestone no grinder recipe names made nothing and spent nothing, a full byproduct slot took neither the ore nor a single FE until it was emptied, every other carried grinder recipe crafted its declared output for its own exact cost, an unassembled Atomic Forge with all three wafer inputs and a full 5,120 FE made nothing, eight core positions in a ring assembled it with average quality 3, a full charge made exactly one silicon wafer and emptied the buffer, one FE less left the inputs and all 5,119 FE untouched for 60 ticks, a deepslate input whose jar recipe's result has no consumer here made nothing, an unassembled refinery with 10,000 FE made nothing, its nine cores and two chamber modules assembled it and an empty tank still made nothing, 1000 mB of lava became exactly 4000 still_steam + 100 still_sulfuric_acid + 200 still_sheol_fire mB in 80 ticks for exactly 5,120 FE, a second craft filled the tanks to 8000/200/400 and a third was refused whole with the lava kept, and every carried loot table rolled its own block, ore_nickel placed in stone wrote nickel ore and in deepslate wrote deepslate nickel ore while the same feature in air wrote nothing, ore_platinum wrote deepslate platinum ore in deepslate and endstone platinum ore in end stone, and the nickel and platinum ore loot tables gave raw nickel and raw platinum, all eleven resource-node blocks were given and read back with the nickel node's loot roll giving nothing, an unassembled Deep Drill over a placed nickel node made nothing, its twenty-six cores assembled it, an unpowered drill targeted the node and spent nothing, air below targeted nothing and kept its 5,000 FE, a stone-covered node targeted nothing, and a powered drill made exactly one raw nickel in exactly twenty steps for exactly 20,480 FE (a 20,000 FE prime to nineteen steps, then the last step's 1,024 FE) with the buffer at 0 and the node block unconsumed, an unfuelled generator beside an aimed assembled laser arm moved nothing, the arm aimed at air fired nothing and kept the generator's FE, an unassembled drill's buffer rose through the arm while it made nothing, and an assembled drill fed only by a generator through the arm made exactly one raw nickel for exactly 20,480 FE with one coal accounting for every FE at the frozen snapshot and the node block unconsumed, and the target designator aimed that arm by clicks alone (air storing nothing, the drill click storing its position on the held stack, the arm click aiming it there, with no /oritech target command in the laser leg), and a generator-fed designator-aimed arm mined a lone stone for exactly 1280 FE (ten firings for 1254 needed progress) into one cobblestone in slot 0 with the target cell air and 26 progress carried, while an aimed unfuelled arm, a fuelled unaimed arm and bedrock all stayed inert, a speed addon in its slot made the arm mine a lone stone for exactly 1536 FE (eight firings at 192 FE for 1504 needed progress, 32 carried) against the unfitted rig's 1280 FE, a redstone block beside the arm itself and a powered Control Unit Addon in its slot each held it inert with buffer and progress exact for 60 ticks, and removing either signal let it resume — at the addon cost with the speed addon, at the baseline 1280 FE with the neutral control unit, a Hunter Addon in the arm's slot made it hunt a summoned hostile in range for exactly 20.0 health over exactly 100 firings at 128 FE while an out-of-range hostile stayed at full health, and an aimed budding amethyst was energized into budding beside itself by the arm's random ticks (with random_tick_speed 0 and no FE it grew nothing) while the budding block itself stayed standing, a Silk Touch Addon made the arm mine a lone stone back as minecraft:stone x1 for exactly 1280 FE against the unfitted arm's cobblestone, a Yield Addon broke nine diamond ore for more diamonds in its slots than the unfitted arm's exact nine, a Quarry Addon mined all four stones of a floating 2x2 patch around its aim for exactly 5120 FE, and a Crop Filter Addon held immature wheat unpaid and standing while mature wheat mined for exactly 128 FE and the same immature wheat mined unfitted, a Combi Addon carrying a spliced tally mined a lone stone back as minecraft:stone x1 for exactly 1280 FE with its silk bool winning over its yield count, mined all four stones of a floating 2x2 patch around its aim for exactly 5120 FE with silk drops, and held immature wheat unpaid while mature wheat mined, all from the one stored tally, and a generator beside an assembled Addon Splicer primed full held its charge and its connected extender-linked Silk Touch and Yield addons until a redstone rising edge spent the whole 50,000,000 FE, consumed all three blocks to air and left one combi stack whose parsed addon_data carried silk true and yield_count 1, which taken by hand into a fresh laser arm mined a lone stone back as minecraft:stone x1 for exactly 1280 FE, a pulverizer with one spliced Speed combi alone in its slot finished a bone in exactly 67 ticks for exactly 3,886 FE against the plain machine's 100 ticks and 3,200 FE in the same run, and a centrifuge with a fluid-carrying combi alone in its slot ran the 250 mB water clay recipe for exactly 6,400 FE with no Fluid Addon block fitted, and a spliced Speed combi broken by hand dropped a stack whose parsed addon_data carried speed 2/3 and efficiency 1.2, which in a fresh pulverizer finished a bone in exactly 67 ticks for exactly 3,886 FE again, while a plain combi broken the same way dropped component-free, and an assembler whose first-scanned slot held a spliced two-Speed combi beside a plain Speed Addon in a later slot ran at the combi's whole tally (two motors in 24 ticks for 8,616 FE, the plain addon unscanned) while the combi in the later slot gathered with the plain addon before it (32 ticks, 7,392 FE), and a pulverizer whose one slot held an extender beside a plain Speed Addon on the extender's neighbour finished a bone in exactly 67 ticks for exactly 3,886 FE with speed named through the extender, while the extender alone and a speed addon two cells from the extender took the plain 100 ticks and 3,200 FE, and a powered Control Unit Addon on the extender's neighbour held the pulverizer at recipe none, progress 0 and exactly 10,000 FE for 60 ticks until the signal was removed and the same bone finished in exactly 100 ticks for exactly 3,200 FE, while a combi in the slot left a powered Control Unit unscanned and the bone finished at the sole combi's 67 ticks for exactly 3,886 FE, and on the assembler a powered Control Unit queued after the slot0 combi stayed unscanned while two motors ran in exactly 24 ticks for exactly 8,616 FE, against the same control unit in the scanned slot holding the assembler at recipe none and exactly 10,000 FE until its signal was removed and the grid finished in exactly 48 ticks for exactly 6,144 FE, and an Extender in the assembler slot offered its upper neighbour to the scan -- a Speed Addon there gathered through it for exactly 32 ticks and 7,392 FE against the extender-alone 48 ticks and 6,144 FE, while a powered Control Unit on that neighbour gated the assembler until its signal was removed, and on the centrifuge a Speed Addon on the slot extender upper neighbour gathered through it for exactly 34 ticks and 3,944 FE against the extender-alone 50 ticks and 3,200 FE, a Fluid Addon offered through the extender switched the clay recipe for exactly 6,400 FE while the extender alone made no clay, and on the foundry steel ran through its extender for exactly 18 ticks and 4,158 FE against the plain 26 ticks and 3,328 FE"

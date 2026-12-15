@@ -7498,3 +7498,188 @@ machines (deviation 1), the hunter-mode cycle
 (`blocked(no-bonemeal-validity-query)`), the splicer GUI button
 (slice 23 deviation 1) and the bio/fuel generator fallback stand
 unchanged.
+
+## Slice 31 — extender traversal on the centrifuge and foundry (0.2.39, SDK 7ec3f5b)
+
+**The family:** slice 30 deviation 1 — the remaining two-slot
+machines, surface first on the centrifuge, foundry in the same
+slice because the gate proves the identical composition. Pin
+`7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins `e59da909…`, class
+`content`, tier `deep`, delivered in the **machines** shape. Version
+0.2.38 → **0.2.39**. No new content blocks; `carry_content.py --check`
+→ 543 files, 0 differ. Gate evidence:
+`ports/_shared/evidence/oritech/centrifugeextender-gate.log`
+(verdict LANDABLE on both machines, no `blocked(<symbol>)`).
+
+### Constants derivation (re-derived per machine at the gate)
+
+- Centrifuge carbon (50 ticks, 64 FE/tick): through-extender Speed
+  (slot0 extender, upper neighbour) gathers speed 2/3, eff 1.2 →
+  `processing_ticks(50, 2/3f)` = 34, `ceil(64 × 1.2 / (2/3))` = 116
+  FE/tick → **3,944 FE**; extender-alone neutral → **50 / 3,200**.
+  Fluid through the extender switches the clay table
+  (`getAdditionalStatFromAddon` per result entry,
+  `CentrifugeBlockEntity.java:160-164`): 100 ticks × 64 = **6,400 FE**,
+  tank 250 mB → 0, clay ×1; extender-alone control makes no clay (CE).
+- Foundry steel (26 ticks, 128 FE/tick): through-extender →
+  `processing_ticks(26, 2/3f)` = 18 × 231 = **4,158 FE**;
+  extender-alone → **26 / 3,328** (FD).
+
+### Upstream semantics (clone v1.2.13 `4069b6d`, gate log cited)
+
+| Fact | Upstream file | This port |
+|---|---|---|
+| centrifuge extends MultiblockMachineEntity; slots (0,0,-1), (0,0,1); quality = core average (one core) | `CentrifugeBlockEntity.java:40,254-259`; `MultiblockMachineController.java:175-176` | `centrifuge_scan` at saved assembly quality |
+| fluid switch per result entry (Fluid Addon block or fluid combi) | `CentrifugeBlockEntity.java:160-164`; `MachineAddonController.java:217-265` | `centrifuge_fluid_switch` over the extended ids |
+| foundry extends MultiblockMachineEntity; slots (0,0,-1), (0,0,2); no addon-stat override — generic composition | `FoundryBlockEntity.java:18,72-77` | `foundry_scan` at saved assembly quality |
+| shared scan: budget, neighbour queue, combi stop | `MachineAddonController.java:108-212,344-351` | shared `extended_scan` BFS |
+
+### What was added
+
+- `src/runtime.rs`: `centrifuge_scan`, `foundry_scan` (the shared BFS
+  at each machine's bases) + derivation tests (centrifuge 34/3,944
+  vs 50/3,200; fluid-through-extender switch + combi-queued
+  exclusion; foundry 18/4,158 vs 26/3,328).
+- `src/support.rs`: `centrifuge_entries`/`centrifuge_gathered` and
+  `foundry_entries`/`foundry_gathered` (assembler pattern, saved
+  assembly quality); `addon_tick` CENTRIFUGE/FOUNDRY branches; the
+  centrifuge fluid switch reads the extended entry ids; both
+  readouts name the extended entries (redstone fields keep following
+  the fitted-slot gates these machines still use).
+- `tools/e2e.sh`: phases **NB1** (centrifuge Speed through extender
+  → 34/3,944), **NB2** (centrifuge extender-alone → 50/3,200),
+  **NB3** (Fluid Addon through extender → clay, 100/6,400, tank
+  emptied), **NB4** (extender-alone fluid control → no clay, prime
+  held), **NB5** (foundry Speed through extender → 18/4,158),
+  **NB6** (foundry extender-alone → 26/3,328). Harness fix from the
+  first default attempt (`centrifugeextender-e2e-forwarded.log`): the
+  LS assembly loop re-lays its stance floor with a checked setblock
+  before teleporting — six null interacts there traced to the same
+  silent arena-fill miss as slice 30's designator fix (assertions
+  unchanged). Further attempt fixes: NB2/NB3/NB6 slot cleanups clear
+  a different slot first (slot_put polls for a reply line different
+  from the last; consecutive identical empty-slot replies hang it),
+  NB4 primes its tank in two steps (100 + 150 mB; same flaw in
+  fluid_put), and NB1/NB5 rebuild+assemble their machines in-leg
+  (LU/FE cleared theirs at cleanup).
+
+### Deviations (slice 31)
+
+1. **Slice 27 deviation 1 stands for the remaining machines**
+   (furnace, chiller, lava generator, laser arm: base-slot scans).
+   Traversal is now on pulverizer, assembler, centrifuge, foundry.
+2. **A fluid combi reached through an extender is not read** by
+   `fitted_combi_tally` (base slots only), so its fluid tally does
+   not switch the centrifuge here; upstream reads the entry entity.
+   The Fluid Addon block through an extender (NB3) is exact.
+3. **Redstone gates on centrifuge/foundry stay fitted-slot**
+   (slice 29 deviation 1 stands there): an extender-offered Control
+   Unit does not gate either machine in this slice.
+4. Standing: `ADDON_USED` skip (slice 27 dev 3), pull-vs-push stale
+   controller (slice 28 dev 3), `layeredExtenders` unmodelled,
+   comparator modes `blocked(no-addon-mode-control)`.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (LANDABLE both machines; constants re-derived) | cited in gate log | `centrifugeextender-gate.log` |
+| red: 3 new derivation tests (`todo!()` stubs) | **272 passed; 3 failed** | `centrifugeextender-test-red.log` |
+| green | **275 passed**, 0 failed | `centrifugeextender-test-green.log`, `centrifugeextender-test-green2.log` (after fmt) |
+| fmt + clippy (`-D warnings`) | exit 0 (one import rewrap applied locally from the diff) | `centrifugeextender-lint.log`, `centrifugeextender-lint2.log` |
+| carry `--check` | 543 files, 0 differ | `centrifugeextender-carry-check.log` |
+| package ×2 (0.2.38 → 0.2.39) | byte-identical **513,973 B**, sha256 `1e5420ca…`, 553 entries | `centrifugeextender-package1.log`, `centrifugeextender-package2.log` |
+| check + fits | **forwarded** pair exit 0, `7ec3f5b made for` (full pin), `PAIR_EXIT:0` | `centrifugeextender-check-forwarded.log` |
+| verify-sdk-package | exit 0, 553 entries, tree matches | `centrifugeextender-verify.log` |
+| launcher forwarded attempt | EXIT:7 logged (remote has no 7ec3f5b install) | `centrifugeextender-launcher-forwarded.log` |
+| launcher build (0.2.39, **released 0.2.110 primary** — no override needed) | `native-7ec3f5b-16dc27a2c217`, oritech 0.2.39 | `centrifugeextender-launcher-build.log` |
+| e2e default (forwarded attempt kept local by runner guards, released-launcher-built 7ec3f5b game) | **PASS + EXIT:0** on attempt 6 (attempts 1 LS stance-floor, 3 slot_put identical-reply, 4 fluid_put identical-reply, 5 missing foundry rebuild — harness fixes in the tools bullet; NB1/NB2 already exact in attempt 3, NB3/NB4 in attempt 5) | `e2e-centrifugeextender-default.log` (attempt records `centrifugeextender-e2e-forwarded{,3,4,5,6}.log`) |
+| e2e `SELFTEST_REDSTONE_ASSEMBLER=1` | **FAIL + EXIT:1** — `ENERGY is '10000', expected '9872'` at LZ4 (the gated assembler held its prime; the selftest expects one 128 FE tick spent). Forwarded attempt kept local by runner guards and completed the leg there; canonical log copied, no duplicate rerun | `e2e-centrifugeextender-selftest.log` (attempt record `centrifugeextender-selftest-forwarded.log`) |
+
+### In-game verdicts (0.2.39 code, `e2e-centrifugeextender-default.log`)
+
+```
+== NB1: an extender in the centrifuge slot offers its upper neighbour ==
+  through the extender: coal dust became one carbon fibre strand in exactly 34 ticks at 116 FE for exactly 3944 FE (readout addons speed+extender), input emptied
+== NB2: the extender alone gathers neutral on the centrifuge ==
+  extender alone: exactly 50 ticks at 64 FE for exactly 3200 FE (CB's plain figures)
+== NB3: a Fluid Addon through the extender switches the centrifuge to clay ==
+  fluid through the extender: 250 mB of water and one dirt became exactly one clay in exactly 100 ticks for exactly 6400 FE, tank emptied (readout addons fluid+extender)
+== NB4: the extender alone cannot switch the centrifuge to clay ==
+  extender alone, fluid offered nowhere: the same tank and dirt made no clay and spent nothing (CE's differential through the extender)
+== NB5: an extender in the foundry slot offers its upper neighbour ==
+  through the extender: one coal dust and one iron became exactly one steel ingot in exactly 18 ticks at 231 FE for exactly 4158 FE (readout addons speed+extender), every input consumed
+== NB6: the extender alone gathers neutral on the foundry ==
+  extender alone: exactly 26 ticks at 128 FE for exactly 3328 FE (FD's plain figures)
+PASS: … EXIT:0
+```
+
+The centrifuge is rebuilt+assembled in-leg (LU cleared its own);
+extenders/addons are setblock-placed, inputs by click (centrifuge,
+south stance) or harness slot writes (foundry, whose slot0 extender
+occludes the feed stance), FE by the `/oritech energy` prime and
+tank by `/oritech fluid` — all parsed at both ends. No screenshot:
+the run is `--offscreen` headless parsed assertions, as every
+slice here.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| extender traversal, centrifuge (Speed through extender) | tested | NB1: exactly 34 ticks / 3,944 FE, readout `speed+extender` |
+| extender-alone control (centrifuge) | tested | NB2: exactly 50 ticks / 3,200 FE (CB figures) |
+| fluid switch through an extender (centrifuge) | tested | NB3: clay ×1, tank 250 → 0 mB, exactly 100 ticks / 6,400 FE; NB4 control: no clay, prime held |
+| extender traversal, foundry (Speed through extender) | tested | NB5: exactly 18 ticks / 4,158 FE, readout `speed+extender` |
+| extender-alone control (foundry) | tested | NB6: exactly 26 ticks / 3,328 FE (FD figures) |
+| traversal derivation rules (pure) | tested (unit) | `an_extender_in_the_centrifuge_slot_offers_its_upper_neighbour`, `a_fluid_addon_offered_through_an_extender_switches_the_centrifuge`, `an_extender_in_the_foundry_slot_offers_its_upper_neighbour` |
+| fluid combi tally through an extender | not ported | deviation 2 |
+| extender traversal on remaining machines | not ported | deviation 1 |
+| redstone gate on centrifuge/foundry (extended) | not ported | deviation 3 (fitted gate stands) |
+| splicer GUI button | not ported | slice 23 deviation 1 (stands) |
+| laser arm addons/redstone (19), hunter/budding (20), special addons (21), combi (22), splicer (23), sole-combi base (24), combi loot (25), scan-stop (26), extender pulverizer (27), redstone-over-scanned pulverizer (28), redstone-over-stopped assembler (29), extender assembler (30) | tested (unchanged) | LA–LQ + LR + LS + LT + LU + LW + LX + LY + LZ + LZ2 + LZ3 + LZ4 + MA1 + MA2 + MA3 green in the same run |
+| hunter modes `HOSTILE_NEUTRAL`/`ALL`, designator cycle | `blocked(no-hunter-mode-cycle)` | slice 20 deviation 3 stands |
+| crop filter, age-less bonemealables and modded crops | `blocked(no-bonemeal-validity-query)` | slice 21 deviation 6 stands |
+| player chestplate charging, creeper charging, hunter looting | not ported | slice 20 deviation 4 stands |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.39)
+
+> An Extender in the centrifuge or foundry base slot now offers its
+> neighbours to the scan: on the centrifuge a Speed Addon on the
+> extender upper neighbour gathers through it (one carbon fibre in
+> exactly 34 ticks for exactly 3,944 FE against the extender-alone
+> 50 ticks and 3,200 FE), a Fluid Addon offered through the extender
+> switches the clay recipe (exactly 100 ticks for exactly 6,400 FE,
+> the tank drained) while the extender alone makes no clay, and on
+> the foundry steel runs through its extender in exactly 18 ticks
+> for exactly 4,158 FE against the plain 26 ticks and 3,328 FE.
+> Package 513,973 B, sha256
+> `1e5420ca4ad53685aa70a1a4d09c024bb29cfcb249baf5656bb1745c52729587`.
+
+## Next slice
+
+**Extender traversal on the furnace and chiller — the remaining
+one-slot machines, surface first on the furnace.** Gap line:
+slice 31 deviation 1 (traversal now on pulverizer, assembler,
+centrifuge, foundry; furnace/chiller/lava/laser arm keep base-slot
+scans). It fits the tier because it is slice 27's `extended_scan`
+at each machine's own quality (the furnace's single core above,
+the chiller's single core north), with the fluid-switch
+composition for the chiller's tank recipes proven on the
+centrifuge this slice. The in-game assertion that would prove
+it: a powered furnace with an extender in its slot and a Speed
+Addon on the extender upper neighbour — figures re-derived at
+that gate (plain 100 ticks / 3,200 FE against through-extender
+ticks/FE) — with `SELFTEST_EXTENDER_FURNACE=1` failing EXIT:1.
+Gate first: each machine's quality-for-budget source (single-core
+average vs any override), the neighbour cells no base slot names,
+and whether the chiller's fluid recipes compose over the extended
+queue. Absent a part → `blocked(<symbol>)` per part; traversal/
+gate on the remaining machines (deviations 1/3), the hunter-mode
+cycle (`blocked(no-hunter-mode-cycle)`), the age-less crop query
+(`blocked(no-bonemeal-validity-query)`), the splicer GUI button
+(slice 23 deviation 1) and the bio/fuel generator fallback stand
+unchanged.
