@@ -46,16 +46,17 @@ use crate::runtime::{
     YIELD_ADDON, addon_names, addon_settings, addon_slots, after_consuming, after_draining,
     assembler_scan, atomic_forge_charge, can_output, centrifuge_can_run_where,
     centrifuge_fluid_switch, centrifuge_install_where, centrifuge_output_fits, centrifuge_scan,
-    clamp_energy, cooler_output_fits, core_quality, craft_plan, designator_click,
+    chiller_scan, clamp_energy, cooler_output_fits, core_quality, craft_plan, designator_click,
     efficiency_multiplier, energy_usage, extended_scan_entries, first_node_in_column, foundry_scan,
-    gate_connected, generator_burn_ticks, generator_output, grinder_install, grinder_output_fits,
-    insert_slot, is_fuel, laser_accelerated, laser_area_offsets, laser_counters, laser_crop_skips,
-    laser_drop_enchant, laser_energize_due, laser_firing_energy, laser_hunter_damage_due,
-    laser_hunter_damage_tick, laser_hunter_range, laser_in_range, laser_minable, laser_mining_step,
-    laser_redstone_disables, laser_scan_distance, laser_transfer, lava_output_targets, output_fits,
-    processing_ticks, redstone_disables, redstone_rising_edge, refinery_add_outputs,
-    refinery_can_output, refinery_item_multiplier, refinery_outputs, scan_stop, sole_combi_tally,
-    speed_multiplier, splicer_can_shrink, splicer_connected, splicer_tally, tank_matches_where,
+    furnace_scan, gate_connected, generator_burn_ticks, generator_output, grinder_install,
+    grinder_output_fits, insert_slot, is_fuel, laser_accelerated, laser_area_offsets,
+    laser_counters, laser_crop_skips, laser_drop_enchant, laser_energize_due, laser_firing_energy,
+    laser_hunter_damage_due, laser_hunter_damage_tick, laser_hunter_range, laser_in_range,
+    laser_minable, laser_mining_step, laser_redstone_disables, laser_scan_distance, laser_transfer,
+    lava_output_targets, output_fits, processing_ticks, redstone_disables, redstone_rising_edge,
+    refinery_add_outputs, refinery_can_output, refinery_item_multiplier, refinery_outputs,
+    scan_stop, sole_combi_tally, speed_multiplier, splicer_can_shrink, splicer_connected,
+    splicer_tally, tank_matches_where,
 };
 
 use crate::json::Value;
@@ -889,6 +890,100 @@ fn foundry_gathered(
     };
     let scan = foundry_scan(&base, &at, quality);
     let tally = fitted_combi_tally(host, level, FOUNDRY, pos, found);
+    match sole_combi_tally(&scan, tally.as_ref()) {
+        Some(sole) => Addons::from_combi(sole),
+        None => Addons::gather(scan_stop(&scan), ADDON_MODE),
+    }
+}
+
+/// The furnace's extended scan entries (slice 32): its one
+/// below-controller base slot through [`extended_scan_entries`] at
+/// the saved assembly quality (the single core above, tier as the
+/// average).
+fn furnace_entries(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    quality: f32,
+) -> Vec<([i32; 3], &'static str)> {
+    let base: Vec<[i32; 3]> = addon_slots(FURNACE)
+        .iter()
+        .map(|offset| offset_pos(pos, *offset))
+        .collect();
+    let at = |target: [i32; 3]| {
+        block_at(host, level, target)
+            .and_then(|id| ADDON_BLOCKS.iter().find(|addon| **addon == id).copied())
+    };
+    extended_scan_entries(&base, &at, quality)
+}
+
+/// The furnace's tally: a sole combi in the extended result whole,
+/// otherwise the stopped extended scan gathers (the assembler's rule,
+/// slice 30, over the one below-controller slot).
+fn furnace_gathered(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    found: &[Option<&'static str>],
+    quality: f32,
+) -> Addons {
+    let base: Vec<[i32; 3]> = addon_slots(FURNACE)
+        .iter()
+        .map(|offset| offset_pos(pos, *offset))
+        .collect();
+    let at = |target: [i32; 3]| {
+        block_at(host, level, target)
+            .and_then(|id| ADDON_BLOCKS.iter().find(|addon| **addon == id).copied())
+    };
+    let scan = furnace_scan(&base, &at, quality);
+    let tally = fitted_combi_tally(host, level, FURNACE, pos, found);
+    match sole_combi_tally(&scan, tally.as_ref()) {
+        Some(sole) => Addons::from_combi(sole),
+        None => Addons::gather(scan_stop(&scan), ADDON_MODE),
+    }
+}
+
+/// The chiller's extended scan entries (slice 32): its one base slot
+/// through [`extended_scan_entries`] at the saved assembly quality
+/// (the single core north, tier as the average).
+fn chiller_entries(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    quality: f32,
+) -> Vec<([i32; 3], &'static str)> {
+    let base: Vec<[i32; 3]> = addon_slots(COOLER)
+        .iter()
+        .map(|offset| offset_pos(pos, *offset))
+        .collect();
+    let at = |target: [i32; 3]| {
+        block_at(host, level, target)
+            .and_then(|id| ADDON_BLOCKS.iter().find(|addon| **addon == id).copied())
+    };
+    extended_scan_entries(&base, &at, quality)
+}
+
+/// The chiller's tally: the furnace's rule (slice 32) over its one
+/// slot — sole fitted combi whole, otherwise the stopped extended
+/// scan gathers. The tank is the block's own handler either way; no
+/// fluid switch exists on this machine upstream.
+fn chiller_gathered(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    found: &[Option<&'static str>],
+    quality: f32,
+) -> Addons {
+    let base: Vec<[i32; 3]> = addon_slots(COOLER)
+        .iter()
+        .map(|offset| offset_pos(pos, *offset))
+        .collect();
+    let at = |target: [i32; 3]| {
+        block_at(host, level, target)
+            .and_then(|id| ADDON_BLOCKS.iter().find(|addon| **addon == id).copied())
+    };
+    let scan = chiller_scan(&base, &at, quality);
+    let tally = fitted_combi_tally(host, level, COOLER, pos, found);
     match sole_combi_tally(&scan, tally.as_ref()) {
         Some(sole) => Addons::from_combi(sole),
         None => Addons::gather(scan_stop(&scan), ADDON_MODE),
@@ -2071,6 +2166,12 @@ fn addon_tick(
     } else if block == FOUNDRY {
         let quality = foundry_state(nbt, FOUNDRY_CAPACITY).assembly.quality;
         foundry_gathered(host, level, pos, &found, quality)
+    } else if block == FURNACE {
+        let quality = furnace_state(nbt, FURNACE_CAPACITY).assembly.quality;
+        furnace_gathered(host, level, pos, &found, quality)
+    } else if block == COOLER {
+        let quality = cooler_state(nbt, COOLER_CAPACITY).assembly.quality;
+        chiller_gathered(host, level, pos, &found, quality)
     } else {
         gathered_at(host, level, block, pos, &found)
     };
@@ -5505,7 +5606,10 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
         }
         FURNACE => {
             let found = connected_addons(&*host, level, FURNACE, pos);
-            let addons = gathered_at(&*host, level, FURNACE, pos, &found);
+            let quality = multiblock_state(&nbt).quality;
+            let addons = furnace_gathered(&*host, level, pos, &found, quality);
+            let entries = furnace_entries(&*host, level, pos, quality);
+            let entry_ids: Vec<&'static str> = entries.iter().map(|entry| entry.1).collect();
             let burst = burst_state(&nbt).clamped(addons.burst_ticks);
             let capacity = addons.capacity(FURNACE_CAPACITY);
             let saved = furnace_state(&nbt, capacity);
@@ -5523,13 +5627,22 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                     output: output.as_ref().map(|(id, count)| (id.as_str(), *count)),
                 },
                 capacity,
-                &AddonView::of(&found, burst, addons.burst_ticks, redstone_state(&nbt)),
+                &AddonView::of_connected(
+                    &entry_ids,
+                    burst,
+                    addons.burst_ticks,
+                    redstone_state(&nbt),
+                    found.contains(&Some(REDSTONE_ADDON)),
+                ),
                 time,
             ))
         }
         COOLER => {
             let found = connected_addons(&*host, level, COOLER, pos);
-            let addons = gathered_at(&*host, level, COOLER, pos, &found);
+            let quality = multiblock_state(&nbt).quality;
+            let addons = chiller_gathered(&*host, level, pos, &found, quality);
+            let entries = chiller_entries(&*host, level, pos, quality);
+            let entry_ids: Vec<&'static str> = entries.iter().map(|entry| entry.1).collect();
             let burst = burst_state(&nbt).clamped(addons.burst_ticks);
             let capacity = addons.capacity(COOLER_CAPACITY);
             let saved = cooler_state(&nbt, capacity);
@@ -5543,7 +5656,13 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                     output: output.as_ref().map(|(id, count)| (id.as_str(), *count)),
                 },
                 capacity,
-                &AddonView::of(&found, burst, addons.burst_ticks, redstone_state(&nbt)),
+                &AddonView::of_connected(
+                    &entry_ids,
+                    burst,
+                    addons.burst_ticks,
+                    redstone_state(&nbt),
+                    found.contains(&Some(REDSTONE_ADDON)),
+                ),
                 time,
             ))
         }

@@ -3995,6 +3995,30 @@ pub fn foundry_scan(
     extended_scan(base, block_at, quality)
 }
 
+/// Slice 32: the furnace's scan ids over its one below-controller slot
+/// at its assembly quality (the single core average) —
+/// [`extended_scan`] at the furnace's base.
+#[must_use]
+pub fn furnace_scan(
+    base: &[[i32; 3]],
+    block_at: &dyn Fn([i32; 3]) -> Option<&'static str>,
+    quality: f32,
+) -> Vec<&'static str> {
+    extended_scan(base, block_at, quality)
+}
+
+/// Slice 32: the chiller's scan ids over its one slot at its assembly
+/// quality (the single core average) — [`extended_scan`] at the
+/// chiller's base.
+#[must_use]
+pub fn chiller_scan(
+    base: &[[i32; 3]],
+    block_at: &dyn Fn([i32; 3]) -> Option<&'static str>,
+    quality: f32,
+) -> Vec<&'static str> {
+    extended_scan(base, block_at, quality)
+}
+
 impl Addons {
     /// A machine's tally from a combi's stored base
     /// (`CombiAddonEntity.getBaseData`, `:47-50`): the fields are the
@@ -8060,6 +8084,93 @@ mod tests {
         assert_eq!(processing_ticks(26, speed), 26);
         assert_eq!(cost, 128);
         assert_eq!(cost * 26, 3_328);
+    }
+
+    #[test]
+    fn an_extender_in_the_furnace_slot_offers_its_east_neighbour() {
+        // Slice 32, the OC1 rig: base (8,99,0) below the furnace,
+        // extender there, Speed on its east floor neighbour (9,99,0)
+        // at quality 2. The scan gathers AH's tally through it.
+        let at = |pos: [i32; 3]| match pos {
+            [8, 99, 0] => Some(EXTENDER_ADDON),
+            [9, 99, 0] => Some(SPEED_ADDON),
+            _ => None,
+        };
+        let scan = furnace_scan(&[[8, 99, 0]], &at, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON, SPEED_ADDON]);
+        let gathered = Addons::gather(scan_stop(&scan), ADDON_MODE);
+        let speed = speed_multiplier(&gathered, FURNACE_SPEED as f32, 1.0);
+        assert!(close(speed, (2.0 / 3.0) * 0.5));
+        let cost = energy_usage(
+            FURNACE_ENERGY_PER_TICK,
+            2.0,
+            speed,
+            efficiency_multiplier(&gathered, 1.0),
+        );
+        assert_eq!(cost, 58);
+        let ticks = processing_ticks(200, speed);
+        assert_eq!(ticks, 67);
+        assert_eq!(i32::try_from(ticks).unwrap() * cost, 3_886);
+        // Extender alone: neutral, J's plain figures (100 ticks, 32 FE).
+        let alone = |pos: [i32; 3]| match pos {
+            [8, 99, 0] => Some(EXTENDER_ADDON),
+            _ => None,
+        };
+        let scan = furnace_scan(&[[8, 99, 0]], &alone, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON]);
+        let gathered = Addons::gather(scan_stop(&scan), ADDON_MODE);
+        let speed = speed_multiplier(&gathered, FURNACE_SPEED as f32, 1.0);
+        let cost = energy_usage(
+            FURNACE_ENERGY_PER_TICK,
+            2.0,
+            speed,
+            efficiency_multiplier(&gathered, 1.0),
+        );
+        assert_eq!(processing_ticks(200, speed), 100);
+        assert_eq!(cost * 100, 3_200);
+    }
+
+    #[test]
+    fn an_extender_in_the_chiller_slot_offers_its_upper_neighbour() {
+        // Slice 32, the OC3 rig: base (12,100,-2), extender there,
+        // Speed on its upper neighbour (12,101,-2) at quality 2. The
+        // scan gathers AI's tally through it (ice: 200 ticks base).
+        let at = |pos: [i32; 3]| match pos {
+            [12, 100, -2] => Some(EXTENDER_ADDON),
+            [12, 101, -2] => Some(SPEED_ADDON),
+            _ => None,
+        };
+        let scan = chiller_scan(&[[12, 100, -2]], &at, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON, SPEED_ADDON]);
+        let gathered = Addons::gather(scan_stop(&scan), ADDON_MODE);
+        let speed = speed_multiplier(&gathered, 1.0, 1.0);
+        let cost = energy_usage(
+            COOLER_ENERGY_PER_TICK,
+            1.0,
+            speed,
+            efficiency_multiplier(&gathered, 1.0),
+        );
+        assert_eq!(cost, 58);
+        let ticks = processing_ticks(200, speed);
+        assert_eq!(ticks, 134);
+        assert_eq!(i32::try_from(ticks).unwrap() * cost, 7_772);
+        // Extender alone: neutral, S's plain figures (200 ticks, 32 FE).
+        let alone = |pos: [i32; 3]| match pos {
+            [12, 100, -2] => Some(EXTENDER_ADDON),
+            _ => None,
+        };
+        let scan = chiller_scan(&[[12, 100, -2]], &alone, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON]);
+        let gathered = Addons::gather(scan_stop(&scan), ADDON_MODE);
+        let speed = speed_multiplier(&gathered, 1.0, 1.0);
+        let cost = energy_usage(
+            COOLER_ENERGY_PER_TICK,
+            1.0,
+            speed,
+            efficiency_multiplier(&gathered, 1.0),
+        );
+        assert_eq!(processing_ticks(200, speed), 200);
+        assert_eq!(cost * 200, 6_400);
     }
 
     #[test]

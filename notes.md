@@ -7683,3 +7683,161 @@ cycle (`blocked(no-hunter-mode-cycle)`), the age-less crop query
 (`blocked(no-bonemeal-validity-query)`), the splicer GUI button
 (slice 23 deviation 1) and the bio/fuel generator fallback stand
 unchanged.
+
+## Slice 32 — extender traversal on the furnace and chiller (0.2.40, SDK 7ec3f5b)
+
+**The family:** slice 31 deviation 1's remainder — the two
+remaining one-slot machines, surface first on the furnace, chiller
+in the same slice because the gate proves the identical generic
+composition. Pin `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da909…`, class `content`, tier `deep`, delivered in the
+**machines** shape. Version 0.2.39 → **0.2.40**. No new content
+blocks; `carry_content.py --check` → 543 files, 0 differ. Gate
+evidence: `ports/_shared/evidence/oritech/furnaceextender-gate.log`
+(verdict LANDABLE on both machines, no `blocked(<symbol>)`).
+
+### Constants derivation (re-derived per machine at the gate)
+
+- Furnace (iron ore, 200 ticks at furnace speed 0.5, 32 FE/tick,
+  divisor 2): through-extender Speed on the east floor neighbour
+  (9,99,0) of the below-slot extender (8,99,0) gathers AH's tally →
+  `processing_ticks(200, 1/3)` = 67, cost 58 → **3,886 FE**;
+  extender-alone → **100 ticks / 3,200 FE** (J).
+- Chiller (ice, 200 ticks, 32 FE/tick): through-extender Speed on
+  the slot's upper neighbour (12,101,-2) → `processing_ticks(200,
+  2/3)` = 134 × 58 = **7,772 FE** (AI's tally by traversal);
+  extender-alone → **200 / 6,400** (S), tank 1000 mB → 0 either way.
+
+### Upstream semantics (clone v1.2.13 `4069b6d`, gate log cited)
+
+| Fact | Upstream file | This port |
+|---|---|---|
+| furnace extends MultiblockMachineEntity; core (0,1,0), slot (0,-1,0) below | `PoweredFurnaceBlockEntity.java:26,190-198` | `furnace_scan` at saved quality over [[8,99,0]] |
+| chiller extends MultiblockMachineEntity + FluidApi.BlockProvider; core (0,0,-1), slot (0,0,-2); no addon-stat override (no fluid switch exists) | `CoolerBlockEntity.java:37,203-214` | `chiller_scan` at saved quality; tank plumbing unchanged |
+| quality = single-core average (tier), budget `(int) quality` | `MultiblockMachineController.java:175-176,232`; `MachineAddonController.java:112,170-185` | `assembly.quality` from saved state |
+| neighbour queue + combi stop over the extended queue | `MachineAddonController.java:190-201,344-351` | shared `extended_scan` BFS |
+
+### What was added
+
+- `src/runtime.rs`: `furnace_scan`, `chiller_scan` (the shared BFS
+  at each machine's one base) + derivation tests (furnace 67/3,886
+  vs 100/3,200; chiller 134/7,772 vs 200/6,400).
+- `src/support.rs`: `furnace_entries`/`furnace_gathered` and
+  `chiller_entries`/`chiller_gathered` (assembler pattern at saved
+  single-core quality); `addon_tick` FURNACE/COOLER branches; both
+  readouts name the extended entries (redstone fields keep following
+  the fitted-slot gates these machines still use).
+- `tools/e2e.sh`: phases **OC1** (furnace Speed on the extender's
+  east floor neighbour → exactly 67 ticks / 3,886 FE), **OC2**
+  (furnace extender-alone → exactly 100 / 3,200), **OC3** (chiller
+  Speed on the extender's upper neighbour → exactly 134 / 7,772,
+  tank emptied), **OC4** (chiller extender-alone → exactly
+  200 / 6,400; tank primed in two steps, 400 + 600 mB, against the
+  identical-reply poll flaw from slices 30–31).
+
+### Deviations (slice 32)
+
+1. **Slice 27 deviation 1 stands for the lava generator and the
+   laser arm only** (traversal now on pulverizer, assembler,
+   centrifuge, foundry, furnace, chiller).
+2. **Redstone gates on furnace/chiller stay fitted-slot**
+   (slice 29 deviation 1 stands there): an extender-offered Control
+   Unit does not gate either machine in this slice.
+3. Standing: `ADDON_USED` skip (slice 27 dev 3), pull-vs-push stale
+   controller (slice 28 dev 3), `layeredExtenders` unmodelled,
+   comparator modes `blocked(no-addon-mode-control)`, fluid combi
+   tally through an extender unread (slice 31 deviation 2).
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (LANDABLE both machines; constants re-derived) | cited in gate log | `furnaceextender-gate.log` |
+| red: 2 new derivation tests (`todo!()` stubs) | **275 passed; 2 failed** | `furnaceextender-test-red.log` |
+| green | **277 passed**, 0 failed | `furnaceextender-test-green.log`, `furnaceextender-test-green2.log` (after fmt) |
+| fmt + clippy (`-D warnings`) | exit 0 (one import rewrap applied locally from the diff) | `furnaceextender-lint.log`, `furnaceextender-lint2.log` |
+| carry `--check` | 543 files, 0 differ | `furnaceextender-carry-check.log` |
+| package ×2 (0.2.39 → 0.2.40) | byte-identical **514,929 B**, sha256 `8e4cdf85…`, 553 entries | `furnaceextender-package1.log`, `furnaceextender-package2.log` |
+| check + fits | **forwarded** pair exit 0, `7ec3f5b made for` (full pin), `PAIR_EXIT:0` | `furnaceextender-check-forwarded.log` |
+| verify-sdk-package | exit 0, 553 entries, tree matches | `furnaceextender-verify.log` |
+| launcher forwarded attempt | EXIT:7 logged (remote has no 7ec3f5b install) | `furnaceextender-launcher-forwarded.log` |
+| launcher build (0.2.40, **released 0.2.110 primary**) | `native-7ec3f5b-868f4a2da5c6`, oritech 0.2.40 | `furnaceextender-launcher-build.log` |
+| e2e default (forwarded attempt kept local by runner guards, released-launcher-built 7ec3f5b game) | **PASS + EXIT:0** first attempt (whole scenario incl. OC1–OC4; NB1–NB6, MA, LZ and LY/LX/LW/LT/LU/LS/LR green in the same run) | `e2e-furnaceextender-default.log` (attempt record `furnaceextender-e2e-forwarded.log`) |
+| e2e `SELFTEST_REDSTONE_ASSEMBLER=1` | **FAIL + EXIT:1** — `ENERGY is '10000', expected '9872'` at LZ4 (the gated assembler held its prime; the selftest expects one 128 FE tick spent). Forwarded attempt kept local by runner guards and completed the leg there; canonical log copied, no duplicate rerun | `e2e-furnaceextender-selftest.log` (attempt record `furnaceextender-selftest-forwarded.log`) |
+
+### In-game verdicts (0.2.40 code, `e2e-furnaceextender-default.log`)
+
+```
+== OC1: an extender below the furnace offers its east neighbour ==
+  through the extender: iron ore became an iron ingot in exactly 67 ticks at 58 FE for exactly 3886 FE (readout addons speed+extender), AH's figures reached by traversal
+== OC2: the extender alone gathers neutral on the furnace ==
+  extender alone: exactly 100 ticks at 32 FE for exactly 3200 FE (J's plain figures)
+== OC3: an extender in the chiller slot offers its upper neighbour ==
+  through the extender: 1000 mB of water became exactly 3 ice in exactly 134 ticks at 58 FE for exactly 7772 FE, tank emptied (readout addons speed+extender), AI's figures reached by traversal
+== OC4: the extender alone gathers neutral on the chiller ==
+  extender alone: exactly 200 ticks at 32 FE for exactly 6400 FE, tank emptied (S's plain figures)
+PASS: … EXIT:0
+```
+
+Extenders/addons are setblock-placed (AH/AI precedents — the
+furnace slot is the floor cell below the controller), inputs by
+click (furnace) or tank prime (chiller), FE by the
+`/oritech energy` prime — all parsed at both ends. No screenshot:
+the run is `--offscreen` headless parsed assertions, as every
+slice here.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| extender traversal, furnace (Speed through extender) | tested | OC1: exactly 67 ticks / 3,886 FE, readout `speed+extender` |
+| extender-alone control (furnace) | tested | OC2: exactly 100 ticks / 3,200 FE (J figures) |
+| extender traversal, chiller (Speed through extender) | tested | OC3: exactly 134 ticks / 7,772 FE, tank 1000 → 0 mB, readout `speed+extender` |
+| extender-alone control (chiller) | tested | OC4: exactly 200 ticks / 6,400 FE, tank emptied (S figures) |
+| traversal derivation rules (pure) | tested (unit) | `an_extender_in_the_furnace_slot_offers_its_east_neighbour`, `an_extender_in_the_chiller_slot_offers_its_upper_neighbour` |
+| extender traversal on lava generator / laser arm | not ported | deviation 1 |
+| redstone gate over extended scans (furnace/chiller/centrifuge/foundry) | not ported | deviation 2 (fitted gates stand) |
+| splicer GUI button | not ported | slice 23 deviation 1 (stands) |
+| laser arm addons/redstone (19), hunter/budding (20), special addons (21), combi (22), splicer (23), sole-combi base (24), combi loot (25), scan-stop (26), extender pulverizer (27), redstone-over-scanned pulverizer (28), redstone-over-stopped assembler (29), extender assembler (30), extender centrifuge+foundry (31) | tested (unchanged) | LA–LQ + LR + LS + LT + LU + LW + LX + LY + LZ + LZ2 + LZ3 + LZ4 + MA1-3 + NB1-6 green in the same run |
+| hunter modes `HOSTILE_NEUTRAL`/`ALL`, designator cycle | `blocked(no-hunter-mode-cycle)` | slice 20 deviation 3 stands |
+| crop filter, age-less bonemealables and modded crops | `blocked(no-bonemeal-validity-query)` | slice 21 deviation 6 stands |
+| player chestplate charging, creeper charging, hunter looting | not ported | slice 20 deviation 4 stands |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.40)
+
+> An Extender below the furnace offers its east neighbour to the
+> scan: a Speed Addon there smelts through it — one iron ingot in
+> exactly 67 ticks for exactly 3,886 FE against the extender-alone
+> plain 100 ticks and 3,200 FE — and the chiller freezes through
+> its slot extender for exactly 134 ticks and 7,772 FE against the
+> plain 200 ticks and 6,400 FE, tank emptied either way. Package
+> 514,929 B, sha256
+> `8e4cdf852dc69a138832f5679e48d57449a9c8d844732e6f24b86876b6d04c35`.
+
+## Next slice
+
+**Extender traversal on the lava generator and the laser arm —
+the last two base-slot scans, laser arm last.** Gap line: slice
+32 deviation 1 (traversal now on every machine but these two; the
+lava generator's two slots and ten-target push read the same
+scan, the laser arm's one slot feeds its counters). It fits the
+tier because it is slice 27's `extended_scan` at each machine's
+assembly quality (lava: three-core average over its slots;
+laser arm: single core, counters then read the extended result).
+The in-game assertion that would prove it: a lava generator with
+an extender in slot0 and a Speed Addon on its upper neighbour —
+figures re-derived at that gate (plain 120-tick burn against
+through-extender ticks/FE) — with `SELFTEST_EXTENDER_LAVA=1`
+failing EXIT:1; the laser arm's hunter/silk/yield counters over
+the extended scan are the second gate item, and may close as
+`blocked(<symbol>)` if its counter gather has no extended surface.
+Absent a part → `blocked(<symbol>)` per part; the redstone gates
+on the remaining machines (deviation 2), the hunter-mode cycle
+(`blocked(no-hunter-mode-cycle)`), the age-less crop query
+(`blocked(no-bonemeal-validity-query)`), the splicer GUI button
+(slice 23 deviation 1) and the bio/fuel generator fallback stand
+unchanged.
