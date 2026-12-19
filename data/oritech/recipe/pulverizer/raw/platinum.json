@@ -1,0 +1,17 @@
+{
+  "ingredients": [
+    "#c:raw_materials/platinum"
+  ],
+  "results": [
+    {
+      "count": 1,
+      "id": "oritech:platinum_dust"
+    },
+    {
+      "count": 3,
+      "id": "oritech:small_platinum_dust"
+    }
+  ],
+  "time": 150,
+  "type": "oritech:pulverizer"
+}

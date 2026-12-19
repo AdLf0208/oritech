@@ -1,0 +1,19 @@
+{
+  "category": "misc",
+  "ingredients": [
+    "oritech:small_platinum_dust",
+    "oritech:small_platinum_dust",
+    "oritech:small_platinum_dust",
+    "oritech:small_platinum_dust",
+    "oritech:small_platinum_dust",
+    "oritech:small_platinum_dust",
+    "oritech:small_platinum_dust",
+    "oritech:small_platinum_dust",
+    "oritech:small_platinum_dust"
+  ],
+  "result": {
+    "count": 1,
+    "id": "oritech:platinum_dust"
+  },
+  "type": "minecraft:crafting_shapeless"
+}

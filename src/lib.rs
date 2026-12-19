@@ -61,6 +61,10 @@ impl Hooks for Mod {
         // reason (and the same startup failure without it).
         registrar.register_recipe_type(support::LAVA_RECIPE);
         registrar.register_raw_recipe_serializer(support::LAVA_RECIPE, support::LAVA_RECIPE);
+        // The bio generator's carried recipe names `oritech:bio_generator`, with
+        // the same reason (and the same startup failure without it).
+        registrar.register_recipe_type(support::BIO_RECIPE);
+        registrar.register_raw_recipe_serializer(support::BIO_RECIPE, support::BIO_RECIPE);
         // The assembler's five carried recipes name `oritech:assembler`, with four ingredients
         // each and one result; the port reads them with its own parser for the same reason.
         registrar.register_recipe_type(support::ASSEMBLER_RECIPE);
@@ -132,6 +136,7 @@ impl Hooks for Mod {
             support::FURNACE,
             support::COOLER,
             support::LAVA,
+            support::BIO,
             support::ASSEMBLER,
             support::CENTRIFUGE,
             support::FOUNDRY,
@@ -172,6 +177,10 @@ impl Hooks for Mod {
         let lava = registrar
             .block_entity_type(support::LAVA_TYPE)
             .blocks(&[support::LAVA])
+            .build();
+        let bio = registrar
+            .block_entity_type(support::BIO_TYPE)
+            .blocks(&[support::BIO])
             .build();
         let assembler = registrar
             .block_entity_type(support::ASSEMBLER_TYPE)
@@ -226,6 +235,9 @@ impl Hooks for Mod {
             context.refuse(&error.to_string());
         }
         if let Err(error) = registrar.block_entity_part(&lava, LavaPart) {
+            context.refuse(&error.to_string());
+        }
+        if let Err(error) = registrar.block_entity_part(&bio, BioPart) {
             context.refuse(&error.to_string());
         }
         if let Err(error) = registrar.block_entity_part(&assembler, AssemblerPart) {
@@ -436,6 +448,7 @@ struct FurnacePart;
 struct CoolerPart;
 /// The Lava Generator's block entity.
 struct LavaPart;
+struct BioPart;
 /// The Assembler's block entity.
 struct AssemblerPart;
 /// The Centrifuge's block entity.
@@ -683,6 +696,41 @@ impl BlockEntityPart for LavaPart {
         let pos = event.pos;
         let mut nbt = std::mem::take(&mut event.entity.nbt);
         let changed = support::tick_lava_generator(host, level, pos, &mut nbt);
+        event.entity.nbt = nbt;
+        if !changed {
+            *event.reply = BlockEntityTickReply::Unchanged;
+        }
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for BioPart {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for BioPart {
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        Some(Compound::new())
+    }
+
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    /// One server tick: the multiblock gate, then one `oritech:bio_generator`
+    /// burn from the input slot - 64 FE a tick into a 100,000 FE buffer that
+    /// only gives energy out.
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let Some(level) = support::in_place_level(host) else {
+            return;
+        };
+        let pos = event.pos;
+        let mut nbt = std::mem::take(&mut event.entity.nbt);
+        let changed =
+            support::tick_bio_generator(host, level, pos, &mut nbt, &mut event.entity.items);
         event.entity.nbt = nbt;
         if !changed {
             *event.reply = BlockEntityTickReply::Unchanged;

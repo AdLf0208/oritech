@@ -5,7 +5,7 @@ set -Eeuo pipefail
 export LC_ALL=C
 
 CLONE=${CLONE:-$(cd "$(dirname "$0")/../../.." && pwd)}
-PORT=$CLONE/ports/oritech
+PORT=${PORT:-$CLONE}
 CONTROL=${CONTROL:-0}
 CONTROL_GAME=${CONTROL_GAME:-}
 

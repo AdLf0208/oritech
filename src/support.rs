@@ -22,41 +22,42 @@ use crate::runtime::{
     ADDON_BLOCKS, ADDON_MODE, ASSEMBLER_CAPACITY, ASSEMBLER_CORE_OFFSETS,
     ASSEMBLER_ENERGY_PER_TICK, ASSEMBLER_INPUTS, ASSEMBLER_MAX_INSERT, ASSEMBLER_SLOTS,
     ATOMIC_ACTIVE_CHARGE, ATOMIC_CORE_OFFSETS, ATOMIC_INPUTS, ATOMIC_MAX_INSERT, ATOMIC_SLOTS,
-    Addons, Assembler, AssemblerRecipe, AtomicForge, AtomicForgeRecipe, Burst, CENTRIFUGE_CAPACITY,
-    CENTRIFUGE_CORE_OFFSET, CENTRIFUGE_ENERGY_PER_TICK, CENTRIFUGE_MAX_INSERT, CENTRIFUGE_SLOTS,
-    CENTRIFUGE_TANK, COMBI_ADDON, COOLER_CAPACITY, COOLER_CORE_OFFSET, COOLER_ENERGY_PER_TICK,
-    COOLER_MAX_INSERT, COOLER_TANK, CORE_OFFSET, CROP_FILTER_ADDON, Centrifuge, CentrifugeInstall,
-    CentrifugeRecipe, CombiBase, Cooler, CoolerRecipe, DEEP_DRILL_CAPACITY,
-    DEEP_DRILL_CORE_OFFSETS, DEEP_DRILL_ENERGY_PER_STEP, DEEP_DRILL_MAX_INSERT, DEEP_DRILL_SLOTS,
-    DEEP_DRILL_STEPS_PER_ORE, DeepDrill, DeepDrillRecipe, DesignatorAction,
-    EXTENDER_NEIGHBOUR_OFFSETS, EnergyTarget, FOUNDRY_CAPACITY, FOUNDRY_CORE_OFFSETS,
-    FOUNDRY_ENERGY_PER_TICK, FOUNDRY_INPUTS, FOUNDRY_MAX_INSERT, FOUNDRY_SLOTS, FURNACE_CAPACITY,
-    FURNACE_ENERGY_PER_TICK, FURNACE_MAX_INSERT, FURNACE_SPEED, FluidInput, Foundry, FoundryRecipe,
-    Furnace, GENERATOR_CAPACITY, GENERATOR_MAX_EXTRACT, GRINDER_CAPACITY, GRINDER_CORE_OFFSETS,
-    GRINDER_ENERGY_PER_TICK, GRINDER_MAX_INSERT, GRINDER_OUTPUTS, GRINDER_SLOTS, Generator,
-    Grinder, GrinderInstall, GrinderRecipe, HUNTER_ADDON, LASER_ARM_CAPACITY,
-    LASER_ARM_CORE_OFFSET, LASER_ARM_MAX_INSERT, LASER_ARM_RANGE, LASER_ARM_SLOTS, LAVA_CAPACITY,
-    LAVA_CORE_OFFSET, LAVA_ENERGY_PER_TICK, LAVA_MAX_EXTRACT, LAVA_TANK, LaserFeed, LavaGenRecipe,
-    LavaGenerator, MACHINE_ENERGY_PER_TICK, PULVERIZER_CAPACITY, PULVERIZER_CORE_QUALITY,
-    PULVERIZER_MAX_INSERT, Pulverizer, PulverizerRecipe, QUARRY_ADDON, REDSTONE_ADDON,
-    REFINERY_CAPACITY, REFINERY_CORE_OFFSETS, REFINERY_ENERGY_PER_TICK, REFINERY_MAX_INSERT,
-    REFINERY_MODULE_CORE_OFFSETS, REFINERY_SLOTS, REFINERY_TANK_CAPACITIES, RecipeResult, Refinery,
-    RefineryRecipe, SHRINKER_ADDON_OFFSET, SHRINKER_CAPACITY, SHRINKER_CORE_OFFSETS,
-    SHRINKER_MAX_INSERT, SILK_ADDON, ShrunkAddonData, SmeltingRecipe, Step, TankAfter, Work,
-    YIELD_ADDON, addon_names, addon_settings, addon_slots, after_consuming, after_draining,
-    assembler_scan, atomic_forge_charge, can_output, centrifuge_can_run_where,
-    centrifuge_fluid_switch, centrifuge_install_where, centrifuge_output_fits, centrifuge_scan,
-    chiller_scan, clamp_energy, cooler_output_fits, core_quality, craft_plan, designator_click,
-    efficiency_multiplier, energy_usage, extended_scan_entries, first_node_in_column, foundry_scan,
-    furnace_scan, gate_connected, generator_burn_ticks, generator_output, grinder_install,
-    grinder_output_fits, insert_slot, is_fuel, laser_accelerated, laser_area_offsets,
-    laser_counters, laser_crop_skips, laser_drop_enchant, laser_energize_due, laser_firing_energy,
-    laser_hunter_damage_due, laser_hunter_damage_tick, laser_hunter_range, laser_in_range,
-    laser_minable, laser_mining_step, laser_redstone_disables, laser_scan_distance, laser_transfer,
-    lava_output_targets, output_fits, processing_ticks, redstone_disables, redstone_rising_edge,
-    refinery_add_outputs, refinery_can_output, refinery_item_multiplier, refinery_outputs,
-    scan_stop, sole_combi_tally, speed_multiplier, splicer_can_shrink, splicer_connected,
-    splicer_tally, tank_matches_where,
+    Addons, Assembler, AssemblerRecipe, AtomicForge, AtomicForgeRecipe, BIO_CAPACITY,
+    BIO_CORE_OFFSET, BIO_ENERGY_PER_TICK, BIO_MAX_EXTRACT, BioGenRecipe, BioGenerator, Burst,
+    CENTRIFUGE_CAPACITY, CENTRIFUGE_CORE_OFFSET, CENTRIFUGE_ENERGY_PER_TICK, CENTRIFUGE_MAX_INSERT,
+    CENTRIFUGE_SLOTS, CENTRIFUGE_TANK, COMBI_ADDON, COOLER_CAPACITY, COOLER_CORE_OFFSET,
+    COOLER_ENERGY_PER_TICK, COOLER_MAX_INSERT, COOLER_TANK, CORE_OFFSET, CROP_FILTER_ADDON,
+    Centrifuge, CentrifugeInstall, CentrifugeRecipe, CombiBase, Cooler, CoolerRecipe,
+    DEEP_DRILL_CAPACITY, DEEP_DRILL_CORE_OFFSETS, DEEP_DRILL_ENERGY_PER_STEP,
+    DEEP_DRILL_MAX_INSERT, DEEP_DRILL_SLOTS, DEEP_DRILL_STEPS_PER_ORE, DeepDrill, DeepDrillRecipe,
+    DesignatorAction, EXTENDER_NEIGHBOUR_OFFSETS, EnergyTarget, FOUNDRY_CAPACITY,
+    FOUNDRY_CORE_OFFSETS, FOUNDRY_ENERGY_PER_TICK, FOUNDRY_INPUTS, FOUNDRY_MAX_INSERT,
+    FOUNDRY_SLOTS, FURNACE_CAPACITY, FURNACE_ENERGY_PER_TICK, FURNACE_MAX_INSERT, FURNACE_SPEED,
+    FluidInput, Foundry, FoundryRecipe, Furnace, GENERATOR_CAPACITY, GENERATOR_MAX_EXTRACT,
+    GRINDER_CAPACITY, GRINDER_CORE_OFFSETS, GRINDER_ENERGY_PER_TICK, GRINDER_MAX_INSERT,
+    GRINDER_OUTPUTS, GRINDER_SLOTS, Generator, Grinder, GrinderInstall, GrinderRecipe,
+    HUNTER_ADDON, LASER_ARM_CAPACITY, LASER_ARM_CORE_OFFSET, LASER_ARM_MAX_INSERT, LASER_ARM_RANGE,
+    LASER_ARM_SLOTS, LAVA_CAPACITY, LAVA_CORE_OFFSET, LAVA_ENERGY_PER_TICK, LAVA_MAX_EXTRACT,
+    LAVA_TANK, LaserFeed, LavaGenRecipe, LavaGenerator, MACHINE_ENERGY_PER_TICK,
+    PULVERIZER_CAPACITY, PULVERIZER_CORE_QUALITY, PULVERIZER_MAX_INSERT, Pulverizer,
+    PulverizerRecipe, QUARRY_ADDON, REDSTONE_ADDON, REFINERY_CAPACITY, REFINERY_CORE_OFFSETS,
+    REFINERY_ENERGY_PER_TICK, REFINERY_MAX_INSERT, REFINERY_MODULE_CORE_OFFSETS, REFINERY_SLOTS,
+    REFINERY_TANK_CAPACITIES, RecipeResult, Refinery, RefineryRecipe, SHRINKER_ADDON_OFFSET,
+    SHRINKER_CAPACITY, SHRINKER_CORE_OFFSETS, SHRINKER_MAX_INSERT, SILK_ADDON, ShrunkAddonData,
+    SmeltingRecipe, Step, TankAfter, Work, YIELD_ADDON, addon_names, addon_settings, addon_slots,
+    after_consuming, after_draining, assembler_scan, atomic_forge_charge, bio_output_targets,
+    can_output, centrifuge_can_run_where, centrifuge_fluid_switch, centrifuge_install_where,
+    centrifuge_output_fits, centrifuge_scan, chiller_scan, clamp_energy, cooler_output_fits,
+    core_quality, craft_plan, designator_click, efficiency_multiplier, energy_usage, extended_scan,
+    extended_scan_entries, first_node_in_column, foundry_scan, furnace_scan, gate_connected,
+    generator_burn_ticks, generator_output, grinder_install, grinder_output_fits, insert_slot,
+    is_fuel, laser_accelerated, laser_area_offsets, laser_counters, laser_crop_skips,
+    laser_drop_enchant, laser_energize_due, laser_firing_energy, laser_hunter_damage_due,
+    laser_hunter_damage_tick, laser_hunter_range, laser_in_range, laser_minable, laser_mining_step,
+    laser_redstone_disables, laser_scan_distance, laser_transfer, lava_output_targets, lava_scan,
+    output_fits, processing_ticks, redstone_disables, redstone_rising_edge, refinery_add_outputs,
+    refinery_can_output, refinery_item_multiplier, refinery_outputs, scan_stop, sole_combi_tally,
+    speed_multiplier, splicer_can_shrink, splicer_connected, splicer_tally, tank_matches_where,
 };
 
 use crate::json::Value;
@@ -105,6 +106,10 @@ pub(crate) fn declared_fluids() -> &'static [&'static str] {
 }
 /// The Lava Generator (`BlockContent.LAVA_GENERATOR_BLOCK`) — slice 4.
 pub(crate) const LAVA: &str = "oritech:lava_generator_block";
+/// The Bio Generator (`BlockContent.BIO_GENERATOR_BLOCK`) — slice 41. Its fuel
+/// is the jar's `oritech:bio_generator` recipe table, not the vanilla fuel
+/// table the basic generator reads.
+pub(crate) const BIO: &str = "oritech:bio_generator_block";
 /// The Assembler (`BlockContent.ASSEMBLER_BLOCK`) — slice 8.
 pub(crate) const ASSEMBLER: &str = "oritech:assembler_block";
 /// The Centrifuge (`BlockContent.CENTRIFUGE_BLOCK`) — slice 9.
@@ -139,6 +144,8 @@ pub(crate) const PULVERIZER_RECIPE: &str = "oritech:pulverizer";
 pub(crate) const COOLER_RECIPE: &str = "oritech:cooler";
 /// The recipe type the jar's `data/oritech/recipe/lavagen/*.json` names.
 pub(crate) const LAVA_RECIPE: &str = "oritech:lava_generator";
+/// The recipe type the jar's `data/oritech/recipe/biogen/*.json` names.
+pub(crate) const BIO_RECIPE: &str = "oritech:bio_generator";
 
 /// The block entity type names, in this mod's namespace; the block ids are the
 /// types' own `.blocks(…)` lists.
@@ -147,6 +154,8 @@ pub(crate) const PULVERIZER_TYPE: &str = "pulverizer";
 pub(crate) const FURNACE_TYPE: &str = "powered_furnace";
 pub(crate) const COOLER_TYPE: &str = "cooler";
 pub(crate) const LAVA_TYPE: &str = "lava_generator";
+/// `BlockEntitiesContent.BIO_GENERATOR_ENTITY` (the block entity type).
+pub(crate) const BIO_TYPE: &str = "bio_generator";
 pub(crate) const ASSEMBLER_TYPE: &str = "assembler";
 pub(crate) const CENTRIFUGE_TYPE: &str = "centrifuge";
 pub(crate) const FOUNDRY_TYPE: &str = "foundry";
@@ -449,6 +458,9 @@ fn consume(host: &dyn Host, stack: &ItemStack) -> Option<ItemStack> {
 pub(crate) fn container(block: &str) -> Option<ModContainer> {
     let (slots, inputs, outputs) = match block {
         GENERATOR => (GENERATOR_SLOTS, vec![FUEL_SLOT], vec![]),
+        // `BioGeneratorEntity.getSlotAssignments` is the basic generator's
+        // `InventorySlotAssignment(0, 1, 1, 0)`: one input-only fuel slot.
+        BIO => (1, vec![0], vec![]),
         PULVERIZER => (
             PULVERIZER_SLOTS,
             vec![INPUT_SLOT],
@@ -524,6 +536,8 @@ pub(crate) fn battery(block: &str) -> Option<ModEnergyBuffer> {
         FURNACE => (FURNACE_CAPACITY, FURNACE_MAX_INSERT, 0),
         COOLER => (COOLER_CAPACITY, COOLER_MAX_INSERT, 0),
         LAVA => (LAVA_CAPACITY, 0, LAVA_MAX_EXTRACT),
+        // `bioGeneratorData`: 100,000 / 0 / 512 (`64 * 8`).
+        BIO => (BIO_CAPACITY, 0, BIO_MAX_EXTRACT),
         ASSEMBLER => (ASSEMBLER_CAPACITY, ASSEMBLER_MAX_INSERT, 0),
         CENTRIFUGE => (CENTRIFUGE_CAPACITY, CENTRIFUGE_MAX_INSERT, 0),
         FOUNDRY => (FOUNDRY_CAPACITY, FOUNDRY_MAX_INSERT, 0),
@@ -653,17 +667,16 @@ fn addon_ids(found: &[Option<&'static str>]) -> [&'static str; MAX_ADDON_SLOTS] 
 /// (`hunterRange`, `:323-327`).
 /// How many of one addon block the arm's slots hold (the counters upstream
 /// gathers in `getAdditionalStatFromAddon`, `LaserArmBlockEntity.java:486-495`).
-fn addon_count(found: &[Option<&'static str>], block: &str) -> i32 {
-    found
-        .iter()
-        .filter(|candidate| **candidate == Some(block))
+fn addon_count(ids: &[&str], block: &str) -> i32 {
+    ids.iter()
+        .filter(|candidate| **candidate == block)
         .count()
         .try_into()
         .unwrap_or(i32::MAX)
 }
 
-fn hunter_addons(found: &[Option<&'static str>]) -> i32 {
-    addon_count(found, HUNTER_ADDON)
+fn hunter_addons(ids: &[&str]) -> i32 {
+    addon_count(ids, HUNTER_ADDON)
 }
 
 /// `MachineAddonController.gatherAddonStats` over the scan-stop result
@@ -990,6 +1003,136 @@ fn chiller_gathered(
     }
 }
 
+/// The lava generator's extended scan entries (slice 33): its two base
+/// slots through [`extended_scan_entries`] at the saved assembly
+/// quality (the single core above, tier as the average).
+fn lava_entries(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    quality: f32,
+) -> Vec<([i32; 3], &'static str)> {
+    let base: Vec<[i32; 3]> = addon_slots(LAVA)
+        .iter()
+        .map(|offset| offset_pos(pos, *offset))
+        .collect();
+    let at = |target: [i32; 3]| {
+        block_at(host, level, target)
+            .and_then(|id| ADDON_BLOCKS.iter().find(|addon| **addon == id).copied())
+    };
+    extended_scan_entries(&base, &at, quality)
+}
+
+/// The lava generator's tally: a sole fitted combi whole, otherwise the
+/// stopped extended scan gathers (the assembler's rule, slice 30) —
+/// the burn's speed/efficiency read this tally in `tick_lava_generator`.
+fn lava_gathered(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    found: &[Option<&'static str>],
+    quality: f32,
+) -> Addons {
+    let base: Vec<[i32; 3]> = addon_slots(LAVA)
+        .iter()
+        .map(|offset| offset_pos(pos, *offset))
+        .collect();
+    let at = |target: [i32; 3]| {
+        block_at(host, level, target)
+            .and_then(|id| ADDON_BLOCKS.iter().find(|addon| **addon == id).copied())
+    };
+    let scan = lava_scan(&base, &at, quality);
+    let tally = fitted_combi_tally(host, level, LAVA, pos, found);
+    match sole_combi_tally(&scan, tally.as_ref()) {
+        Some(sole) => Addons::from_combi(sole),
+        None => Addons::gather(scan_stop(&scan), ADDON_MODE),
+    }
+}
+
+/// The bio generator's extended scan entries: its two base slots through
+/// [`extended_scan_entries`] at the saved assembly quality (the single core
+/// above, tier as the average) - the same scan the lava generator reads.
+fn bio_entries(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    quality: f32,
+) -> Vec<([i32; 3], &'static str)> {
+    let base: Vec<[i32; 3]> = addon_slots(BIO)
+        .iter()
+        .map(|offset| offset_pos(pos, *offset))
+        .collect();
+    let at = |target: [i32; 3]| {
+        block_at(host, level, target)
+            .and_then(|id| ADDON_BLOCKS.iter().find(|addon| **addon == id).copied())
+    };
+    extended_scan_entries(&base, &at, quality)
+}
+
+/// The bio generator's tally: a sole fitted combi whole, otherwise the
+/// stopped extended scan gathers (the lava generator's rule) - the burn's
+/// speed/efficiency read this tally in `tick_bio_generator`.
+fn bio_gathered(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    found: &[Option<&'static str>],
+    quality: f32,
+) -> Addons {
+    let base: Vec<[i32; 3]> = addon_slots(BIO)
+        .iter()
+        .map(|offset| offset_pos(pos, *offset))
+        .collect();
+    let at = |target: [i32; 3]| {
+        block_at(host, level, target)
+            .and_then(|id| ADDON_BLOCKS.iter().find(|addon| **addon == id).copied())
+    };
+    let scan = extended_scan(&base, &at, quality);
+    let tally = fitted_combi_tally(host, level, BIO, pos, found);
+    match sole_combi_tally(&scan, tally.as_ref()) {
+        Some(sole) => Addons::from_combi(sole),
+        None => Addons::gather(scan_stop(&scan), ADDON_MODE),
+    }
+}
+
+/// The laser arm's extended scan entries (slice 33): its one base slot
+/// through [`extended_scan_entries`] at the saved assembly quality
+/// (the single core's tier as the average).
+fn laser_entries(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    quality: f32,
+) -> Vec<([i32; 3], &'static str)> {
+    let base: Vec<[i32; 3]> = addon_slots(LASER_ARM)
+        .iter()
+        .map(|offset| offset_pos(pos, *offset))
+        .collect();
+    let at = |target: [i32; 3]| {
+        block_at(host, level, target)
+            .and_then(|id| ADDON_BLOCKS.iter().find(|addon| **addon == id).copied())
+    };
+    extended_scan_entries(&base, &at, quality)
+}
+
+/// The laser arm's tally over its extended entries: a sole combi entry
+/// whole (its entity tally read at the entry's own position — the
+/// combi may now sit on a neighbour, not only in the slot), otherwise
+/// the stopped extended scan gathers. Counters read the same entries
+/// in `fire_lasers` (upstream `getAdditionalStatFromAddon`, per entry).
+fn laser_gathered(host: &dyn Host, level: LevelRef, pos: [i32; 3], quality: f32) -> Addons {
+    let entries = laser_entries(host, level, pos, quality);
+    let scan: Vec<&'static str> = entries.iter().map(|entry| entry.1).collect();
+    let tally = entries
+        .iter()
+        .find(|entry| entry.1 == COMBI_ADDON)
+        .map(|entry| combi_data_at_pos(host, level, entry.0));
+    match sole_combi_tally(&scan, tally.as_ref()) {
+        Some(sole) => Addons::from_combi(sole),
+        None => Addons::gather(scan_stop(&scan), ADDON_MODE),
+    }
+}
+
 /// The pulverizer's tally at the seam its tick, readout and buffer share: a
 /// sole combi in the extended result (the base-slot combi, as LT/LW fit it)
 /// runs whole, otherwise the stopped extended scan gathers - `scan_stop` over
@@ -1072,21 +1215,6 @@ impl AddonView {
             burst: burst.remaining,
             burst_max: max,
             redstone: redstone_connected.then_some(disabled),
-        }
-    }
-
-    /// The laser arm's view. Upstream also gates the arm on a direct neighbour
-    /// signal at its own position (`LaserArmBlock.neighborChanged`), so the
-    /// field shows whenever the arm is disabled or a Control Unit Addon is
-    /// connected — the speed-addon-with-direct-signal case included.
-    pub(crate) fn of_laser(found: &[Option<&'static str>], disabled: bool) -> Self {
-        let ids = addon_ids(found);
-        let connected = found.iter().flatten().count();
-        Self {
-            names: addon_names(&ids[..connected]),
-            burst: 0,
-            burst_max: 0,
-            redstone: (disabled || found.contains(&Some(REDSTONE_ADDON))).then_some(disabled),
         }
     }
 
@@ -1204,9 +1332,23 @@ fn redstone_gate_scanned(
     debug_assert_eq!(block, ASSEMBLER, "scanned gate is the assembler's");
     let quality = assembler_state(nbt, ASSEMBLER_CAPACITY).assembly.quality;
     let entries = assembler_entries(host, level, pos, quality);
+    redstone_gate_entries(host, level, &entries, nbt)
+}
+
+/// Slice 35: the same scanned gate over entries a tick already computed
+/// (the centrifuge's extended scan, slice 31): `gate_connected` over the
+/// entry ids, the signal read at each redstone entry's own position.
+/// With no extender fitted the entries are the base-slot stopped scan,
+/// so fitted behaviour is preserved by construction.
+fn redstone_gate_entries(
+    host: &dyn Host,
+    level: LevelRef,
+    entries: &[([i32; 3], &'static str)],
+    nbt: &mut Compound,
+) -> (bool, bool) {
     let ids: Vec<&'static str> = entries.iter().map(|entry| entry.1).collect();
     let mut powered = false;
-    for (at, id) in &entries {
+    for (at, id) in entries {
         if *id == REDSTONE_ADDON {
             powered |= level.has_neighbor_signal(host, *at);
         }
@@ -1481,6 +1623,39 @@ pub(crate) fn store_lava(nbt: &mut Compound, saved: &LavaSaved) {
     );
 }
 
+/// The Bio Generator saved in a block entity's compound: the machine's four
+/// values and the multiblock facts (no tank: its input is an item slot).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct BioSaved {
+    /// The buffer, burn and recipe the pure state machine keeps.
+    pub(crate) machine: BioGenerator,
+    /// The assembly: assembled flag, core offset, core quality.
+    pub(crate) assembly: Assembly,
+}
+
+/// The bio generator saved in a block entity's compound; a fresh one is empty.
+pub(crate) fn bio_state(nbt: &Compound, capacity: i32) -> BioSaved {
+    BioSaved {
+        machine: BioGenerator {
+            energy: clamp_energy(read_int(nbt, KEY_ENERGY), capacity),
+            progress: read_int(nbt, KEY_PROGRESS).max(0),
+            max_burn: read_int(nbt, KEY_STORED_BURN).max(0),
+            recipe: read_string(nbt, KEY_RECIPE),
+        },
+        assembly: multiblock_state(nbt),
+    }
+}
+
+/// Write the bio generator's tick result back: the same keys the basic
+/// generator and the multiblocks use.
+pub(crate) fn store_bio(nbt: &mut Compound, saved: &BioSaved) {
+    write_int(nbt, KEY_ENERGY, saved.machine.energy);
+    write_int(nbt, KEY_PROGRESS, saved.machine.progress);
+    write_int(nbt, KEY_STORED_BURN, saved.machine.max_burn);
+    write_string(nbt, KEY_RECIPE, &saved.machine.recipe);
+    store_multiblock(nbt, &saved.assembly);
+}
+
 /// The entity's first (only) tank, as the game keeps it under `fluids`: a list
 /// of `{Fluid, Amount}` compounds, an empty tank `minecraft:empty` with 0. This
 /// is the shape `native_fluids.rs` reads and writes, so a foreign insert lands
@@ -1534,6 +1709,14 @@ pub(crate) struct CoolerView<'a> {
 pub(crate) struct LavaView<'a> {
     pub(crate) saved: &'a LavaSaved,
     pub(crate) core: Option<(&'a str, i32)>,
+}
+
+/// What the readout prints about a bio generator: its saved state plus what
+/// the world says about its core and its one input slot.
+pub(crate) struct BioView<'a> {
+    pub(crate) saved: &'a BioSaved,
+    pub(crate) core: Option<(&'a str, i32)>,
+    pub(crate) input: Option<(&'a str, u32)>,
 }
 
 /// The Assembler saved in a block entity's compound: the machine's three values
@@ -2142,6 +2325,12 @@ const REFINERY_PROFILE: MachineProfile = MachineProfile {
     base_speed: 1.0,
     divisor: 1.0,
 };
+/// `bioGeneratorData`: 64 FE a tick, no speed multiplier and no divisor.
+const BIO_PROFILE: MachineProfile = MachineProfile {
+    base_energy: BIO_ENERGY_PER_TICK,
+    base_speed: 1.0,
+    divisor: 1.0,
+};
 
 /// The addon side of one tick: the machine's gathered addons, its effective
 /// speed (base, addons and the current burst bonus), its per-tick cost, and its
@@ -2172,6 +2361,9 @@ fn addon_tick(
     } else if block == COOLER {
         let quality = cooler_state(nbt, COOLER_CAPACITY).assembly.quality;
         chiller_gathered(host, level, pos, &found, quality)
+    } else if block == BIO {
+        let quality = bio_state(nbt, BIO_CAPACITY).assembly.quality;
+        bio_gathered(host, level, pos, &found, quality)
     } else {
         gathered_at(host, level, block, pos, &found)
     };
@@ -2206,7 +2398,13 @@ pub(crate) fn tick_furnace(
     // `calculateEnergyUsage` halves the result of the same formula.
     let (addons, speed, cost, mut burst) =
         addon_tick(&*host, level, FURNACE, pos, nbt, FURNACE_PROFILE);
-    let (disabled, flag_moved) = redstone_gate(&*host, level, FURNACE, pos, nbt);
+    // Slice 37: the redstone gate reads the extended-scan entries
+    // (`writeAddons` over the scan result), as the foundry's has since
+    // slice 36 — a Control Unit offered through an extender gates
+    // here and one queued after a combi does not.
+    let quality = furnace_state(nbt, FURNACE_CAPACITY).assembly.quality;
+    let entries = furnace_entries(&*host, level, pos, quality);
+    let (disabled, flag_moved) = redstone_gate_entries(&*host, level, &entries, nbt);
     let capacity = addons.capacity(FURNACE_CAPACITY);
     let before = furnace_state(nbt, capacity);
     let before_burst = burst;
@@ -2318,7 +2516,14 @@ pub(crate) fn tick_cooler(
     }
     let (addons, speed, cost, mut burst) =
         addon_tick(&*host, level, COOLER, pos, nbt, COOLER_PROFILE);
-    let (disabled, flag_moved) = redstone_gate(&*host, level, COOLER, pos, nbt);
+    // Slice 38: the redstone gate reads the extended-scan entries
+    // (`writeAddons` over the scan result), as the furnace's has since
+    // slice 37 and the foundry's since slice 36 - a Control Unit offered
+    // through an extender gates here and one queued after a combi does
+    // not.
+    let quality = multiblock_state(nbt).quality;
+    let entries = chiller_entries(&*host, level, pos, quality);
+    let (disabled, flag_moved) = redstone_gate_entries(&*host, level, &entries, nbt);
     let capacity = addons.capacity(COOLER_CAPACITY);
     let before = cooler_state(nbt, capacity);
     let before_burst = burst;
@@ -2423,8 +2628,14 @@ pub(crate) fn tick_lava_generator(
     nbt: &mut Compound,
 ) -> bool {
     let found = connected_addons(&*host, level, LAVA, pos);
-    let addons = gathered_at(&*host, level, LAVA, pos, &found);
-    let (disabled, flag_moved) = redstone_gate(&*host, level, LAVA, pos, nbt);
+    let quality = lava_state(nbt, LAVA_CAPACITY).assembly.quality;
+    let addons = lava_gathered(&*host, level, pos, &found, quality);
+    // Slice 39: the redstone gate reads the extended-scan entries
+    // (`writeAddons` over the scan result), as the chiller's has since
+    // slice 38 - a Control Unit offered through an extender gates here
+    // and one queued after a combi does not.
+    let entries = lava_entries(&*host, level, pos, quality);
+    let (disabled, flag_moved) = redstone_gate_entries(&*host, level, &entries, nbt);
     let mut burst = burst_state(nbt).clamped(addons.burst_ticks);
     let before_burst = burst;
     let bonus = burst.bonus();
@@ -2487,6 +2698,74 @@ fn drain_tank(host: &dyn Host, tank: &mut Option<(String, i32)>, input: &FluidIn
         return;
     }
     *tank = after_draining(amount, input.amount).map(|left| (fluid, left));
+}
+
+/// One server tick of the Bio Generator: the same assembly gate as the other
+/// multiblocks, then one `oritech:bio_generator` burn from the one input slot.
+/// A loaded recipe consumes one input item immediately (`tryConsumeInput`'s
+/// `ContainerHelper.removeItem`) and its `time` becomes the burn left; each
+/// burning tick makes 64 FE until the buffer has no room for one.
+pub(crate) fn tick_bio_generator(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    nbt: &mut Compound,
+    items: &mut Vec<Option<ItemStack>>,
+) -> bool {
+    let resized = items.len() != 1;
+    if resized {
+        items.resize(1, None);
+    }
+    let (addons, speed, _cost, mut burst) = addon_tick(&*host, level, BIO, pos, nbt, BIO_PROFILE);
+    // The redstone gate and the tally both read the extended scan, as every
+    // machine has since slice 40 closed the last fitted-only gate.
+    let quality = bio_state(nbt, BIO_CAPACITY).assembly.quality;
+    let entries = bio_entries(&*host, level, pos, quality);
+    let (disabled, flag_moved) = redstone_gate_entries(&*host, level, &entries, nbt);
+    let efficiency = efficiency_multiplier(&addons, burst.bonus());
+    // `UpgradableGeneratorBlockEntity.calculateEnergyUsage` is
+    // `energyPerTick * (1 / speedMultiplier)` - the generator override does not
+    // fold in the efficiency multiplier (that one only lengthens the burn).
+    let output = generator_output(BIO_ENERGY_PER_TICK, speed, 1.0);
+    let capacity = addons.capacity(BIO_CAPACITY);
+    let before = bio_state(nbt, capacity);
+    let before_burst = burst;
+    let mut saved = before.clone();
+    recheck_cores(&*host, level, pos, &mut saved.assembly);
+    let mut produced = 0;
+    if saved.assembly.assembled && !disabled {
+        // `UpgradableGeneratorBlockEntity.serverTick`: `tryConsumeInput` runs
+        // only while no burn is left and the buffer has room for one tick; the
+        // recipe comes from the input slot and one item leaves it at load time.
+        if saved.machine.wants_recipe_for(output) {
+            let recipe = items
+                .first()
+                .and_then(Option::as_ref)
+                .and_then(|stack| find_biogen(&*host, stack));
+            if let Some(recipe) = recipe {
+                let ticks = generator_burn_ticks(recipe.time, speed, efficiency);
+                if saved.machine.load_recipe_for(ticks, &recipe.id, output) {
+                    consume_one(items, 0);
+                }
+            } else {
+                // `currentRecipe = OritechRecipe.DUMMY`: with no matching
+                // recipe there is nothing to burn, and the readout says so.
+                saved.machine.recipe.clear();
+            }
+        }
+        produced = saved.machine.tick_with(output);
+        // `outputEnergy()` runs at the end of `serverTick`, burning or not, but
+        // only while the machine is assembled.
+        if saved.machine.energy > 0 {
+            queue_push(level, pos);
+        }
+    }
+    // A generator never calls `useEnergy`, so upstream never drains its burst
+    // counter: a charged burst addon keeps a generator at 8x speed. Preserved.
+    burst.recharge(addons.burst_ticks);
+    store_bio(nbt, &saved);
+    store_burst(nbt, burst);
+    resized || flag_moved || produced > 0 || saved != before || burst != before_burst
 }
 
 /// One server tick of the Assembler: the same assembly gate as the other
@@ -2604,7 +2883,6 @@ pub(crate) fn tick_centrifuge(
     }
     let (addons, speed, cost, mut burst) =
         addon_tick(&*host, level, CENTRIFUGE, pos, nbt, CENTRIFUGE_PROFILE);
-    let (disabled, flag_moved) = redstone_gate(&*host, level, CENTRIFUGE, pos, nbt);
     // `hasFluidAddon`: a Fluid Addon (or a combi the scan reached whose
     // stored tally carries fluid, `getAdditionalStatFromAddon` :160-164) in
     // a machine's own slot switches `getOwnRecipeType()` to the fluid table.
@@ -2612,8 +2890,12 @@ pub(crate) fn tick_centrifuge(
     // Slice 31: the switch reads the extended-scan entries (upstream
     // calls `getAdditionalStatFromAddon` per result entry, extended
     // ones included); the combi tally still reads the fitted slot.
+    // Slice 35: the redstone gate reads the same entries (`writeAddons`
+    // over the scan result), so a Control Unit offered through an
+    // extender gates here and one queued after a combi does not.
     let quality = centrifuge_state(nbt, CENTRIFUGE_CAPACITY).assembly.quality;
     let entries = centrifuge_entries(&*host, level, pos, quality);
+    let (disabled, flag_moved) = redstone_gate_entries(&*host, level, &entries, nbt);
     let entry_ids: Vec<&'static str> = entries.iter().map(|entry| entry.1).collect();
     let fluid_addon = centrifuge_fluid_switch(
         &entry_ids,
@@ -2808,6 +3090,9 @@ fn push_plan(block: &str) -> Option<(i32, Vec<EnergyTarget>)> {
                 .collect(),
         )),
         LAVA => Some((LAVA_MAX_EXTRACT, lava_output_targets().to_vec())),
+        // `BioGeneratorEntity.getOutputTargets`: the lava generator's ten
+        // positions, and the same 512 FE one call may take (`bioGeneratorData`).
+        BIO => Some((BIO_MAX_EXTRACT, bio_output_targets().to_vec())),
         _ => None,
     }
 }
@@ -2907,6 +3192,9 @@ static SMELTING_RECIPES: Mutex<Option<Vec<Resolved<SmeltingRecipe>>>> = Mutex::n
 /// generator's.
 static COOLER_RECIPES: Mutex<Option<Vec<CoolerRecipe>>> = Mutex::new(None);
 static LAVA_RECIPES: Mutex<Option<Vec<LavaGenRecipe>>> = Mutex::new(None);
+/// The bio generator's table: one resolved ingredient each, like the
+/// pulverizer's (its `rawbio` file names `#oritech:biomatter`).
+static BIOGEN_RECIPES: Mutex<Option<Vec<Resolved<BioGenRecipe>>>> = Mutex::new(None);
 /// The assembler's recipes keep *four* resolved ingredients each, so they have
 /// their own cache entry shape: [`cached_recipe`] resolves exactly one.
 static ASSEMBLER_RECIPES: Mutex<Option<Vec<MultiResolved<AssemblerRecipe>>>> = Mutex::new(None);
@@ -3101,6 +3389,24 @@ fn find_lavagen(host: &dyn Host, fluid: &str, amount: i32) -> Option<LavaGenReci
             })
         })
         .cloned()
+}
+
+/// The bio generator recipe an input starts, if one matches: the pin's
+/// `oritech:bio_generator` table, parsed by [`crate::runtime`] and matched by
+/// the engine's own ingredient test (the `#oritech:biomatter` tag resolves to
+/// the vanilla plant items this package ships).
+fn find_biogen(host: &dyn Host, input: &ItemStack) -> Option<BioGenRecipe> {
+    cached_recipe(
+        &BIOGEN_RECIPES,
+        host,
+        BIO_RECIPE,
+        |id, json| {
+            let recipe = BioGenRecipe::parse(id, json).ok()?;
+            let ingredient = recipe.ingredient.to_string();
+            Some((recipe, ingredient))
+        },
+        input,
+    )
 }
 
 /// One of the centrifuge's two recipe tables, parsed and with its ingredient
@@ -3602,7 +3908,13 @@ pub(crate) fn tick_foundry(
     }
     let (addons, speed, cost, mut burst) =
         addon_tick(&*host, level, FOUNDRY, pos, nbt, FOUNDRY_PROFILE);
-    let (disabled, flag_moved) = redstone_gate(&*host, level, FOUNDRY, pos, nbt);
+    // Slice 36: the redstone gate reads the extended-scan entries
+    // (`writeAddons` over the scan result), as the centrifuge's has
+    // since slice 35 — a Control Unit offered through an extender
+    // gates here and one queued after a combi does not.
+    let quality = foundry_state(nbt, FOUNDRY_CAPACITY).assembly.quality;
+    let entries = foundry_entries(&*host, level, pos, quality);
+    let (disabled, flag_moved) = redstone_gate_entries(&*host, level, &entries, nbt);
     let capacity = addons.capacity(FOUNDRY_CAPACITY);
     let before = foundry_state(nbt, capacity);
     let before_burst = burst;
@@ -3838,18 +4150,26 @@ pub(crate) fn tick_deep_drill(
 /// `RedstoneAddonBlock.java:54-64`) disables it (`serverTick`, `:161`). Like
 /// slice 6's gate this is re-derived from the live signal every tick, so a
 /// removed signal releases the arm at the next tick (deviation 2 there).
-fn laser_arm_disabled(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> bool {
+/// Slice 40: the addon membership is the arm's extended-scan entries, not the
+/// fitted base slot (`writeAddons` is fed the `getAllAddons` result,
+/// `MachineAddonController.java:273-288`), so a Control Unit offered through an
+/// Extender gates exactly like one in the slot; the signal is read at each
+/// redstone entry's own position.
+fn laser_arm_disabled(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    entries: &[([i32; 3], &'static str)],
+) -> bool {
     let direct = level.has_neighbor_signal(host, pos);
-    let mut connected = false;
+    let ids: Vec<&'static str> = entries.iter().map(|entry| entry.1).collect();
     let mut powered = false;
-    for offset in addon_slots(LASER_ARM).iter().take(MAX_ADDON_SLOTS) {
-        let at = offset_pos(pos, *offset);
-        if block_at(host, level, at).as_deref() == Some(REDSTONE_ADDON) {
-            connected = true;
-            powered |= level.has_neighbor_signal(host, at);
+    for (at, id) in entries {
+        if *id == REDSTONE_ADDON {
+            powered |= level.has_neighbor_signal(host, *at);
         }
     }
-    laser_redstone_disables(direct, connected, powered)
+    laser_redstone_disables(direct, gate_connected(&ids), powered)
 }
 
 /// [`fire_lasers`]; this tick only decides that one is due.
@@ -3867,10 +4187,10 @@ pub(crate) fn tick_laser_arm(
     let before = laser_arm_state(nbt, LASER_ARM_CAPACITY);
     let mut saved = before.clone();
     recheck_cores(&*host, level, pos, &mut saved.assembly);
-    let found = connected_addons(&*host, level, LASER_ARM, pos);
-    let addons = gathered_at(&*host, level, LASER_ARM, pos, &found);
+    let entries = laser_entries(&*host, level, pos, saved.assembly.quality);
+    let addons = laser_gathered(&*host, level, pos, saved.assembly.quality);
     let firing = laser_firing_energy(addons.speed);
-    saved.redstone_disabled = laser_arm_disabled(&*host, level, pos);
+    saved.redstone_disabled = laser_arm_disabled(&*host, level, pos, &entries);
     // `serverTick` (`LaserArmBlockEntity.java:157-171`): an unassembled arm
     // returns, a redstone-disabled one holds (`:161`), and an assembled one
     // fires only with one firing's worth stored — 192 under a speed addon.
@@ -3879,7 +4199,8 @@ pub(crate) fn tick_laser_arm(
     // targets instead of firing at its aim, so it queues unfired-at-nothing too.
     if saved.assembly.assembled
         && !saved.redstone_disabled
-        && (saved.target.is_some() || hunter_addons(&found) > 0)
+        && (saved.target.is_some()
+            || hunter_addons(&entries.iter().map(|entry| entry.1).collect::<Vec<_>>()) > 0)
         && saved.energy >= firing
     {
         queue_laser(level, pos);
@@ -4639,16 +4960,18 @@ fn fire_lasers(host: &mut dyn ServerHost, level: LevelRef, arms: Vec<[i32; 3]>) 
             continue;
         }
         // Re-derived here as well as in the arm's tick: a signal that landed
-        // after the firing queued must not be spent on.
-        if laser_arm_disabled(&*host, level, pos) {
+        // after the firing queued must not be spent on. The membership is the
+        // same extended scan the tick gated over (slice 40).
+        let entries = laser_entries(&*host, level, pos, saved.assembly.quality);
+        if laser_arm_disabled(&*host, level, pos, &entries) {
             continue;
         }
-        let found = connected_addons(&*host, level, LASER_ARM, pos);
-        let addons = gathered_at(&*host, level, LASER_ARM, pos, &found);
+        let addons = laser_gathered(&*host, level, pos, saved.assembly.quality);
         let firing = laser_firing_energy(addons.speed);
         // `serverTick` (`:162-163`): a hunter addon makes the arm fire at
         // living targets instead of its aimed block, aim or no aim.
-        let hunters = hunter_addons(&found);
+        let entry_ids: Vec<&'static str> = entries.iter().map(|entry| entry.1).collect();
+        let hunters = hunter_addons(&entry_ids);
         if hunters > 0 {
             fire_hunter(host, level, &entity, &mut saved, pos, &addons, hunters);
             continue;
@@ -4676,14 +4999,15 @@ fn fire_lasers(host: &mut dyn ServerHost, level: LevelRef, arms: Vec<[i32; 3]>) 
         // replaces the plain fitted counts in all four at once; the arm's
         // single slot makes the combi the first and only addon by
         // construction.
-        let combi = found
-            .contains(&Some(COMBI_ADDON))
-            .then(|| combi_data_at(host, level, pos));
+        let combi = entries
+            .iter()
+            .find(|entry| entry.1 == COMBI_ADDON)
+            .map(|entry| combi_data_at_pos(&*host, level, entry.0));
         let counters = laser_counters(
-            addon_count(&found, QUARRY_ADDON),
-            addon_count(&found, YIELD_ADDON),
-            found.contains(&Some(CROP_FILTER_ADDON)),
-            found.contains(&Some(SILK_ADDON)),
+            addon_count(&entry_ids, QUARRY_ADDON),
+            addon_count(&entry_ids, YIELD_ADDON),
+            entry_ids.contains(&CROP_FILTER_ADDON),
+            entry_ids.contains(&SILK_ADDON),
             combi.as_ref(),
         );
         let crop_filter = counters.crop_filter;
@@ -5129,6 +5453,26 @@ pub(crate) fn right_click(host: HostSide<'_>, event: &mut RightClickBlockEvent<'
         );
         return Flow::Cancel;
     }
+    if name == BIO {
+        // The bio generator's one input slot takes any item one of its loaded
+        // recipes names; `findLowestMatchingSlot` over one slot is that slot.
+        let held_id = held.item().id(&*server);
+        if find_biogen(&*server, &held).is_none() {
+            let message = format!("{held_id} is not an ingredient of a bio generating recipe");
+            say(server, click.player, &message);
+            return Flow::Cancel;
+        }
+        insert_held(
+            server,
+            level,
+            pos,
+            click.player,
+            click.hand,
+            &held,
+            INPUT_SLOT,
+        );
+        return Flow::Cancel;
+    }
     if name == ATOMIC {
         // The Atomic Forge's three inputs take any item one of its loaded
         // recipes names; `findLowestMatchingSlot` picks the first open one.
@@ -5252,6 +5596,8 @@ fn core_offsets_for(block: &str) -> Option<&'static [[i32; 3]]> {
         FURNACE => Some(&[CORE_OFFSET]),
         COOLER => Some(&[COOLER_CORE_OFFSET]),
         LAVA => Some(&[LAVA_CORE_OFFSET]),
+        // `BioGeneratorEntity.getCorePositions`: one core above.
+        BIO => Some(&[BIO_CORE_OFFSET]),
         ASSEMBLER => Some(&ASSEMBLER_CORE_OFFSETS),
         CENTRIFUGE => Some(&[CENTRIFUGE_CORE_OFFSET]),
         FOUNDRY => Some(&FOUNDRY_CORE_OFFSETS),
@@ -5632,7 +5978,7 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                     burst,
                     addons.burst_ticks,
                     redstone_state(&nbt),
-                    found.contains(&Some(REDSTONE_ADDON)),
+                    gate_connected(&entry_ids),
                 ),
                 time,
             ))
@@ -5661,14 +6007,17 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                     burst,
                     addons.burst_ticks,
                     redstone_state(&nbt),
-                    found.contains(&Some(REDSTONE_ADDON)),
+                    gate_connected(&entry_ids),
                 ),
                 time,
             ))
         }
         LAVA => {
             let found = connected_addons(&*host, level, LAVA, pos);
-            let addons = gathered_at(&*host, level, LAVA, pos, &found);
+            let quality = multiblock_state(&nbt).quality;
+            let addons = lava_gathered(&*host, level, pos, &found, quality);
+            let entries = lava_entries(&*host, level, pos, quality);
+            let entry_ids: Vec<&'static str> = entries.iter().map(|entry| entry.1).collect();
             let burst = burst_state(&nbt).clamped(addons.burst_ticks);
             let capacity = addons.capacity(LAVA_CAPACITY);
             let saved = lava_state(&nbt, capacity);
@@ -5680,7 +6029,42 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                     core: core.as_ref().map(|(id, quality)| (id.as_str(), *quality)),
                 },
                 capacity,
-                &AddonView::of(&found, burst, addons.burst_ticks, redstone_state(&nbt)),
+                &AddonView::of_connected(
+                    &entry_ids,
+                    burst,
+                    addons.burst_ticks,
+                    redstone_state(&nbt),
+                    gate_connected(&entry_ids),
+                ),
+                time,
+            ))
+        }
+        BIO => {
+            let found = connected_addons(&*host, level, BIO, pos);
+            let quality = multiblock_state(&nbt).quality;
+            let addons = bio_gathered(&*host, level, pos, &found, quality);
+            let entries = bio_entries(&*host, level, pos, quality);
+            let entry_ids: Vec<&'static str> = entries.iter().map(|entry| entry.1).collect();
+            let burst = burst_state(&nbt).clamped(addons.burst_ticks);
+            let capacity = addons.capacity(BIO_CAPACITY);
+            let saved = bio_state(&nbt, capacity);
+            let core = core_view(&*host, level, pos, &saved.assembly);
+            let input = slot(INPUT_SLOT);
+            Some(bio_line(
+                pos,
+                &BioView {
+                    saved: &saved,
+                    core: core.as_ref().map(|(id, quality)| (id.as_str(), *quality)),
+                    input: input.as_ref().map(|(id, count)| (id.as_str(), *count)),
+                },
+                capacity,
+                &AddonView::of_connected(
+                    &entry_ids,
+                    burst,
+                    addons.burst_ticks,
+                    redstone_state(&nbt),
+                    gate_connected(&entry_ids),
+                ),
                 time,
             ))
         }
@@ -5753,7 +6137,7 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                     burst,
                     addons.burst_ticks,
                     redstone_state(&nbt),
-                    found.contains(&Some(REDSTONE_ADDON)),
+                    gate_connected(&entry_ids),
                 ),
                 time,
             ))
@@ -5788,7 +6172,7 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                     burst,
                     addons.burst_ticks,
                     redstone_state(&nbt),
-                    found.contains(&Some(REDSTONE_ADDON)),
+                    gate_connected(&entry_ids),
                 ),
                 time,
             ))
@@ -5885,6 +6269,8 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
             let saved = laser_arm_state(&nbt, LASER_ARM_CAPACITY);
             let core = core_view(&*host, level, pos, &saved.assembly);
             let slots: [Option<(String, u32)>; LASER_ARM_SLOTS] = std::array::from_fn(slot);
+            let entries = laser_entries(&*host, level, pos, saved.assembly.quality);
+            let entry_ids: Vec<&'static str> = entries.iter().map(|entry| entry.1).collect();
             Some(laser_line(
                 pos,
                 &LaserArmView {
@@ -5898,9 +6284,16 @@ pub(crate) fn info_line(host: &mut dyn ServerHost, pos: [i32; 3]) -> Option<Stri
                         .unwrap_or([None; LASER_ARM_SLOTS]),
                 },
                 LASER_ARM_CAPACITY,
-                &AddonView::of_laser(
-                    &connected_addons(&*host, level, LASER_ARM, pos),
+                &AddonView::of_connected(
+                    &entry_ids,
+                    Burst::default(),
+                    0,
                     saved.redstone_disabled,
+                    // The arm's own neighbour signal disables it without any
+                    // addon (`LaserArmBlock.neighborChanged`), so the saved flag
+                    // claims the field too; the scanned membership covers a
+                    // Control Unit offered through an Extender.
+                    saved.redstone_disabled || gate_connected(&entry_ids),
                 ),
                 time,
             ))
@@ -5952,6 +6345,7 @@ pub(crate) fn set_energy(host: &mut dyn ServerHost, pos: [i32; 3], amount: i32) 
         FURNACE => addons.capacity(FURNACE_CAPACITY),
         COOLER => addons.capacity(COOLER_CAPACITY),
         LAVA => addons.capacity(LAVA_CAPACITY),
+        BIO => addons.capacity(BIO_CAPACITY),
         ASSEMBLER => addons.capacity(ASSEMBLER_CAPACITY),
         CENTRIFUGE => addons.capacity(CENTRIFUGE_CAPACITY),
         FOUNDRY => addons.capacity(FOUNDRY_CAPACITY),
@@ -6279,14 +6673,14 @@ pub(crate) fn carry_combi_loot(level: &dyn LevelHost, event: &mut BlockDropsEven
 
 /// The tally stored in the combi fitted in the arm's slot, for
 /// `laser_counters` (`CombiAddonEntity` getters, `:67-90`).
-fn combi_data_at(host: &mut dyn ServerHost, level: LevelRef, arm: [i32; 3]) -> ShrunkAddonData {
-    let Some(offset) = addon_slots(LASER_ARM).first() else {
+/// The combi tally stored at an absolute position (slice 33: the entry
+/// may now be a neighbour reached through an extender, not only the
+/// arm's base slot).
+fn combi_data_at_pos(host: &dyn Host, level: LevelRef, at: [i32; 3]) -> ShrunkAddonData {
+    let Some(entity) = host.block_entity(level, at) else {
         return ShrunkAddonData::default();
     };
-    let Some(entity) = host.block_entity(level, offset_pos(arm, *offset)) else {
-        return ShrunkAddonData::default();
-    };
-    let Some(nbt) = entity.data(&*host) else {
+    let Some(nbt) = entity.data(host) else {
         return ShrunkAddonData::default();
     };
     shrunk_from_saved(&nbt)
@@ -7034,6 +7428,41 @@ pub(crate) fn lava_line(
                 .map(|(fluid, amount)| (fluid.as_str(), *amount)),
             LAVA_TANK,
         ),
+        addons.text(),
+    )
+}
+
+/// The bio generator's line: the assembly first, then the burn and the one
+/// input slot.
+pub(crate) fn bio_line(
+    pos: [i32; 3],
+    view: &BioView<'_>,
+    capacity: i32,
+    addons: &AddonView,
+    t: i64,
+) -> String {
+    let saved = view.saved;
+    let (core, quality) = view
+        .core
+        .map_or(("empty", 0), |(id, quality)| (id, quality));
+    let recipe = if saved.machine.recipe.is_empty() {
+        "none"
+    } else {
+        saved.machine.recipe.as_str()
+    };
+    format!(
+        "Bio Generator at {pos:?}: {}/{} FE, assembled {} core {core} quality {quality}, \
+         burning {}/{} ticks recipe {recipe}, input {}, {}, t={t}",
+        saved.machine.energy,
+        capacity,
+        if saved.assembly.assembled {
+            "yes"
+        } else {
+            "no"
+        },
+        saved.machine.progress.max(0),
+        saved.machine.max_burn,
+        slot_text(view.input),
         addons.text(),
     )
 }
@@ -8115,8 +8544,8 @@ mod tests {
         let recipes = engine_recipes();
         assert_eq!(
             recipes.len(),
-            23,
-            "the port carries twenty-one crafting recipes and two smelting recipes: {} found ({:?})",
+            49,
+            "the port carries thirty-one crafting recipes and eighteen smelting recipes: {} found ({:?})",
             recipes.len(),
             recipes.iter().map(|(path, _)| path).collect::<Vec<_>>()
         );
@@ -8564,8 +8993,8 @@ mod tests {
             .collect();
         assert_eq!(
             recipes.len(),
-            2,
-            "the slice carries the carbon and the clay file: {} found ({:?})",
+            12,
+            "the slice carries the carbon, the clay, the five clump and the five fluid clump files: {} found ({:?})",
             recipes.len(),
             recipes.iter().map(|(path, _)| path).collect::<Vec<_>>()
         );
@@ -8626,6 +9055,46 @@ mod tests {
             clay["results"][0],
             json(r#"{"count": 1, "id": "minecraft:clay"}"#),
             "{path}: one clay"
+        );
+        // Slice 43: the clump branch - the tag ingredient and the gem + small
+        // dust pair, the file phase GA runs.
+        let (path, clump) = recipes
+            .iter()
+            .find(|(path, _)| path == "centrifuge/clump/iron.json")
+            .expect("the jar's iron clump file is carried");
+        assert_eq!(clump["time"], 100, "{path}: the jar's time");
+        assert_eq!(
+            clump["ingredients"][0], "#c:clumps/iron",
+            "{path}: the clump tag, resolved by the carried c:clumps/iron file"
+        );
+        assert_eq!(
+            clump["results"],
+            json(
+                r#"[{"count": 1, "id": "oritech:iron_gem"},
+                    {"count": 3, "id": "oritech:small_nickel_dust"}]"#
+            ),
+            "{path}: the gem and three small nickel dust"
+        );
+        // Slice 45: the fluid table's clump branch - water at the bucket
+        // default, the clump tag and two gems.
+        let (path, fluid_clump) = recipes
+            .iter()
+            .find(|(path, _)| path == "centrifuge/fluid/clump/iron.json")
+            .expect("the jar's iron fluid clump file is carried");
+        assert_eq!(fluid_clump["time"], 150, "{path}: the jar's time");
+        assert_eq!(
+            fluid_clump["fluidInput"],
+            json(r#"{"fluid": "minecraft:water"}"#),
+            "{path}: water with no amount (the bucket default)"
+        );
+        assert_eq!(
+            fluid_clump["ingredients"][0], "#c:clumps/iron",
+            "{path}: the clump tag, resolved by the carried c:clumps/iron file"
+        );
+        assert_eq!(
+            fluid_clump["results"],
+            json(r#"[{"count": 2, "id": "oritech:iron_gem"}]"#),
+            "{path}: two iron gems"
         );
     }
 
@@ -9046,8 +9515,8 @@ mod tests {
             .collect();
         assert_eq!(
             recipes.len(),
-            4,
-            "the slice carries four foundry alloys whose result and every ingredient \
+            9,
+            "the slice carries nine foundry alloys whose result and every ingredient \
              resolve: {} found ({:?})",
             recipes.len(),
             recipes.iter().map(|(path, _)| path).collect::<Vec<_>>()
@@ -9108,6 +9577,23 @@ mod tests {
             json(r##"["#c:ingots/iron", "#c:dusts/coal"]"##),
             "{path}: the pair the tag files name"
         );
+        // The gem alloys (slice 44, `data/oritech/recipe/foundry/alloy/gem/*`):
+        // two gems of one metal -> three ingots in 80 ticks at 128 FE.
+        let (path, gem) = recipes
+            .iter()
+            .find(|(path, _)| path == "foundry/alloy/gem/iron.json")
+            .expect("the iron gem alloy is carried");
+        assert_eq!(gem["time"], 80, "{path}: the jar's time");
+        assert_eq!(
+            gem["results"][0],
+            json(r#"{"count": 3, "id": "minecraft:iron_ingot"}"#),
+            "{path}: three iron ingots"
+        );
+        assert_eq!(
+            gem["ingredients"],
+            json(r#"["oritech:iron_gem", "oritech:iron_gem"]"#),
+            "{path}: two iron gems"
+        );
     }
 
     #[test]
@@ -9130,6 +9616,7 @@ mod tests {
             ATOMIC_RECIPE,
             REFINERY_RECIPE,
             DEEP_DRILL_RECIPE,
+            BIO_RECIPE,
         ];
         for (path, recipe) in carried_recipes() {
             let kind = recipe["type"].as_str().unwrap_or_default();
@@ -9160,6 +9647,7 @@ mod tests {
             "ATOMIC_RECIPE",
             "REFINERY_RECIPE",
             "DEEP_DRILL_RECIPE",
+            "BIO_RECIPE",
         ];
         for constant in constants {
             let call = format!("register_recipe_type(support::{constant})");
@@ -9316,8 +9804,8 @@ mod tests {
             .collect();
         assert_eq!(
             recipes.len(),
-            17,
-            "seventeen grinder files resolve here: {:?}",
+            27,
+            "twenty-seven grinder files resolve here: {:?}",
             recipes.iter().map(|(path, _)| path).collect::<Vec<_>>()
         );
         for (path, recipe) in &recipes {
@@ -9356,6 +9844,48 @@ mod tests {
                 r#"[{"count":2,"id":"minecraft:raw_iron"},{"count":1,"id":"oritech:raw_nickel"}]"#
             )
         );
+        // Slice 47: the five dust files - each metal's `c:ingots` tag into one
+        // dust, 40 ticks. The platinum file is the headline (slice 46's tag).
+        for metal in ["iron", "copper", "gold", "nickel", "platinum"] {
+            let path = format!("grinder/dust/{metal}.json");
+            let (_, dust) = recipes
+                .iter()
+                .find(|(carried, _)| *carried == path)
+                .unwrap_or_else(|| panic!("{path} is carried"));
+            assert_eq!(dust["time"], json("40"), "{path}: the jar's time");
+            assert_eq!(
+                dust["ingredients"],
+                json(&format!(r##"["#c:ingots/{metal}"]"##)),
+                "{path}: the metal's ingot tag"
+            );
+            assert_eq!(
+                dust["results"],
+                json(&format!(r#"[{{"count":1,"id":"oritech:{metal}_dust"}}]"#)),
+                "{path}: one dust"
+            );
+        }
+        // Slice 48: the five small-dust files - each metal's `c:nuggets` tag into
+        // one small dust, 40 ticks.
+        for metal in ["iron", "copper", "gold", "nickel", "platinum"] {
+            let path = format!("grinder/smalldust/{metal}.json");
+            let (_, small) = recipes
+                .iter()
+                .find(|(carried, _)| *carried == path)
+                .unwrap_or_else(|| panic!("{path} is carried"));
+            assert_eq!(small["time"], json("40"), "{path}: the jar's time");
+            assert_eq!(
+                small["ingredients"],
+                json(&format!(r##"["#c:nuggets/{metal}"]"##)),
+                "{path}: the metal's nugget tag"
+            );
+            assert_eq!(
+                small["results"],
+                json(&format!(
+                    r#"[{{"count":1,"id":"oritech:small_{metal}_dust"}}]"#
+                )),
+                "{path}: one small dust"
+            );
+        }
     }
 
     #[test]
@@ -9697,17 +10227,17 @@ mod tests {
 
     #[test]
     fn the_laser_view_prints_its_gate_when_disabled_or_a_control_unit_is_connected() {
-        let speed = AddonView::of_laser(&[Some(SPEED_ADDON)], true);
+        let speed = AddonView::of_connected(&[SPEED_ADDON], Burst::default(), 0, true, true);
         assert_eq!(speed.text(), "addons speed redstone disabled");
-        let direct = AddonView::of_laser(&[None], true);
+        let direct = AddonView::of_connected(&[], Burst::default(), 0, true, true);
         assert_eq!(
             direct.text(),
             "addons none redstone disabled",
             "a direct signal disables with no addon connected"
         );
-        let calm = AddonView::of_laser(&[Some(REDSTONE_ADDON)], false);
+        let calm = AddonView::of_connected(&[REDSTONE_ADDON], Burst::default(), 0, false, true);
         assert_eq!(calm.text(), "addons redstone redstone enabled");
-        let plain = AddonView::of_laser(&[None], false);
+        let plain = AddonView::of_connected(&[], Burst::default(), 0, false, false);
         assert_eq!(plain.text(), "addons none");
     }
 
@@ -9715,14 +10245,11 @@ mod tests {
     fn the_hunter_count_reads_the_connected_hunter_addons() {
         // `getAdditionalStatFromAddon` (`LaserArmBlockEntity.java:488-489`):
         // one count per connected Hunter Addon block.
-        assert_eq!(hunter_addons(&[None]), 0);
-        assert_eq!(hunter_addons(&[Some(HUNTER_ADDON)]), 1);
+        assert_eq!(hunter_addons(&[]), 0);
+        assert_eq!(hunter_addons(&[HUNTER_ADDON]), 1);
+        assert_eq!(hunter_addons(&[HUNTER_ADDON, SPEED_ADDON, HUNTER_ADDON]), 2);
         assert_eq!(
-            hunter_addons(&[Some(HUNTER_ADDON), Some(SPEED_ADDON), Some(HUNTER_ADDON)]),
-            2
-        );
-        assert_eq!(
-            AddonView::of_laser(&[Some(HUNTER_ADDON)], false).text(),
+            AddonView::of_connected(&[HUNTER_ADDON], Burst::default(), 0, false, false).text(),
             "addons hunter"
         );
     }
@@ -9731,30 +10258,24 @@ mod tests {
     fn the_special_addon_counts_read_the_connected_blocks() {
         // `getAdditionalStatFromAddon` (`LaserArmBlockEntity.java:486-495`):
         // one count per connected block of each special kind.
-        assert_eq!(addon_count(&[None], QUARRY_ADDON), 0);
-        assert_eq!(addon_count(&[Some(QUARRY_ADDON)], QUARRY_ADDON), 1);
+        assert_eq!(addon_count(&[], QUARRY_ADDON), 0);
+        assert_eq!(addon_count(&[QUARRY_ADDON], QUARRY_ADDON), 1);
         assert_eq!(
-            addon_count(
-                &[Some(YIELD_ADDON), Some(SPEED_ADDON), Some(YIELD_ADDON)],
-                YIELD_ADDON
-            ),
+            addon_count(&[YIELD_ADDON, SPEED_ADDON, YIELD_ADDON], YIELD_ADDON),
             2
         );
-        assert_eq!(addon_count(&[Some(SILK_ADDON)], SILK_ADDON), 1);
+        assert_eq!(addon_count(&[SILK_ADDON], SILK_ADDON), 1);
+        assert_eq!(addon_count(&[CROP_FILTER_ADDON], CROP_FILTER_ADDON), 1);
         assert_eq!(
-            addon_count(&[Some(CROP_FILTER_ADDON)], CROP_FILTER_ADDON),
-            1
-        );
-        assert_eq!(
-            AddonView::of_laser(&[Some(QUARRY_ADDON)], false).text(),
+            AddonView::of_connected(&[QUARRY_ADDON], Burst::default(), 0, false, false).text(),
             "addons quarry"
         );
         assert_eq!(
-            AddonView::of_laser(&[Some(SILK_ADDON)], false).text(),
+            AddonView::of_connected(&[SILK_ADDON], Burst::default(), 0, false, false).text(),
             "addons silk"
         );
         assert_eq!(
-            AddonView::of_laser(&[Some(COMBI_ADDON)], false).text(),
+            AddonView::of_connected(&[COMBI_ADDON], Burst::default(), 0, false, false).text(),
             "addons combi"
         );
     }

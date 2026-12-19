@@ -1,0 +1,12 @@
+{
+  "category": "misc",
+  "cookingtime": 200,
+  "experience": 1.0,
+  "group": "oritech",
+  "ingredient": "oritech:iron_gem",
+  "result": {
+    "count": 1,
+    "id": "minecraft:iron_ingot"
+  },
+  "type": "minecraft:smelting"
+}

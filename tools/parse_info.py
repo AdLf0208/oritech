@@ -137,6 +137,16 @@ LAVA = re.compile(
     r"tank (?P<TANK_FLUID>\S+) (?P<TANK_AMOUNT>-?\d+)/(?P<TANK_CAP>\d+) mB, " + ADDON_FIELD
 )
 
+# Slice 41: the bio generator's line carries the assembly, the burn with its
+# recipe and the one input slot (the generator's own `BURN`/`MAXBURN`).
+BIO = re.compile(
+    r"^Bio Generator at \[(?P<POS>[^\]]+)\]: "
+    r"(?P<ENERGY>\d+)/(?P<CAPACITY>\d+) FE, "
+    r"assembled (?P<ASSEMBLED>yes|no) core (?P<CORE>.+?) quality (?P<QUALITY>-?\d+), "
+    r"burning (?P<BURN>-?\d+)/(?P<MAXBURN>\d+) ticks recipe (?P<RECIPE>.+?), "
+    r"input (?P<INPUT>.+?), " + ADDON_FIELD
+)
+
 # Slice 8: the assembler's line. Its `core` field is the three cores' ids joined
 # with `+` (the group is non-greedy, so the ` quality ` that follows is the end),
 # and its four input slots are `in0`–`in3`.
@@ -254,6 +264,7 @@ def main(argv: list[str]) -> int:
         ("furnace", FURNACE),
         ("cooler", COOLER),
         ("lava", LAVA),
+        ("bio", BIO),
         ("assembler", ASSEMBLER),
         ("centrifuge", CENTRIFUGE),
         ("foundry", FOUNDRY),

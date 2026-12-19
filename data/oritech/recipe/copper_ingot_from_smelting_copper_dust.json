@@ -1,0 +1,12 @@
+{
+  "category": "misc",
+  "cookingtime": 200,
+  "experience": 1.0,
+  "group": "oritech",
+  "ingredient": "oritech:copper_dust",
+  "result": {
+    "count": 1,
+    "id": "minecraft:copper_ingot"
+  },
+  "type": "minecraft:smelting"
+}

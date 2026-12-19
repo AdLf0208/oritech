@@ -1,0 +1,19 @@
+{
+  "category": "misc",
+  "ingredients": [
+    "oritech:small_copper_clump",
+    "oritech:small_copper_clump",
+    "oritech:small_copper_clump",
+    "oritech:small_copper_clump",
+    "oritech:small_copper_clump",
+    "oritech:small_copper_clump",
+    "oritech:small_copper_clump",
+    "oritech:small_copper_clump",
+    "oritech:small_copper_clump"
+  ],
+  "result": {
+    "count": 1,
+    "id": "oritech:copper_clump"
+  },
+  "type": "minecraft:crafting_shapeless"
+}

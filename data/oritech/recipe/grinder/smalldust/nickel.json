@@ -1,0 +1,13 @@
+{
+  "ingredients": [
+    "#c:nuggets/nickel"
+  ],
+  "results": [
+    {
+      "count": 1,
+      "id": "oritech:small_nickel_dust"
+    }
+  ],
+  "time": 40,
+  "type": "oritech:grinder"
+}
