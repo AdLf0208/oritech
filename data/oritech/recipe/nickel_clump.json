@@ -1,0 +1,19 @@
+{
+  "category": "misc",
+  "ingredients": [
+    "oritech:small_nickel_clump",
+    "oritech:small_nickel_clump",
+    "oritech:small_nickel_clump",
+    "oritech:small_nickel_clump",
+    "oritech:small_nickel_clump",
+    "oritech:small_nickel_clump",
+    "oritech:small_nickel_clump",
+    "oritech:small_nickel_clump",
+    "oritech:small_nickel_clump"
+  ],
+  "result": {
+    "count": 1,
+    "id": "oritech:nickel_clump"
+  },
+  "type": "minecraft:crafting_shapeless"
+}

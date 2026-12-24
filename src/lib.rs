@@ -61,6 +61,10 @@ impl Hooks for Mod {
         // reason (and the same startup failure without it).
         registrar.register_recipe_type(support::LAVA_RECIPE);
         registrar.register_raw_recipe_serializer(support::LAVA_RECIPE, support::LAVA_RECIPE);
+        // The bio generator's carried recipe names `oritech:bio_generator`, with
+        // the same reason (and the same startup failure without it).
+        registrar.register_recipe_type(support::BIO_RECIPE);
+        registrar.register_raw_recipe_serializer(support::BIO_RECIPE, support::BIO_RECIPE);
         // The assembler's five carried recipes name `oritech:assembler`, with four ingredients
         // each and one result; the port reads them with its own parser for the same reason.
         registrar.register_recipe_type(support::ASSEMBLER_RECIPE);
@@ -122,6 +126,18 @@ impl Hooks for Mod {
         // first keeps the two registrar borrows apart.
         let designator = registrar.item_key(support::TARGET_DESIGNATOR);
         registrar.item_part(designator, DesignatorPart);
+        // Slice 56: the exo chestplate's FE buffer as its item energy
+        // capability (`Capabilities.Energy.ITEM`), so the hunter arm - and any
+        // charger - reaches the same `oritech:energy` component.
+        registrar.item_capability(
+            &mod_api::ITEM_ENERGY,
+            support::EXO_CHESTPLATE,
+            |_host, place| support::exo_chestplate_energy(place.clone()),
+        );
+        // Slice 58: the chestplate's own inventory tick hands a worn pack's FE
+        // to the other carried energy items.
+        let chestplate = registrar.item_key(support::EXO_CHESTPLATE);
+        registrar.item_part(chestplate, ExoChestplatePart);
         // `block_drops` has no game host to name an item with, so the combi
         // item the loot tally may be written on is resolved here.
         let combi_item = registrar.item_key(crate::runtime::COMBI_ADDON);
@@ -132,6 +148,7 @@ impl Hooks for Mod {
             support::FURNACE,
             support::COOLER,
             support::LAVA,
+            support::BIO,
             support::ASSEMBLER,
             support::CENTRIFUGE,
             support::FOUNDRY,
@@ -172,6 +189,10 @@ impl Hooks for Mod {
         let lava = registrar
             .block_entity_type(support::LAVA_TYPE)
             .blocks(&[support::LAVA])
+            .build();
+        let bio = registrar
+            .block_entity_type(support::BIO_TYPE)
+            .blocks(&[support::BIO])
             .build();
         let assembler = registrar
             .block_entity_type(support::ASSEMBLER_TYPE)
@@ -228,6 +249,9 @@ impl Hooks for Mod {
         if let Err(error) = registrar.block_entity_part(&lava, LavaPart) {
             context.refuse(&error.to_string());
         }
+        if let Err(error) = registrar.block_entity_part(&bio, BioPart) {
+            context.refuse(&error.to_string());
+        }
         if let Err(error) = registrar.block_entity_part(&assembler, AssemblerPart) {
             context.refuse(&error.to_string());
         }
@@ -258,6 +282,14 @@ impl Hooks for Mod {
         if let Err(error) = registrar.block_entity_part(&shrinker, ShrinkerPart) {
             context.refuse(&error.to_string());
         }
+        // The Control Unit Addon's comparator source (slice 52). The addon has
+        // no block entity here, so the Part is attached to the block itself.
+        let redstone_addon = registrar.block_key(crate::runtime::REDSTONE_ADDON);
+        registrar.attach_block_part(
+            redstone_addon,
+            "analog_output",
+            std::sync::Arc::new(RedstoneAddonPart),
+        );
     }
 
     /// Register the designator's stored-position component before content
@@ -268,6 +300,9 @@ impl Hooks for Mod {
         // Slice 22: the combi's spliced tally (`ComponentContent.ADDON_DATA`),
         // read back by `support::AddonData`.
         event.types.push(support::ADDON_DATA.to_owned());
+        // Slice 56: the exo chestplate's FE, the int component its
+        // `ITEM_ENERGY` handler reads and writes.
+        event.types.push(support::EXO_CHESTPLATE_ENERGY.to_owned());
     }
 
     /// `/oritech info|energy <x> <y> <z> [amount]`: the harness controls. Upstream
@@ -303,6 +338,12 @@ impl Hooks for Mod {
         // the harness sets the same saved aim directly (notes.md, slice 16).
         event.commands.push(Command::op(
             "oritech target <pos:block_pos> <target:block_pos>",
+            2,
+        ));
+        // The Control Unit Addon's mode (and the slot the `slot` mode reads):
+        // the addon's screen upstream, an op command here (no GUI).
+        event.commands.push(Command::op(
+            "oritech mode <pos:block_pos> <mode:word> [slot:integer]",
             2,
         ));
     }
@@ -386,6 +427,28 @@ impl Hooks for Mod {
                 support::set_target(host, *pos, *target)
                     .unwrap_or_else(|| format!("{pos:?} is not a laser arm."))
             }
+            ["oritech", "mode"] => {
+                let Some(CommandArgumentValue::BlockPos(pos)) = event.command.argument("pos")
+                else {
+                    return Flow::Continue;
+                };
+                let Some(CommandArgumentValue::String(mode)) = event.command.argument("mode")
+                else {
+                    return Flow::Continue;
+                };
+                let Some(mode) = crate::runtime::RedstoneMode::parse(mode.trim()) else {
+                    let _ = host.commands().feedback(Text::literal(
+                        "oritech mode: expected power, slot, progress, active or input.",
+                    ));
+                    return Flow::Cancel;
+                };
+                let slot = match event.command.argument("slot") {
+                    Some(CommandArgumentValue::Integer(slot)) => Some(*slot),
+                    _ => None,
+                };
+                support::set_addon_mode(host, *pos, mode, slot)
+                    .unwrap_or_else(|| format!("{pos:?} is not an Oritech machine."))
+            }
             _ => return Flow::Continue,
         };
         let _ = host.commands().feedback(Text::literal(line));
@@ -407,6 +470,19 @@ impl Hooks for Mod {
     fn block_drops(&self, level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {
         support::carry_combi_loot(level, event);
         Flow::Continue
+    }
+
+    /// An entity's loot table reads an enchantment level: a hunter laser kill
+    /// lends the Yield Addon's looting level, the way upstream's fake laser
+    /// player carries a looting sword (`LaserArmBlockEntity.java:282-287`).
+    /// The pin has no weapon parameter on a hurt, so the level is supplied
+    /// where the table reads it.
+    fn enchanted_entity_loot(
+        &self,
+        _host: &mut dyn ServerHost,
+        event: &mut mod_api::EnchantedEntityLootEvent<'_>,
+    ) {
+        support::hunter_loot(event);
     }
 
     /// After a level's tick: the queued generator positions hand their FE to the
@@ -436,6 +512,7 @@ struct FurnacePart;
 struct CoolerPart;
 /// The Lava Generator's block entity.
 struct LavaPart;
+struct BioPart;
 /// The Assembler's block entity.
 struct AssemblerPart;
 /// The Centrifuge's block entity.
@@ -456,12 +533,18 @@ struct LaserArmPart;
 /// The Target Designator item: its `useOn` stores a clicked position on the
 /// stack and applies it to a clicked laser arm (slice 17).
 struct DesignatorPart;
+/// The Exo Chestplate item: its own inventory tick hands a worn pack's FE to
+/// the other carried energy items (slice 58).
+struct ExoChestplatePart;
 /// The Combi Addon's block entity: it stores the spliced tally and never
 /// ticks (`CombiAddonEntity`); the connected machine reads it each tick.
 struct CombiPart;
 /// The Addon Splicer's block entity: the four-core shrinker that spends a
 /// full 50,000,000 FE buffer on a redstone rising edge (slice 23).
 struct ShrinkerPart;
+/// The Control Unit Addon's comparator source (slice 52): it answers the
+/// strength its machine mirrored for this addon position.
+struct RedstoneAddonPart;
 
 #[mod_api::horizon_part]
 impl BlockPart for CombiPart {}
@@ -481,6 +564,30 @@ impl BlockEntityPart for CombiPart {
 
 #[mod_api::horizon_part]
 impl BlockPart for ShrinkerPart {}
+
+#[mod_api::horizon_part]
+impl BlockPart for RedstoneAddonPart {
+    /// `RedstoneAddonBlock.hasAnalogOutputSignal`: comparators ask this addon.
+    fn has_analog_output(&self, _level: &dyn LevelHost, event: &mut mod_api::HasAnalogOutputEvent) {
+        event.output = true;
+    }
+
+    /// `RedstoneAddonBlock.getAnalogOutputSignal` reads the addon block
+    /// entity's `currentOutput`; this port's addon has none, so the machine's
+    /// tick mirrors it and the Part reads the mirror.
+    fn analog_output(&self, _level: &dyn LevelHost, event: &mut mod_api::AnalogOutputEvent) {
+        event.output = support::analog_at(
+            event.dimension.key().id(),
+            [event.pos.x, event.pos.y, event.pos.z],
+        );
+    }
+
+    /// `RedstoneAddonBlock.isSignalSource`: redstone dust beside the addon
+    /// connects to it, as it does upstream.
+    fn is_signal_source(&self, _level: &dyn LevelHost, event: &mut mod_api::IsSignalSourceEvent) {
+        event.source = true;
+    }
+}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for ShrinkerPart {
@@ -516,6 +623,17 @@ impl BlockEntityPart for ShrinkerPart {
 impl ItemPart for DesignatorPart {
     fn use_on(&self, host: HostSide<'_>, event: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
         support::designator_use_on(host, event)
+    }
+}
+
+#[mod_api::horizon_part]
+impl ItemPart for ExoChestplatePart {
+    fn inventory_tick(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::InventoryTickEvent<'_>,
+    ) {
+        support::exo_distribute_tick(host, event);
     }
 }
 
@@ -683,6 +801,41 @@ impl BlockEntityPart for LavaPart {
         let pos = event.pos;
         let mut nbt = std::mem::take(&mut event.entity.nbt);
         let changed = support::tick_lava_generator(host, level, pos, &mut nbt);
+        event.entity.nbt = nbt;
+        if !changed {
+            *event.reply = BlockEntityTickReply::Unchanged;
+        }
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for BioPart {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for BioPart {
+    fn block_entity(
+        &self,
+        _level: LevelSide,
+        _event: &mut BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        Some(Compound::new())
+    }
+
+    fn block_entity_ticks(&self, _host: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    /// One server tick: the multiblock gate, then one `oritech:bio_generator`
+    /// burn from the input slot - 64 FE a tick into a 100,000 FE buffer that
+    /// only gives energy out.
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        let Some(level) = support::in_place_level(host) else {
+            return;
+        };
+        let pos = event.pos;
+        let mut nbt = std::mem::take(&mut event.entity.nbt);
+        let changed =
+            support::tick_bio_generator(host, level, pos, &mut nbt, &mut event.entity.items);
         event.entity.nbt = nbt;
         if !changed {
             *event.reply = BlockEntityTickReply::Unchanged;

@@ -66,6 +66,9 @@ FIELDS = (
     "BURST_MAX",
     "REDSTONE",
     "T",
+    # Slice 53: the laser arm's saved hunter mode (`hunterTargetMode`,
+    # `LaserArmBlockEntity.java:135`), cycled by a designator click.
+    "HUNTER",
     # Slice 23: the splicer's output tally, read from the combi stack's
     # `oritech:addon_data` component (`silk true yield 1 quarry 0 …`).
     "SILK",
@@ -135,6 +138,16 @@ LAVA = re.compile(
     r"assembled (?P<ASSEMBLED>yes|no) core (?P<CORE>.+?) quality (?P<QUALITY>-?\d+), "
     r"burning (?P<BURN>-?\d+)/(?P<MAXBURN>\d+) ticks recipe (?P<RECIPE>.+?), "
     r"tank (?P<TANK_FLUID>\S+) (?P<TANK_AMOUNT>-?\d+)/(?P<TANK_CAP>\d+) mB, " + ADDON_FIELD
+)
+
+# Slice 41: the bio generator's line carries the assembly, the burn with its
+# recipe and the one input slot (the generator's own `BURN`/`MAXBURN`).
+BIO = re.compile(
+    r"^Bio Generator at \[(?P<POS>[^\]]+)\]: "
+    r"(?P<ENERGY>\d+)/(?P<CAPACITY>\d+) FE, "
+    r"assembled (?P<ASSEMBLED>yes|no) core (?P<CORE>.+?) quality (?P<QUALITY>-?\d+), "
+    r"burning (?P<BURN>-?\d+)/(?P<MAXBURN>\d+) ticks recipe (?P<RECIPE>.+?), "
+    r"input (?P<INPUT>.+?), " + ADDON_FIELD
 )
 
 # Slice 8: the assembler's line. Its `core` field is the three cores' ids joined
@@ -214,11 +227,13 @@ DRILL = re.compile(
 
 # Slice 16: the Enderic Laser's line carries the assembly and the aimed
 # position (`target none` until aimed, else `[x, y, z]`). Slice 18 adds the
-# break progress and the three mined-item slots.
+# break progress and the three mined-item slots. Slice 53 adds the saved
+# hunter mode (`hunter hostile|neutral|all`) after the assembly.
 LASER = re.compile(
     r"^Enderic Laser at \[(?P<POS>[^\]]+)\]: "
     r"(?P<ENERGY>\d+)/(?P<CAPACITY>\d+) FE, "
     r"assembled (?P<ASSEMBLED>yes|no) core (?P<CORE>.+?) quality (?P<QUALITY>-?\d+), "
+    r"hunter (?P<HUNTER>hostile|neutral|all), "
     r"target (?P<TARGET>none|\[[^\]]+\]), progress (?P<PROGRESS>\d+), "
     r"slot0 (?P<SLOT0>.+?), slot1 (?P<SLOT1>.+?), slot2 (?P<SLOT2>.+?), " + ADDON_FIELD
 )
@@ -254,6 +269,7 @@ def main(argv: list[str]) -> int:
         ("furnace", FURNACE),
         ("cooler", COOLER),
         ("lava", LAVA),
+        ("bio", BIO),
         ("assembler", ASSEMBLER),
         ("centrifuge", CENTRIFUGE),
         ("foundry", FOUNDRY),

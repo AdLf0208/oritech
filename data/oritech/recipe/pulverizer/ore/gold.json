@@ -1,0 +1,13 @@
+{
+  "ingredients": [
+    "#minecraft:gold_ores"
+  ],
+  "results": [
+    {
+      "count": 2,
+      "id": "minecraft:raw_gold"
+    }
+  ],
+  "time": 100,
+  "type": "oritech:pulverizer"
+}

@@ -1,0 +1,19 @@
+{
+  "category": "misc",
+  "ingredients": [
+    "oritech:small_copper_dust",
+    "oritech:small_copper_dust",
+    "oritech:small_copper_dust",
+    "oritech:small_copper_dust",
+    "oritech:small_copper_dust",
+    "oritech:small_copper_dust",
+    "oritech:small_copper_dust",
+    "oritech:small_copper_dust",
+    "oritech:small_copper_dust"
+  ],
+  "result": {
+    "count": 1,
+    "id": "oritech:copper_dust"
+  },
+  "type": "minecraft:crafting_shapeless"
+}

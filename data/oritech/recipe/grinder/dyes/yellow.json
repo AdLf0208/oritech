@@ -1,0 +1,13 @@
+{
+  "ingredients": [
+    "#c:raw_materials/dyes/yellow"
+  ],
+  "results": [
+    {
+      "count": 1,
+      "id": "minecraft:yellow_dye"
+    }
+  ],
+  "time": 120,
+  "type": "oritech:grinder"
+}

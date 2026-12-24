@@ -92,6 +92,11 @@
 #    and the readout says `redstone disabled`; removing the signal lets the same
 #    machine, addon and bone finish for exactly 3,200 FE with `redstone enabled`,
 #    so the addon with no signal is not a gate (the differential);
+#  - the Control Unit Addon's comparator modes (slice 52): a comparator beside the
+#    addon drives dust whose `power` is read; power mode reads the buffer's ratio
+#    (6 at 10,000/25,000 FE, 15 full), slot mode 15/7/0 for 64/32/0 bone, progress
+#    mode the frozen progress ratio, active mode 15 mid-craft and 0 done; an
+#    output-mode addon does not gate a powered machine while an input-mode one does;
 #  - every carried crafting recipe crafts in a real table: the steel/electrum/
 #    raw-silicon alloys, the magnetic coil and the motor, the three plating
 #    blocks, the five machines, three machine cores and the Control Unit Addon,
@@ -149,7 +154,8 @@
 # proving the scenario can fail; `SELFTEST_COOLER=1` does the same for the
 # chiller's leg on its own, `SELFTEST_LAVA=1` for the lava generator's,
 # `SELFTEST_ADDONS=1` for the speed addon's, `SELFTEST_REDSTONE=1` for the
-# control unit's gate, `SELFTEST_CRAFT=1` for the coil's crafted count and
+# control unit's gate, `SELFTEST_COMPARATOR=1` (or `SELFTEST=comparator`) for
+# its comparator modes, `SELFTEST_CRAFT=1` for the coil's crafted count and
 # `SELFTEST_ASSEMBLER=1` for the assembler's output count, `SELFTEST_CENTRIFUGE=1`
 # for the centrifuge's carbon-fibre count, `SELFTEST_FOUNDRY=1` for the foundry's
 # steel count, `SELFTEST_GRINDER=1` for the nickel byproduct count,
@@ -162,6 +168,22 @@
 # `SELFTEST_ARMADDON=1` for the speed addon's spent FE (expects the unfitted
 # 1280 where the jar gives 1536), `SELFTEST_HUNTER=1` for the hunter arm's
 # health fall (expects 22 where the jar gives exactly 20),
+# `SELFTEST=huntermode` (or `SELFTEST_HUNTERMODE=1`) for LL2's neutral-mode
+# leg (it expects a 4-point fall on the cow where one damage tick gives 2),
+# `SELFTEST=hunterloot` (or `SELFTEST_HUNTERLOOT=1`) for LL3's leather
+# comparison (it expects the looting arm NOT to pass the unfitted arm),
+# `SELFTEST=huntercharge` (or `SELFTEST_HUNTERCHARGE=1`) for LL4's powered read
+# (it expects the creeper NOT to be charged where a hunter firing charges it),
+# `SELFTEST=chestplate` (or `SELFTEST_CHESTPLATE=1`) for LL5's chestplate FE
+# read (it expects 0 where the arm charges 1280),
+# `SELFTEST=bonemeal` (or `SELFTEST_BONEMEAL=1`) for the crop filter's
+# bonemealable hold (it expects the grass block NOT to stand where the filter
+# holds it),
+# `SELFTEST=exodist` (or `SELFTEST_EXODIST=1`) for EX1's chestplate
+# distribution (it expects the hotbar chestplate to hold 0 where the worn one
+# hands it 1280),
+# `SELFTEST=unbreakable` (or `SELFTEST_EXOFLAG=1`) for EX2's chestplate wear
+# (it expects the exo chestplate to lose durability where the pin refuses it),
 # `SELFTEST_SILK=1` for the silk addon's slot-0 drop (expects cobblestone
 # where the jar gives stone), `SELFTEST_COMBI=1` for the combi addon's
 # slot-0 drop (expects cobblestone where its spliced silk tally gives
@@ -182,16 +204,70 @@
 # unfinished), `SELFTEST_REDSTONE_EXTENDER=1` for LZ (it expects the gated
 # through-extender machine to have spent a tick of the primed 10,000 FE),
 # `SELFTEST_REDSTONE_ASSEMBLER=1` for LZ4 (it expects the gated assembler
-# to have spent a tick of its primed 10,000 FE), and
+# to have spent a tick of its primed 10,000 FE),
+# `SELFTEST_REDSTONE_EXTENDER_ASSEMBLER=1` for MA3 (it expects the
+# extender-offered gated assembler to have spent one 128 FE tick of its
+# primed 10,000 FE),
+# `SELFTEST_REDSTONE_EXTENDER_CENTRIFUGE=1` for NB7 (it expects the
+# extender-offered gated centrifuge to have spent one 64 FE tick of its
+# primed 10,000 FE),
+# `SELFTEST_REDSTONE_EXTENDER_FOUNDRY=1` for NB8 (it expects the
+# extender-offered gated foundry to have spent one 128 FE tick of its
+# primed 10,000 FE),
+# `SELFTEST_REDSTONE_EXTENDER_FURNACE=1` for OC2b (it expects the
+# extender-offered gated furnace to have spent one 32 FE tick of its
+# primed 10,000 FE),
+# `SELFTEST_REDSTONE_EXTENDER_CHILLER=1` for OC4b (it expects the
+# extender-offered gated chiller to have spent one 32 FE tick of its
+# primed 10,000 FE),
+# `SELFTEST_REDSTONE_EXTENDER_LAVA=1` for PD2b (it expects the
+# extender-offered gated lava generator to have made one 64 FE tick),
+# `SELFTEST_REDSTONE_EXTENDER_LASER=1` for PD4b (it expects the
+# extender-offered gated laser arm to have spent one 128 FE firing of its
+# primed 1280 FE), `SELFTEST_BIO=1` (or `SELFTEST=bio`) for BG2 (it expects the
+# sapling burn to have made one more 64 FE tick than its 300 ticks do), and
 # `SELFTEST_CENTRIFUGE_ROOM=1` for the blocked-output phase of 0.2.13 (it expects
 # a craft whose result cannot be installed to have run). `SELFTEST=atomic`
 # (or `SELFTEST_ATOMIC=1`) inverts the Atomic Forge's charge gate: it expects the
 # one-FE-short buffer to have crafted, so that leg must end EXIT:1.
+# `SELFTEST=dust` (or `SELFTEST_DUST=1`) inverts OD2: it expects the raw-iron
+# pulverize to have left one more 32 FE tick in the buffer than its 100 ticks
+# spend, so that leg must end EXIT:1.
+# `SELFTEST=gem` (or `SELFTEST_GEM=1`) inverts GA: it expects the iron clump's
+# centrifuge run to have left one more 64 FE tick in the buffer than its 100
+# ticks spend, so that leg must end EXIT:1.
+# `SELFTEST=gemalloy` (or `SELFTEST_GEMALLOY=1`) inverts FF: it expects the iron
+# gem alloy's foundry run to have left one more 128 FE tick in the buffer than
+# its 80 ticks spend, so that leg must end EXIT:1.
+# `SELFTEST=fluidclump` (or `SELFTEST_FLUIDCLUMP=1`) inverts CJ: it expects the
+# iron fluid clump's centrifuge run to have left one more 64 FE tick in the
+# buffer than its 150 ticks spend, so that leg must end EXIT:1.
+# `SELFTEST=platinum` (or `SELFTEST_PLATINUM=1`) inverts the platinum gem alloy
+# in FF: it expects the foundry run to have left one more 128 FE tick in the
+# buffer than its 80 ticks spend, so that leg must end EXIT:1.
+# `SELFTEST=grinderdust` (or `SELFTEST_GRINDERDUST=1`) inverts GH: it expects
+# the platinum dust craft to have left one 256 FE tick in the buffer, so that
+# leg must end EXIT:1 naming the FE it observed.
+# `SELFTEST=grindersmalldust` (or `SELFTEST_GRINDERSMALLDUST=1`) inverts GJ: it
+# expects the platinum small-dust craft to have left one 256 FE tick in the
+# buffer, so that leg must end EXIT:1 naming the FE it observed.
+# `SELFTEST=grinderraw` (or `SELFTEST_GRINDERRAW=1`) inverts GK: it expects the
+# nickel raw-ore craft to have left one 256 FE tick in the buffer, so that leg
+# must end EXIT:1 naming the FE it observed.
+# `SELFTEST=grindertag` (or `SELFTEST_GRINDERTAG=1`) inverts GL: it expects the
+# first swept craft (ore/nickel) to have left one 256 FE tick in the buffer, so
+# that leg must end EXIT:1 naming the FE it observed.
+# `SELFTEST=grinderalloy` (or `SELFTEST_GRINDERALLOY=1`) inverts GM: it expects
+# the steel alloy craft to have left one 256 FE tick in the buffer, so that leg
+# must end EXIT:1 naming the FE it observed.
 set -Eeuo pipefail
 export LC_ALL=C
 
-CLONE=${CLONE:-$(cd "$(dirname "$0")/../../.." && pwd)}
-PORT=$CLONE/ports/oritech
+# Where the port is: the script's own parent (`tools/..`), so the same file runs
+# from the campaign root (`ports/oritech/tools/e2e.sh`) and from the hosted
+# workspace root (`tools/e2e.sh`, where the repo root IS the port).
+PORT=${PORT:-$(cd "$(dirname "$0")/.." && pwd)}
+CLONE=${CLONE:-$(cd "$PORT/../.." && pwd)}
 CONTROL=${CONTROL:-0}
 CONTROL_GAME=${CONTROL_GAME:-}
 
@@ -305,6 +381,24 @@ CENTRIFUGE_FLUID_SPENT=$((CENTRIFUGE_FLUID_TICKS * CENTRIFUGE_RATE))
 CENTRIFUGE_TANK=8000
 CENTRIFUGE_CORE_TIER=2
 FLUID_ADDON=oritech:machine_fluid_addon
+# Slice 43: the clump -> gem branch. Each carried clump file is 64 FE a tick:
+# the four 100-tick ones cost exactly 6,400 FE, the platinum file's 150 ticks
+# exactly 9,600. The gems smelt in the powered furnace at the 0.5 speed: a
+# 200-tick recipe is 100 ticks x 32 FE = exactly 3,200.
+CLUMP_TICKS=100
+CLUMP_SPENT=$((CLUMP_TICKS * CENTRIFUGE_RATE))
+PLATINUM_TICKS=150
+PLATINUM_SPENT=$((PLATINUM_TICKS * CENTRIFUGE_RATE))
+# Slice 45: the fluid table's clump branch (water at the file's bucket default,
+# 1,000 mB): iron/copper/gold/nickel are 150 ticks x 64 FE = exactly 9,600 FE,
+# platinum 225 ticks = exactly 14,400 FE - more than the 10,000 buffer, so its
+# leg primes through a Capacitor Addon (2,010,000).
+FLUID_CLUMP_TICKS=150
+FLUID_CLUMP_SPENT=$((FLUID_CLUMP_TICKS * CENTRIFUGE_RATE))
+FLUID_PLATINUM_TICKS=225
+FLUID_PLATINUM_SPENT=$((FLUID_PLATINUM_TICKS * CENTRIFUGE_RATE))
+GEM_TICKS=$FURNACE_TICKS
+GEM_SPENT=$((GEM_TICKS * FURNACE_RATE))
 # Slice 20: the Hunter Addon (`BlockContent.MACHINE_HUNTER_ADDON`): in the
 # arm's slot the arm hunts — `hunterRange()` 4.5 at one addon
 # (`LaserArmBlockEntity.java:323-327`), `getDamageTick()` 2.0 at speed 1
@@ -417,6 +511,16 @@ LASER=oritech:laser_arm_block
 LASER_CAPACITY=20000
 LASER_RATE=128
 COAL_FE=$((1600 * 32))
+# Slice 41: `OritechConfig.Generators.bioGeneratorData` (100,000 FE, no insert,
+# 512 extract, 64 FE a tick), one core above the controller, and the jar's
+# `biogen/rawbio.json`: one `#oritech:biomatter` item burns 300 ticks.
+BIO=oritech:bio_generator_block
+BIO_CAPACITY=100000
+BIO_RATE=64
+BIO_TICKS=300
+BIO_CORE_TIER=2
+# An oak sapling is in `#minecraft:saplings`, a member of the carried tag.
+BIO_FUEL=minecraft:oak_sapling
 
 command -v jq >/dev/null || { echo "missing jq (every assertion parses a ctl reply)" >&2; exit 1; }
 command -v "$CTL" >/dev/null || { echo "missing horizon-ctl: $CTL" >&2; exit 1; }
@@ -431,6 +535,11 @@ command -v "$CTL" >/dev/null || { echo "missing horizon-ctl: $CTL" >&2; exit 1; 
 [ -d "$RES/assets" ] || { echo "missing prepared resources: $RES" >&2; exit 1; }
 
 SCRATCH=$(mktemp -d "${E2E_TMP:-/tmp/opencode}/oritech-home.XXXXXX")
+# Screenshots of the same default leg (owner ruling 2026-12-19): the hosted
+# workflow passes SHOT_DIR=$PWD/e2e-shots and exports it as e2e-shots-<runid>;
+# a local default under the scratch keeps a bare run self-contained.
+SHOT_DIR=${SHOT_DIR:-$SCRATCH/shots}
+mkdir -p "$SHOT_DIR"
 export HORIZON_HOME=$SCRATCH/game
 export HORIZON_LAUNCHER_HOME=$SCRATCH/launcher
 export XDG_DATA_HOME=$SCRATCH/data
@@ -525,6 +634,23 @@ setblock_checked() { # setblock_checked X Y Z ID
     done
     fail "setblock $id at $x,$y,$z never took (last: $last)"
 }
+# Slice 52: the comparator beside a Control Unit Addon. `ctl block` returns the
+# dust's state string (`minecraft:redstone_wire[...power=6...]`), so its power
+# is parsed out of it; the read retries while the comparator re-evaluates.
+dust_power() { # dust_power X Y Z
+    ctl block "$1" "$2" "$3" 2>/dev/null \
+        | jq -r '.state // empty' \
+        | sed -n 's/.*power=\([0-9][0-9]*\).*/\1/p'
+}
+expect_power() { # expect_power X Y Z N
+    local power=""
+    for _ in $(seq 1 20); do
+        power=$(dust_power "$1" "$2" "$3")
+        [ "$power" = "$4" ] && return 0
+        ctl wait 2
+    done
+    fail "POWER is '$power', expected '$4'"
+}
 # A mod block entity keeps its slots in the mod's own view, which `ctl container` (the
 # engine's vanilla container map) does not reach; the machine's own `/oritech info` line
 # is the readout, so these two helpers parse it (`read_info` sets FUEL/INPUT/OUT0/OUT1).
@@ -587,8 +713,10 @@ arena() {
     # teleported by `feed` fell through where the old x <= 34 fill ended, so
     # `look-at-block` failed deterministically at the fifth feed (the
     # phase-O harness failure of 2026-12-09).
-    ctl command "fill -8 99 -8 48 99 24 minecraft:stone" >/dev/null
-    ctl command "fill -8 100 -8 48 110 24 minecraft:air" >/dev/null
+    # Slice 42: the fill reaches z=34 because the dust chain's rig sits at
+    # z=30 (fifteen pulverizers and a furnace), beyond the old z=24 edge.
+    ctl command "fill -8 99 -8 48 99 34 minecraft:stone" >/dev/null
+    ctl command "fill -8 100 -8 48 110 34 minecraft:air" >/dev/null
     ctl command "kill @e[type=!player]" >/dev/null
     # 0.2.20 harness hardening: the run lasts thousands of ticks, night falls,
     # and a spawned zombie killed the player mid-AM (phase AM's craft grid
@@ -694,6 +822,686 @@ wait_stance() { # TX TZ
         ctl wait 4 >/dev/null
     done
 }
+designator_give() {
+    ctl command "clear @s" >/dev/null 2>&1 || true
+    ctl wait 4
+    ctl command "item replace entity @s hotbar.0 with oritech:target_designator 1" >/dev/null
+    ctl wait 4
+    ctl select 1 >/dev/null
+    ctl wait 3
+}
+designator_click() { # X Y Z [east]: right-click with the designator in hand.
+    # The drill's 26-core ring occupies its west and upper neighbours, so
+    # its south face is occluded by the (36,101,17) core from the usual
+    # stance ("no face ... is visible from here", measured in the first
+    # slice-17 run); the east face is ring-free, hence the east stance.
+    # The teleport-then-look can also fail transiently under load (the player
+    # has not settled and the floor stone crosses the ray; measured in the
+    # slice-19 rerun at LF), so the aim retries like `mine_assemble` does.
+    local attempt tx tz px pz
+    # 0.2.29: five attempts, not three — the LF click exhausted three under
+    # load in e2e-special-default6 while passing in the five runs before it.
+    for attempt in 1 2 3 4 5; do
+        if [ "${4:-}" = east ]; then
+            face=east
+            tx=$(( $1 + 2 )).5; tz=$3.5
+        else
+            face=north
+            tx=$1.5; tz=$(( $3 - 2 )).5
+        fi
+        # Slice 28: re-lay the stance cell's floor (checked, hence retried)
+        # before teleporting: arena()'s single fill can silently miss a
+        # cell ("Could not set the block" bursts in the chat dumps), and
+        # the player then stands on the natural terrain at y=96 under the
+        # stance — measured twice at LF with the x/z poll already matching
+        # (e2e-redstoneextender-default1/2.log diagnostic [43.5, 96.0, 21.5]).
+        setblock_checked "${tx%.*}" 99 "${tz%.*}" minecraft:stone
+        if [ "${4:-}" = east ]; then
+            ctl command "execute in minecraft:overworld run tp @s $(( $1 + 2 )).5 100 $3.5" >/dev/null
+        else
+            ctl command "execute in minecraft:overworld run tp @s $1.5 100 $(( $3 - 2 )).5" >/dev/null
+        fi
+        ctl wait 6
+        # 0.2.28 harness hardening: under full-box load the agent's own player
+        # position lags the server teleport by seconds, so `look-at-block`
+        # raycasts from the *previous* stance (the arm itself in the way) and
+        # fails all three attempts — measured twice at LF (e2e-hunter-default
+        # logs), while the same stance in isolation looks fine (hunter-probe2).
+        # Wait until the reported position actually is the stance before
+        # looking; the click and its assertions are unchanged.
+        # Slice 28: the poll now includes Y — the failed final run's
+        # diagnostic read pos [43.5, 96.0, 21.5] with x/z already matching,
+        # so an x/z-only poll passed while the reported stance was four
+        # blocks under the floor line and every look missed.
+        for _ in $(seq 1 20); do
+            read -r px py pz <<<"$(ctl state 2>/dev/null | jq -r '[(.player.position[0] // empty), (.player.position[1] // empty), (.player.position[2] // empty)] | @tsv' || true)"
+            if [ -n "$px" ] && [ -n "$py" ] && [ -n "$pz" ] \
+                && awk -v a="$px" -v b="$tx" 'BEGIN { exit !((a - b < 0.6) && (b - a < 0.6)) }' \
+                && awk -v a="$py" 'BEGIN { exit !((a - 100 < 0.6) && (100 - a < 0.6)) }' \
+                && awk -v a="$pz" -v b="$tz" 'BEGIN { exit !((a - b < 0.6) && (b - a < 0.6)) }'; then
+                break
+            fi
+            ctl wait 4 >/dev/null
+        done
+        # 0.2.29: settle after the poll as well — LF exhausted even five
+        # attempts in e2e-special-default6/7 under full load while the
+        # identical stance probes clean in isolation (probe-lf-click.log).
+        ctl wait 8 >/dev/null
+        # 0.2.29: retry the look itself while standing at the stance — the
+        # client view syncs behind the server position under load, so a
+        # single look per attempt exhausted all five in default9 while the
+        # same stance probes clean in isolation (probe-lf-click.log).
+        looked=0
+        for _ in $(seq 1 20); do
+            if ctl look-at-block "$1" "$2" "$3" "$face" >/dev/null 2>&1; then
+                looked=1
+                break
+            fi
+            ctl wait 5 >/dev/null
+        done
+        if [ "$looked" = 1 ]; then
+            break
+        fi
+        if [ "$attempt" = 5 ]; then
+            echo "  designator look diagnostic: $(ctl state 2>/dev/null | jq -c '{pos: .player.position, target: .target}' 2>/dev/null || echo unavailable)"
+            fail "look-at-block $1 $2 $3 ($face) never found a visible face"
+        fi
+        echo "  designator look-at-block $1 $2 $3 ($face) failed (attempt $attempt); re-aiming after a settle"
+        ctl wait 10
+    done
+    ctl wait 2
+    echo "  designator interact($1,$2,$3): $(ctl interact "$1" "$2" "$3" | jq -c '{ok, block: .block.block}')"
+    ctl wait 8
+}
+
+# Slice 53: the hunter-mode cycle (LL2). A designator click on a hunter-fitted
+# Enderic Laser arm cycles the arm's saved mode (`LaserTargetDesignator.java:46-49`
+# before the stored-position branches, `LaserArmBlockEntity.java:1014-1035`), and
+# `huntedTarget` (`:348-361`) filters the hunt by it. Each step primes exactly
+# 1280 FE = ten firings at 128 FE, so exactly one 2.0 damage tick lands on the
+# nearest valid target. Self-contained (its own rig at (46,100,20)) so the
+# SELFTEST=huntermode leg can run it early: the full scenario passes the
+# template's 2400 s per-attempt cap long before phase LL (run 50675166515).
+hunter_mode_phase() {
+    local line attempt
+    ctl command "execute in minecraft:overworld run kill @e[type=minecraft:ravager]" >/dev/null || true
+    ctl command "execute in minecraft:overworld run kill @e[type=minecraft:cow]" >/dev/null || true
+    ctl command "execute in minecraft:overworld run kill @e[type=minecraft:villager]" >/dev/null || true
+    ctl wait 4
+    # The arm rig of LI: arm (46,100,20), core east (47,100,20), addon west
+    # (45,100,20), assembled by an empty-hand click.
+    setblock_checked 46 100 20 "$LASER"
+    setblock_checked 47 100 20 minecraft:air
+    setblock_checked 45 100 20 minecraft:air
+    setblock_checked 46 100 21 minecraft:air
+    feed 46 100 20 oritech:machine_core_2
+    [ "$(block_name 47 100 20)" = "oritech:machine_core_2" ] \
+        || fail "the hunter arm's core click did not place a core at (47,100,20) (now $(block_name 47 100 20))"
+    for attempt in 1 2 3 4; do
+        ctl command "clear @s" >/dev/null 2>&1 || true
+        ctl wait 4
+        ctl command "execute in minecraft:overworld run tp @s 46.5 100 18.5" >/dev/null 2>&1 || true
+        ctl wait 4
+        ctl look-at-block 46 100 20 south >/dev/null 2>&1 || true
+        ctl wait 2
+        ctl interact 46 100 20 >/dev/null 2>&1 || true
+        ctl wait 8
+        line=$(info 46 100 20)
+        read_info "$line"
+        [ "$ASSEMBLED" = yes ] && break
+        [ "$attempt" = 4 ] && fail "the hunter arm never assembled"
+        echo "  hunter arm assembly click (attempt $attempt) did not assemble; retrying"
+    done
+    feed 46 100 20 "$HUNTER_ADDON"
+    [ "$(block_name 45 100 20)" = "$HUNTER_ADDON" ] \
+        || fail "the hunter addon click did not place a hunter addon at (45,100,20) (now $(block_name 45 100 20))"
+    drain 46 100 20
+    line=$(info 46 100 20)
+    read_info "$line"
+    expect HUNTER hostile
+    LL2_TARGET0=$TARGET
+    # A stone north of the arm stores a position on a fresh designator; the arm
+    # click must cycle, not aim at it.
+    setblock_checked 46 100 15 minecraft:stone
+    designator_give
+    designator_click 46 100 15
+    mob_health() { # mob_health TYPE ZCENTRE: the parsed health of the first mob of TYPE near z
+        ctl entities 24 "$1" | jq -r --argjson z "$2" \
+            '[.entities[] | select((((.pos[2] // .position[2]) - $z) | fabs) < 0.6)] | first | .health // empty'
+    }
+    ctl command "execute in minecraft:overworld run summon minecraft:villager 46.5 100 22.0 {NoAI:1b,PersistenceRequired:1b}" >/dev/null
+    ctl command "execute in minecraft:overworld run summon minecraft:cow 46.5 100 23.0 {NoAI:1b,PersistenceRequired:1b}" >/dev/null
+    ctl command "execute in minecraft:overworld run summon minecraft:ravager 46.5 100 24.6 {NoAI:1b,PersistenceRequired:1b}" >/dev/null
+    ctl wait 6
+    for m in minecraft:villager:22.0 minecraft:cow:23.0 minecraft:ravager:24.6; do
+        [ -n "$(mob_health "${m%:*}" "${m##*:}")" ] \
+            || fail "no ${m%:*} read near z=${m##*:} after the summon: $(ctl entities 24 "${m%:*}" | jq -c '[.entities[] | {type, pos, health}]')"
+    done
+    V0=$(mob_health minecraft:villager 22.0); C0=$(mob_health minecraft:cow 23.0); R0=$(mob_health minecraft:ravager 24.6)
+    echo "  three mobs in range (villager nearest, then cow, then ravager): villager $V0, cow $C0, ravager $R0 health"
+    # One step: drain, prime exactly 1280 FE, wait until it is spent.
+    hunter_step() { # hunter_step LABEL: drain, prime exactly 1280 FE, wait until spent
+        local line
+        drain 46 100 20
+        say "oritech energy 46 100 20 1280"
+        ctl wait 8
+        for _ in $(seq 1 30); do
+            line=$(info 46 100 20)
+            read_info "$line"
+            [ "$ENERGY" = 0 ] && break
+            ctl wait 4
+        done
+        [ "$ENERGY" = 0 ] || fail "the hunter arm did not spend its 1280 FE in $1 (last $ENERGY)"
+        ctl wait 4
+    }
+    hunter_step hostile
+    V1=$(mob_health minecraft:villager 22.0); C1=$(mob_health minecraft:cow 23.0); R1=$(mob_health minecraft:ravager 24.6)
+    RAV_FALL=$(awk -v a="$R0" -v b="$R1" 'BEGIN { printf "%g", a - b }')
+    COW_KEPT=$(awk -v a="$C0" -v b="$C1" 'BEGIN { printf "%g", a - b }')
+    VIL_KEPT=$(awk -v a="$V0" -v b="$V1" 'BEGIN { printf "%g", a - b }')
+    awk -v got="$RAV_FALL" 'BEGIN { exit !(got == 2) }' \
+        || fail "HOSTILE_ONLY hit the ravager for $RAV_FALL, expected exactly 2 (one damage tick)"
+    awk -v a="$COW_KEPT" -v b="$VIL_KEPT" 'BEGIN { exit !(a == 0 && b == 0) }' \
+        || fail "HOSTILE_ONLY touched a non-hostile (cow -$COW_KEPT, villager -$VIL_KEPT health)"
+    echo "  HOSTILE_ONLY: ravager $R0 -> $R1 (fall $RAV_FALL); cow and villager untouched"
+    designator_click 46 100 20
+    line=$(info 46 100 20)
+    read_info "$line"
+    expect HUNTER neutral
+    [ "$TARGET" = "$LL2_TARGET0" ] \
+        || fail "the hunter click aimed the arm ($LL2_TARGET0 -> $TARGET); the hunter branch runs first"
+    hunter_step neutral
+    V2=$(mob_health minecraft:villager 22.0); C2=$(mob_health minecraft:cow 23.0); R2=$(mob_health minecraft:ravager 24.6)
+    COW_FALL=$(awk -v a="$C0" -v b="$C2" 'BEGIN { printf "%g", a - b }')
+    RAV_KEPT=$(awk -v a="$R1" -v b="$R2" 'BEGIN { printf "%g", a - b }')
+    HUNTERMODE_EXPECT=2
+    if [ "${SELFTEST_HUNTERMODE:-0}" = 1 ] || [ "$SELFTEST" = huntermode ]; then
+        echo "  SELFTEST_HUNTERMODE: expecting a 4-point fall on the neutral cow where one damage tick gives 2 (selftest: must fail)"
+        HUNTERMODE_EXPECT=4
+    fi
+    awk -v got="$COW_FALL" -v want="$HUNTERMODE_EXPECT" 'BEGIN { exit !(got == want) }' \
+        || fail "the neutral cow took $COW_FALL health in HOSTILE_NEUTRAL (observed $COW_FALL), expected exactly $HUNTERMODE_EXPECT (one damage tick at 2.0)"
+    awk -v got="$RAV_KEPT" 'BEGIN { exit !(got == 0) }' \
+        || fail "HOSTILE_NEUTRAL still hit the ravager for $RAV_KEPT instead of the nearer cow"
+    echo "  HOSTILE_NEUTRAL: cow $C0 -> $C2 (fall $COW_FALL); ravager untouched at $R2"
+    designator_click 46 100 20
+    line=$(info 46 100 20)
+    read_info "$line"
+    expect HUNTER all
+    hunter_step all
+    V3=$(mob_health minecraft:villager 22.0); C3=$(mob_health minecraft:cow 23.0)
+    VIL_FALL=$(awk -v a="$V0" -v b="$V3" 'BEGIN { printf "%g", a - b }')
+    COW_KEPT2=$(awk -v a="$C2" -v b="$C3" 'BEGIN { printf "%g", a - b }')
+    awk -v got="$VIL_FALL" 'BEGIN { exit !(got == 2) }' \
+        || fail "ALL hit the villager for $VIL_FALL, expected exactly 2 (one damage tick)"
+    awk -v got="$COW_KEPT2" 'BEGIN { exit !(got == 0) }' \
+        || fail "ALL still hit the cow for $COW_KEPT2 instead of the nearer villager"
+    echo "  ALL: villager $V0 -> $V3 (fall $VIL_FALL); cow untouched at $C3"
+    # Wrap the cycle back to the default so later phases see HOSTILE_ONLY.
+    designator_click 46 100 20
+    line=$(info 46 100 20)
+    read_info "$line"
+    expect HUNTER hostile
+    echo "  the third click wrapped the cycle back to hostile"
+    setblock_checked 46 100 15 minecraft:air
+    if ! ctl screenshot "$SHOT_DIR/hunter-modes.png" >/dev/null 2>&1; then
+        echo "  WARNING: ctl screenshot failed; the hosted shots gate will fail" >&2
+    fi
+    echo "  screenshot: hunter-modes.png (read-open by the agent, never committed)"
+    ctl command "execute in minecraft:overworld run kill @e[type=minecraft:ravager]" >/dev/null || true
+    ctl command "execute in minecraft:overworld run kill @e[type=minecraft:cow]" >/dev/null || true
+    ctl command "execute in minecraft:overworld run kill @e[type=minecraft:villager]" >/dev/null || true
+}
+
+# Slice 54: hunter looting (LL3). Upstream gives its fake laser player a
+# netherite sword enchanted `min(yieldAddons, 3)` looting when a hunter and a
+# yield addon are fitted (`LaserArmBlockEntity.java:282-287`). The pin has no
+# weapon parameter on a hurt (`EntityRef::hurt` takes direct/causing entities
+# only), so this port supplies the same level through `enchanted_entity_loot`,
+# the read point of every entity loot table's enchanted_count_increase. A herd
+# of one-health cows (one 2.0 damage tick kills one) is killed by the arm in
+# 12,800-FE windows (LL2's exact window: 100 firings at 128 FE), and the
+# leather dropped is counted in the item entities. SELFTEST=hunterloot (or
+# SELFTEST_HUNTERLOOT=1) inverts the comparison. Self-contained like LL2, so
+# the selftest leg can run it early (the hosted per-attempt cap).
+hunter_loot_phase() {
+    local line attempt b total left
+    ctl command "execute in minecraft:overworld run kill @e[type=minecraft:cow]" >/dev/null || true
+    ctl command "execute in minecraft:overworld run kill @e[type=minecraft:item]" >/dev/null || true
+    ctl wait 4
+    # The LL2 rig: arm (46,100,20), core east (47,100,20).
+    setblock_checked 46 100 20 "$LASER"
+    setblock_checked 47 100 20 minecraft:air
+    setblock_checked 45 100 20 minecraft:air
+    setblock_checked 45 101 20 minecraft:air
+    setblock_checked 45 100 21 minecraft:air
+    setblock_checked 46 100 21 minecraft:air
+    feed 46 100 20 oritech:machine_core_2
+    [ "$(block_name 47 100 20)" = "oritech:machine_core_2" ] \
+        || fail "the looting arm's core click did not place a core at (47,100,20) (now $(block_name 47 100 20))"
+    for attempt in 1 2 3 4; do
+        ctl command "clear @s" >/dev/null 2>&1 || true
+        ctl wait 4
+        ctl command "execute in minecraft:overworld run tp @s 46.5 100 18.5" >/dev/null 2>&1 || true
+        ctl wait 4
+        ctl look-at-block 46 100 20 south >/dev/null 2>&1 || true
+        ctl wait 2
+        ctl interact 46 100 20 >/dev/null 2>&1 || true
+        ctl wait 8
+        line=$(info 46 100 20)
+        read_info "$line"
+        [ "$ASSEMBLED" = yes ] && break
+        [ "$attempt" = 4 ] && fail "the looting arm never assembled"
+        echo "  looting arm assembly click (attempt $attempt) did not assemble; retrying"
+    done
+    # The extended scan (`getAllAddons` :187-195): an Extender in the slot,
+    # the Hunter and Yield Addons on its neighbours.
+    feed 46 100 20 "$EXTENDER_ADDON"
+    [ "$(block_name 45 100 20)" = "$EXTENDER_ADDON" ] \
+        || fail "the extender click did not place $EXTENDER_ADDON at (45,100,20) (now $(block_name 45 100 20))"
+    setblock_checked 45 101 20 "$HUNTER_ADDON"
+    setblock_checked 45 100 21 "$YIELD_ADDON"
+    ctl wait 10
+    line=$(info 46 100 20)
+    read_info "$line"
+    expect ADDONS hunter+yield+extender
+    # One click on the arm cycles HOSTILE_ONLY -> HOSTILE_NEUTRAL (cows).
+    designator_give
+    designator_click 46 100 20
+    line=$(info 46 100 20)
+    read_info "$line"
+    expect HUNTER neutral
+    leather_total() {
+        ctl entities 32 item | jq '[.entities[] | select(.item.item == "minecraft:leather") | .item.count] | add // 0'
+    }
+    cow_batch() { # cow_batch: ten one-health cows in one 12,800-FE window, their leather
+        local i left line leather
+        ctl command "execute in minecraft:overworld run kill @e[type=minecraft:cow]" >/dev/null || true
+        ctl command "execute in minecraft:overworld run kill @e[type=minecraft:item]" >/dev/null || true
+        say "oritech energy 46 100 20 0"
+        for i in $(seq 1 10); do
+            ctl command "execute in minecraft:overworld run summon minecraft:cow 46.5 100 22.5 {NoAI:1b,PersistenceRequired:1b,Health:1f}" >/dev/null
+        done
+        ctl wait 4 >/dev/null
+        say "oritech energy 46 100 20 12800"
+        # 100 firings at 128 FE, one damage tick every tenth: the herd dies
+        # inside this wait. A firing without a target is not paid, so the
+        # buffer keeps the gap to the next hit tick (at most nine firings).
+        ctl wait 130 >/dev/null
+        left=$(ctl entities 32 minecraft:cow | jq '[.entities[] | select(.type == "minecraft:cow")] | length')
+        [ "$left" = 0 ] || fail "$left of ten one-health cows survived the 12,800-FE window"
+        line=$(info 46 100 20)
+        read_info "$line"
+        [ "$ENERGY" -le 1152 ] || fail "the looting arm kept $ENERGY FE after the herd died (expected at most nine unpayable 128-FE firings)"
+        leather=$(leather_total)
+        echo "  batch: $leather leather, $ENERGY FE left" >&2
+        echo "$leather"
+    }
+    arm_leather() { # arm_leather LABEL: five batches, the summed leather on stdout
+        local b total=0
+        for b in 1 2 3 4 5; do
+            total=$(( total + $(cow_batch) ))
+        done
+        echo "  $1: fifty cows in five 12,800-FE windows -> leather $total" >&2
+        echo "$total"
+    }
+    YIELD_LEATHER=$(arm_leather "yield 1")
+    setblock_checked 45 100 21 minecraft:air
+    ctl wait 6
+    line=$(info 46 100 20)
+    read_info "$line"
+    expect ADDONS hunter+extender
+    PLAIN_LEATHER=$(arm_leather "unfitted")
+    echo "  leather dropped: yield arm $YIELD_LEATHER vs unfitted arm $PLAIN_LEATHER (fifty one-health cows each)"
+    if [ "${SELFTEST_HUNTERLOOT:-0}" = 1 ] || [ "$SELFTEST" = hunterloot ]; then
+        echo "  SELFTEST_HUNTERLOOT: expecting the yield arm NOT to pass the unfitted arm's leather (selftest: must fail)"
+        [ "$YIELD_LEATHER" -le "$PLAIN_LEATHER" ] \
+            || fail "SELFTEST_HUNTERLOOT: the yield arm's leather ($YIELD_LEATHER) exceeds the unfitted arm's ($PLAIN_LEATHER) (selftest: must fail)"
+    else
+        [ "$YIELD_LEATHER" -gt "$PLAIN_LEATHER" ] \
+            || fail "the yield arm's leather ($YIELD_LEATHER) did not exceed the unfitted arm's ($PLAIN_LEATHER) over fifty cows each"
+    fi
+    if ! ctl screenshot "$SHOT_DIR/hunter-looting.png" >/dev/null 2>&1; then
+        echo "  WARNING: ctl screenshot failed; the hosted shots gate will fail" >&2
+    fi
+    echo "  screenshot: hunter-looting.png (read-open by the agent, never committed)"
+    ctl command "execute in minecraft:overworld run kill @e[type=minecraft:cow]" >/dev/null || true
+    ctl command "execute in minecraft:overworld run kill @e[type=minecraft:item]" >/dev/null || true
+    setblock_checked 45 101 20 minecraft:air
+    setblock_checked 45 100 21 minecraft:air
+    setblock_checked 45 100 20 minecraft:air
+}
+
+
+# Slice 55: hunter creeper charging (LL4). Upstream registers a creeper entity
+# behaviour that sets `Creeper.DATA_IS_POWERED` on every firing at a creeper,
+# before the damage rule (`LaserArmEntityBehavior.java:53-63`), so the charged
+# blast drops its victims' heads. The pin writes a mob's data as `/data merge
+# entity` does (`EntityRef::merge_nbt`, API 386), and `/data get entity` reads
+# the saved `powered` byte back. SELFTEST=huntercharge (or
+# SELFTEST_HUNTERCHARGE=1) inverts the read. Self-contained like LL2/LL3, so the
+# selftest leg can run it early.
+hunter_charge_phase() {
+    local line attempt before after
+    ctl command "execute in minecraft:overworld run kill @e[type=minecraft:creeper]" >/dev/null || true
+    ctl wait 4
+    # The LL2 rig: arm (46,100,20), core east (47,100,20), hunter addon west.
+    setblock_checked 46 100 20 "$LASER"
+    setblock_checked 47 100 20 minecraft:air
+    setblock_checked 45 100 20 minecraft:air
+    setblock_checked 45 101 20 minecraft:air
+    setblock_checked 45 100 21 minecraft:air
+    setblock_checked 46 100 21 minecraft:air
+    feed 46 100 20 oritech:machine_core_2
+    [ "$(block_name 47 100 20)" = "oritech:machine_core_2" ] \
+        || fail "the charging arm's core click did not place a core at (47,100,20) (now $(block_name 47 100 20))"
+    for attempt in 1 2 3 4; do
+        ctl command "clear @s" >/dev/null 2>&1 || true
+        ctl wait 4
+        ctl command "execute in minecraft:overworld run tp @s 46.5 100 18.5" >/dev/null 2>&1 || true
+        ctl wait 4
+        ctl look-at-block 46 100 20 south >/dev/null 2>&1 || true
+        ctl wait 2
+        ctl interact 46 100 20 >/dev/null 2>&1 || true
+        ctl wait 8
+        line=$(info 46 100 20)
+        read_info "$line"
+        [ "$ASSEMBLED" = yes ] && break
+        [ "$attempt" = 4 ] && fail "the charging arm never assembled"
+        echo "  charging arm assembly click (attempt $attempt) did not assemble; retrying"
+    done
+    feed 46 100 20 "$HUNTER_ADDON"
+    [ "$(block_name 45 100 20)" = "$HUNTER_ADDON" ] \
+        || fail "the hunter addon click did not place a hunter addon at (45,100,20) (now $(block_name 45 100 20))"
+    # A re-set arm keeps its block entity, and with it any FE an earlier phase
+    # left: that energy would fire at the probe before the base read. Drain.
+    drain 46 100 20
+    # A tagged probe so the /data selector is unambiguous; NoAI keeps it put.
+    ctl command "execute in minecraft:overworld run summon minecraft:creeper 46.5 100 22.5 {NoAI:1b,PersistenceRequired:1b,Tags:[\"oritech_charge_probe\"]}" >/dev/null
+    ctl wait 6
+    charge_read() { # charge_read: the probe's saved powered byte, empty when the path is absent
+        local reply
+        reply=$(ctl command "execute in minecraft:overworld run data get entity @e[tag=oritech_charge_probe,limit=1] powered" 2>/dev/null || true)
+        echo "$reply" | jq -r '.chat[0] // empty' | sed -n 's/.*entity data: \([0-9-]*\)b$/\1/p'
+    }
+    before=$(charge_read)
+    echo "  creeper before the firing: powered=${before:-unset}"
+    [ -z "$before" ] || [ "$before" = 0 ] || fail "the summoned creeper already reads powered=$before"
+    # Two firings (2 x 128 FE): the charge lands on the first, and the window
+    # holds at most one 2.0 damage tick, so the 20-HP probe survives.
+    drain 46 100 20
+    say "oritech energy 46 100 20 256"
+    ctl wait 10
+    for _ in $(seq 1 30); do
+        line=$(info 46 100 20)
+        read_info "$line"
+        [ "$ENERGY" = 0 ] && break
+        ctl wait 4
+    done
+    [ "$ENERGY" = 0 ] || fail "the charging arm did not spend its 256 FE (last $ENERGY)"
+    ctl wait 4
+    after=$(charge_read)
+    echo "  creeper after the firing: powered=${after:-unset}"
+    if [ "${SELFTEST_HUNTERCHARGE:-0}" = 1 ] || [ "$SELFTEST" = huntercharge ]; then
+        echo "  SELFTEST_HUNTERCHARGE: expecting the creeper NOT to be charged where a hunter firing charges it (selftest: must fail)"
+        [ "$after" = 0 ] \
+            || fail "SELFTEST_HUNTERCHARGE: the creeper's powered flag is ${after:-unset}, expected 0 (selftest: must fail)"
+    else
+        [ "$after" = 1 ] \
+            || fail "the hunter arm did not charge the creeper it fired at (powered=${after:-unset}, expected 1)"
+    fi
+    if ! ctl screenshot "$SHOT_DIR/hunter-charge.png" >/dev/null 2>&1; then
+        echo "  WARNING: ctl screenshot failed; the hosted shots gate will fail" >&2
+    fi
+    echo "  screenshot: hunter-charge.png (read-open by the agent, never committed)"
+    # Away from the rig before the kill: a charged blast in the arena would
+    # take the arm and its neighbours with it.
+    ctl command "execute in minecraft:overworld run tp @e[tag=oritech_charge_probe] 46.5 200 22.5" >/dev/null || true
+    ctl command "execute in minecraft:overworld run kill @e[tag=oritech_charge_probe]" >/dev/null || true
+    setblock_checked 45 100 20 minecraft:air
+}
+
+
+# Slice 56: player chestplate charging (LL5). Upstream registers a player
+# entity behaviour that inserts the arm's firing cost into the worn
+# chestplate's energy buffer (`LaserArmEntityBehavior.transferPowerBehavior`,
+# :43-59) and always hunts players (`huntedTarget`, :350). The exo chestplate is
+# the carried chest-slot energy item; its FE is the int `oritech:energy`
+# component the `ctl inventory` reply prints for the chest armor slot.
+# SELFTEST=chestplate (or SELFTEST_CHESTPLATE=1) inverts the read.
+# Self-contained like LL2..LL4, so the selftest leg can run it early.
+hunter_chest_phase() {
+    local line attempt before after
+    ctl command "execute in minecraft:overworld run kill @e[type=minecraft:ravager]" >/dev/null || true
+    ctl command "execute in minecraft:overworld run kill @e[type=minecraft:cow]" >/dev/null || true
+    ctl command "execute in minecraft:overworld run kill @e[type=minecraft:villager]" >/dev/null || true
+    ctl command "execute in minecraft:overworld run kill @e[type=minecraft:creeper]" >/dev/null || true
+    ctl wait 4
+    # The LL2 rig: arm (46,100,20), core east (47,100,20), hunter addon west.
+    setblock_checked 46 100 20 "$LASER"
+    setblock_checked 47 100 20 minecraft:air
+    setblock_checked 45 100 20 minecraft:air
+    setblock_checked 45 101 20 minecraft:air
+    setblock_checked 45 100 21 minecraft:air
+    setblock_checked 46 100 21 minecraft:air
+    feed 46 100 20 oritech:machine_core_2
+    [ "$(block_name 47 100 20)" = "oritech:machine_core_2" ] \
+        || fail "the chestplate arm's core click did not place a core at (47,100,20) (now $(block_name 47 100 20))"
+    for attempt in 1 2 3 4; do
+        ctl command "clear @s" >/dev/null 2>&1 || true
+        ctl wait 4
+        ctl command "execute in minecraft:overworld run tp @s 46.5 100 18.5" >/dev/null 2>&1 || true
+        ctl wait 4
+        ctl look-at-block 46 100 20 south >/dev/null 2>&1 || true
+        ctl wait 2
+        ctl interact 46 100 20 >/dev/null 2>&1 || true
+        ctl wait 8
+        line=$(info 46 100 20)
+        read_info "$line"
+        [ "$ASSEMBLED" = yes ] && break
+        [ "$attempt" = 4 ] && fail "the chestplate arm never assembled"
+        echo "  chestplate arm assembly click (attempt $attempt) did not assemble; retrying"
+    done
+    feed 46 100 20 "$HUNTER_ADDON"
+    [ "$(block_name 45 100 20)" = "$HUNTER_ADDON" ] \
+        || fail "the hunter addon click did not place a hunter addon at (45,100,20) (now $(block_name 45 100 20))"
+    # The arm keeps its block entity (and FE) across a re-set; drain it first so
+    # the window below is the only energy it can spend.
+    drain 46 100 20
+    # The player stands at the LL2 stance beside the arm and wears the one
+    # carried chest-slot energy item; with no mobs left it is the only target.
+    ctl command "execute in minecraft:overworld run tp @s 46.5 100 18.5" >/dev/null
+    ctl wait 4
+    ctl command "item replace entity @s armor.chest with oritech:exo_chestplate 1" >/dev/null
+    ctl wait 4
+    echo "  chest slot: $(ctl inventory | jq -c '.armor[] | select(.part == "chest") | {item, components}')"
+    chest_components() { # the chest armor slot's component SNBT, empty when none
+        ctl inventory | jq -r '.armor[] | select(.part == "chest") | .components // empty'
+    }
+    chest_energy() { # the stored FE component, empty when absent
+        chest_components | sed -n 's/.*"\?oritech:energy"\?:\([0-9-]*\).*/\1/p' | head -1
+    }
+    before=$(chest_energy); before=${before:-0}
+    echo "  chestplate before the firing window: $before FE"
+    [ "$before" = 0 ] || fail "the fresh exo chestplate already holds $before FE"
+    # One window: 1280 FE = ten firings at 128, each charging the chestplate 128.
+    say "oritech energy 46 100 20 1280"
+    ctl wait 10
+    for _ in $(seq 1 30); do
+        line=$(info 46 100 20)
+        read_info "$line"
+        [ "$ENERGY" = 0 ] && break
+        ctl wait 4
+    done
+    [ "$ENERGY" = 0 ] || fail "the chestplate arm did not spend its 1280 FE (last $ENERGY; chest $(ctl inventory | jq -c '.armor[] | select(.part == "chest") | {item, components}'))"
+    ctl wait 4
+    after=$(chest_energy); after=${after:-0}
+    echo "  chestplate after the firing window: $after FE"
+    if [ "${SELFTEST_CHESTPLATE:-0}" = 1 ] || [ "$SELFTEST" = chestplate ]; then
+        echo "  SELFTEST_CHESTPLATE: expecting the chestplate NOT to be charged where a hunter firing charges it (selftest: must fail)"
+        [ "$after" = 0 ] \
+            || fail "SELFTEST_CHESTPLATE: the chestplate holds $after FE, expected 0 (selftest: must fail)"
+    else
+        [ "$after" = 1280 ] \
+            || fail "the hunter arm charged the chestplate $after FE, expected exactly 1280 (ten firings at 128)"
+    fi
+    if ! ctl screenshot "$SHOT_DIR/hunter-chestplate.png" >/dev/null 2>&1; then
+        echo "  WARNING: ctl screenshot failed; the hosted shots gate will fail" >&2
+    fi
+    echo "  screenshot: hunter-chestplate.png (read-open by the agent, never committed)"
+    ctl command "item replace entity @s armor.chest with minecraft:air" >/dev/null || true
+    setblock_checked 45 100 20 minecraft:air
+}
+
+
+# Slice 58: the exo chestplate's inventory-tick power distribution (EX1).
+# Upstream `BackstorageExoArmorItem.inventoryTick` runs every tenth game tick
+# on the stack worn in the chest slot, and `distributePower` hands the pack's
+# FE to every other inventory stack answering ITEM_ENERGY that is not full,
+# up to each one's capacity (its own output limit per transfer). The exo
+# chestplate is the carried chest-slot energy item; its FE is the int
+# `oritech:energy` component `ctl inventory` prints per stack.
+# SELFTEST=exodist (or SELFTEST_EXODIST=1) inverts the hotbar read.
+# Self-contained like LL2..LL5, so the selftest leg can run it early.
+exo_distribute_phase() {
+    local worn_before worn_after hot_after moved
+    local off_a unworn_a unworn_b
+    component_energy() { # the stored FE from an SNBT component string, empty when absent
+        sed -n 's/.*"\?oritech:energy"\?:\([0-9-]*\).*/\1/p' | head -1
+    }
+    armor_energy() { # PART: the armour slot's oritech:energy
+        ctl inventory | jq -r --arg part "$1" '.armor[] | select(.part == $part) | .components // empty' | component_energy
+    }
+    slot_energy() { # SECTION INDEX: a carried slot's oritech:energy
+        ctl inventory | jq -r --arg section "$1" --argjson index "$2" '.[$section][$index].components // empty' | component_energy
+    }
+    ctl command "clear @s" >/dev/null 2>&1 || true
+    ctl wait 4
+    # The worn pack alone first, primed with 1,280 FE and read while no second
+    # energy item exists: its tick has no target, so the read is stable
+    # whenever the ten-tick beat falls.
+    ctl command "item replace entity @s armor.chest with oritech:exo_chestplate[oritech:energy=1280] 1"
+    ctl wait 6
+    worn_before=$(armor_energy chest); worn_before=${worn_before:-0}
+    echo "  worn chestplate primed: $worn_before FE (no other energy item carried yet)"
+    [ "$worn_before" = 1280 ] || fail "the worn chestplate was primed with 1280 FE but reads $worn_before"
+    # The second chestplate arrives in the hotbar; the next ten-tick beat hands
+    # the worn pack's charge to it, up to its capacity.
+    ctl command "item replace entity @s hotbar.0 with oritech:exo_chestplate 1"
+    # Twelve ticks: at least one multiple of ten is inside any window that long.
+    ctl wait 12
+    worn_after=$(armor_energy chest); worn_after=${worn_after:-0}
+    hot_after=$(slot_energy hotbar 0); hot_after=${hot_after:-0}
+    moved=$(( worn_before - worn_after ))
+    echo "  after a ten-tick window: worn $worn_after FE, hotbar $hot_after FE (the worn one gave up $moved)"
+    [ "$moved" -gt 0 ] || fail "the worn chestplate handed nothing out in twelve ticks (still $worn_after FE)"
+    if [ "${SELFTEST_EXODIST:-0}" = 1 ] || [ "$SELFTEST" = exodist ]; then
+        echo "  SELFTEST_EXODIST: expecting the hotbar chestplate NOT to take the worn one's charge (selftest: must fail)"
+        [ "$hot_after" = 0 ] || fail "SELFTEST_EXODIST: the hotbar chestplate holds $hot_after FE, expected 0 (selftest: must fail)"
+    else
+        [ "$hot_after" = "$moved" ] || fail "the hotbar chestplate took $hot_after FE but the worn one gave up $moved FE"
+        [ "$hot_after" = 1280 ] || fail "the worn chestplate handed out $hot_after FE, expected the whole 1280 it held"
+    fi
+    # Unworn control: the same pair in the hotbar moves nothing (only a worn
+    # chest distributes, upstream's isEquipped check).
+    ctl command "clear @s" >/dev/null 2>&1 || true
+    ctl wait 4
+    ctl command "item replace entity @s hotbar.0 with oritech:exo_chestplate[oritech:energy=1280] 1"
+    ctl wait 6
+    off_a=$(slot_energy hotbar 0); off_a=${off_a:-0}
+    [ "$off_a" = 1280 ] || fail "the primed hotbar chestplate reads $off_a FE, expected 1280"
+    ctl command "item replace entity @s hotbar.1 with oritech:exo_chestplate 1"
+    ctl wait 12
+    unworn_a=$(slot_energy hotbar 0); unworn_a=${unworn_a:-0}
+    unworn_b=$(slot_energy hotbar 1); unworn_b=${unworn_b:-0}
+    echo "  the same pair unworn over a ten-tick window: $off_a/0 -> $unworn_a/$unworn_b FE"
+    [ "$unworn_a" = "$off_a" ] || fail "an unworn chestplate gave up $(( off_a - unworn_a )) FE (no chest was worn)"
+    [ "$unworn_b" = 0 ] || fail "an unworn chestplate took $unworn_b FE (no chest was worn)"
+    if ! ctl screenshot "$SHOT_DIR/exo-distribute.png" >/dev/null 2>&1; then
+        echo "  WARNING: ctl screenshot failed; the hosted shots gate will fail" >&2
+    fi
+    echo "  screenshot: exo-distribute.png (read-open by the agent, never committed)"
+    ctl command "clear @s" >/dev/null 2>&1 || true
+}
+
+
+# Slice 59: the exo chestplate's unbreakable flag (EX2). Upstream
+# `ToolsContent.UNBREAKING_SETTINGS` gives the exo items
+# `DataComponents.UNBREAKABLE` (durability 0 + `Unbreakable(true)`, `:34-35`;
+# the chestplate is built with `ELECTRIC_SETTINGS`, the same properties, `:48`).
+# The declaration carries the same component, and the pin's armour wear
+# projects it from the item's default components (`damage_stack_worn`) before
+# Unbreaking or any mod hook (`process_change`), so a worn exo chestplate keeps
+# its damage under a real hit where the iron template's falls by one point.
+# SELFTEST=unbreakable (or SELFTEST_EXOFLAG=1) inverts the exo read.
+# Self-contained like LL2..EX1, so the selftest leg can run it early.
+exo_unbreakable_phase() {
+    local before after iron_before iron_after
+    chest_entry() { # the chest armour slot, as one JSON object
+        ctl inventory | jq -c '.armor[] | select(.part == "chest")'
+    }
+    chest_damage() { # the chest slot's damage value (0 when the key is absent)
+        chest_entry | jq -r '.damage // 0'
+    }
+    ctl command "gamemode survival" >/dev/null
+    ctl wait 4
+    ctl command "clear @s" >/dev/null 2>&1 || true
+    ctl command "effect clear @s" >/dev/null 2>&1 || true
+    ctl command "effect give @s minecraft:instant_health 1 10" >/dev/null 2>&1 || true
+    ctl wait 6
+    ctl command "item replace entity @s armor.chest with oritech:exo_chestplate 1" >/dev/null
+    ctl wait 6
+    before=$(chest_entry)
+    echo "  exo chestplate worn: $(jq -c '{item, damage: (.damage // 0), durability_left: (.durability_left // "none")}' <<<"$before")"
+    [ "$(jq -r '.item' <<<"$before")" = "oritech:exo_chestplate" ] \
+        || fail "the chest slot holds $(jq -r '.item' <<<"$before"), not the exo chestplate"
+    # `minecraft:generic` is in `#minecraft:bypasses_armor` (the pin's
+    # `DamageKind::Generic` answers true), so it never wears armour. A real
+    # armour-taking hit (`mob_attack`, which does not bypass armour) is the
+    # same 4 points upstream's hit gives, and the iron control below proves it
+    # lands: 4 damage wears one point of durability.
+    ctl command "damage @s 4 minecraft:mob_attack" >/dev/null
+    ctl wait 12
+    after=$(chest_entry)
+    echo "  after a 4-damage hit: $(jq -c '{item, damage: (.damage // 0), durability_left: (.durability_left // "none")}' <<<"$after")"
+    [ "$(jq -r '.item' <<<"$after")" = "oritech:exo_chestplate" ] \
+        || fail "the worn exo chestplate vanished after the hit: $(jq -c . <<<"$after")"
+    if [ "${SELFTEST_EXOFLAG:-0}" = 1 ] || [ "$SELFTEST" = unbreakable ]; then
+        echo "  SELFTEST_EXOFLAG: expecting the exo chestplate to lose durability where the pin refuses it (selftest: must fail)"
+        [ "$(jq -r '.damage // 0' <<<"$after")" != "$(jq -r '.damage // 0' <<<"$before")" ] \
+            || fail "SELFTEST_EXOFLAG: the exo chestplate kept its damage at $(chest_damage) after the hit, expected a fall (selftest: must fail)"
+    else
+        [ "$(jq -r '.damage // 0' <<<"$after")" = "$(jq -r '.damage // 0' <<<"$before")" ] \
+            || fail "the exo chestplate lost durability: damage $(jq -r '.damage // 0' <<<"$before") -> $(jq -r '.damage // 0' <<<"$after")"
+        [ "$(jq -r 'has("durability_left")' <<<"$after")" = false ] \
+            || fail "the exo chestplate reads a durability bar: $(jq -c '{max_damage, durability_left}' <<<"$after")"
+    fi
+    # The frame is the inventory with the chestplate worn: the chest slot and
+    # no durability bar on it, the visual the server-visible read states.
+    ctl open-inventory >/dev/null 2>&1 || true
+    ctl wait 4
+    if ! ctl screenshot "$SHOT_DIR/exo-unbreakable.png" >/dev/null 2>&1; then
+        echo "  WARNING: ctl screenshot failed; the hosted shots gate will fail" >&2
+    fi
+    echo "  screenshot: exo-unbreakable.png (read-open by the agent, never committed)"
+    ctl close >/dev/null 2>&1 || true
+    ctl wait 4
+    # The iron template is the control: the same hit wears it by exactly one.
+    ctl command "item replace entity @s armor.chest with minecraft:iron_chestplate 1" >/dev/null
+    ctl wait 12
+    iron_before=$(chest_entry)
+    [ "$(jq -r '.item' <<<"$iron_before")" = "minecraft:iron_chestplate" ] \
+        || fail "the chest slot holds $(jq -r '.item' <<<"$iron_before"), not the iron chestplate"
+    ctl command "damage @s 4 minecraft:mob_attack" >/dev/null
+    ctl wait 12
+    iron_after=$(chest_entry)
+    echo "  iron chestplate under the same hit: damage $(jq -r '.damage // 0' <<<"$iron_before") -> $(jq -r '.damage // 0' <<<"$iron_after"), durability_left $(jq -r '.durability_left // "none"' <<<"$iron_before") -> $(jq -r '.durability_left // "none"' <<<"$iron_after")"
+    [ "$(( $(jq -r '.damage // 0' <<<"$iron_after") - $(jq -r '.damage // 0' <<<"$iron_before") ))" = 1 ] \
+        || fail "the iron chestplate's damage went $(jq -r '.damage // 0' <<<"$iron_before") -> $(jq -r '.damage // 0' <<<"$iron_after"), expected exactly one more"
+    ctl command "item replace entity @s armor.chest with minecraft:air" >/dev/null || true
+    ctl command "gamemode creative" >/dev/null
+}
+
 
 # feed X Y Z ITEM: stand beside the machine and right-click it with ITEM in hand (the
 # player's own insertion path; the machine keeps its slots in the mod's view).
@@ -726,6 +1534,92 @@ feed_south() { # feed_south X Y Z ITEM
     ctl wait 2
     ctl interact "$1" "$2" "$3" >/dev/null || true
     ctl wait 4
+}
+
+# Slice 57: the crop filter's bonemealable validity query (0.2.65). Upstream
+# `DestroyerBlockEntity.isImmatureCrop` refuses any `BonemealableBlock` whose
+# `isValidBonemealTarget` is true (`:163-168`); the pin exposes only
+# `BlockStates::is_bonemealable` (`instanceof BonemealableBlock`,
+# block_states.rs:534), so an age-less bonemealable (a grass block, a sapling,
+# sugar cane) is held while the age table keeps its exact rule for wheat.
+# SELFTEST=bonemeal inverts the hold read. Self-contained like LL2..LL5, so
+# the selftest leg can run it early.
+crop_bonemeal_phase() {
+    local line attempt held
+    setblock_checked 46 100 20 minecraft:air
+    setblock_checked 45 100 20 minecraft:air
+    setblock_checked 47 100 20 minecraft:air
+    setblock_checked 46 100 21 minecraft:air
+    setblock_checked 46 100 17 minecraft:air
+    setblock_checked 46 100 20 "$LASER"
+    feed 46 100 20 oritech:machine_core_2
+    [ "$(block_name 47 100 20)" = "oritech:machine_core_2" ] \
+        || fail "the crop arm's core click did not place a core at (47,100,20) (now $(block_name 47 100 20))"
+    for attempt in 1 2 3 4; do
+        ctl command "clear @s" >/dev/null 2>&1 || true
+        ctl wait 4
+        ctl command "execute in minecraft:overworld run tp @s 46.5 100 18.5" >/dev/null 2>&1 || true
+        ctl wait 4
+        ctl look-at-block 46 100 20 south >/dev/null 2>&1 || true
+        ctl wait 2
+        ctl interact 46 100 20 >/dev/null 2>&1 || true
+        ctl wait 8
+        line=$(info 46 100 20)
+        read_info "$line"
+        [ "$ASSEMBLED" = yes ] && break
+        [ "$attempt" = 4 ] && fail "the crop arm never assembled"
+        echo "  crop arm assembly click (attempt $attempt) did not assemble; retrying"
+    done
+    feed 46 100 20 "$CROP_ADDON"
+    [ "$(block_name 45 100 20)" = "$CROP_ADDON" ] \
+        || fail "the crop filter click did not place the addon at (45,100,20) (now $(block_name 45 100 20))"
+    line=$(info 46 100 20)
+    read_info "$line"
+    expect ADDONS crop
+    # An age-less bonemealable: the pin answers is_bonemealable true for a
+    # grass block (native_block_state_reads.rs's own test) and it has no age
+    # property, so only the new query can hold it.
+    setblock_checked 46 100 17 minecraft:grass_block
+    drain 46 100 20
+    designator_give
+    designator_click 46 100 17
+    designator_click 46 100 20
+    ctl wait 8
+    line=$(info 46 100 20)
+    read_info "$line"
+    expect TARGET "[46, 100, 17]"
+    expect ENERGY 0
+    say "oritech energy 46 100 20 1280"
+    ctl wait 60
+    line=$(info 46 100 20)
+    read_info "$line"
+    held=$ENERGY
+    if [ "${SELFTEST_BONEMEAL:-0}" = 1 ] || [ "$SELFTEST" = bonemeal ]; then
+        echo "  SELFTEST_BONEMEAL: expecting the bonemealable grass block NOT to stand where the crop filter holds it (selftest: must fail)"
+        [ "$(block_name 46 100 17)" != "minecraft:grass_block" ] \
+            || fail "SELFTEST_BONEMEAL: the grass block still stands at (46,100,17) with the arm holding $held FE (selftest: must fail)"
+    else
+        expect ENERGY 1280
+        expect PROGRESS 0
+        expect SLOT0 empty
+        [ "$(block_name 46 100 17)" = "minecraft:grass_block" ] \
+            || fail "the crop-filter arm mined the bonemealable grass block (now $(block_name 46 100 17))"
+        echo "  bonemealable age-less: buffer and progress held exact for 60 ticks, grass block standing, slot0 empty"
+        # The control: stone is not bonemealable, so the filter does not hold it.
+        setblock_checked 46 100 17 minecraft:stone
+        ctl wait 10
+        line=$(info 46 100 20)
+        read_info "$line"
+        [ "$ENERGY" -lt 1280 ] \
+            || fail "the crop-filter arm did not fire at the stone control (buffer $ENERGY, expected below 1280)"
+        echo "  stone control: the arm fired at stone ($ENERGY FE left of 1280), so a non-bonemealable is not held"
+    fi
+    if ! ctl screenshot "$SHOT_DIR/crop-bonemeal.png" >/dev/null 2>&1; then
+        echo "  WARNING: ctl screenshot failed; the hosted shots gate will fail" >&2
+    fi
+    echo "  screenshot: crop-bonemeal.png (read-open by the agent, never committed)"
+    setblock_checked 46 100 17 minecraft:air
+    setblock_checked 45 100 20 minecraft:air
 }
 
 # Parses one info line into shell fields (ENERGY, CAPACITY, BURN, MAXBURN, FUEL,
@@ -797,6 +1691,8 @@ control_leg() {
     # both ids must stay unknown.
     ctl command "setblock 28 100 20 $ATOMIC" >/dev/null 2>&1 || true
     ctl command "item replace entity @s hotbar.9 with oritech:silicon_wafer 1" >/dev/null 2>&1 || true
+    # Slice 42: a dust of the ore-processing chain.
+    ctl give oritech:iron_dust 1 >/dev/null 2>&1 || true
     ctl wait 4
     local furnace core chiller lava addon capacitor control plating motor assembler adamant
     local centrifuge fluidaddon coaldust carbonfibre foundry steel rawnickel grinder
@@ -842,6 +1738,9 @@ control_leg() {
     [ "$name" = "minecraft:air" ] || fail "the control game holds $name at the Atomic Forge, so the block id was known"
     wafer=$(ctl inventory | jq -r '[.hotbar[], .main[] | select(.item == "oritech:silicon_wafer")] | length')
     [ "$wafer" = 0 ] || fail "the control game holds $wafer oritech:silicon_wafer, so that item id was known"
+    local dust
+    dust=$(ctl inventory | jq -r '[.hotbar[], .main[] | select(.item == "oritech:iron_dust")] | length')
+    [ "$dust" = 0 ] || fail "the control game holds $dust oritech:iron_dust, so that item id was known"
     [ "$grinder" = "minecraft:air" ] || fail "the control game holds $grinder, so the fragment forge id was known"
     # Slice 15: the Deep Drill block and a resource-node block.
     ctl command "setblock 36 100 18 $DRILL" >/dev/null 2>&1 || true
@@ -869,6 +1768,58 @@ echo "== launch (Overworld arena at y=100, the launcher-built game) =="
 if [ "$CONTROL" = 1 ]; then control_leg; fi
 launch
 arena
+# Slice 53: the SELFTEST=huntermode leg runs the same LL2 phase on a fresh rig
+# right here. The full scenario passes the template's 2400 s per-attempt cap
+# long before phase LL's hunter legs (measured: three capped attempts in run
+# 50675166515), so an inversion placed there would never be reached. Same
+# function, same assertion - only the phases before it are skipped.
+if [ "$SELFTEST" = huntermode ]; then
+    hunter_mode_phase
+    echo "SELFTEST=huntermode: the inverted neutral expectation did not fail (a bug)"
+    exit 0
+fi
+# Slice 54: the SELFTEST=hunterloot leg runs the same LL3 phase here, for the
+# same hosted-cap reason.
+if [ "$SELFTEST" = hunterloot ] || [ "${SELFTEST_HUNTERLOOT:-0}" = 1 ]; then
+    hunter_loot_phase
+    echo "SELFTEST=hunterloot: the inverted looting expectation did not fail (a bug)"
+    exit 0
+fi
+# Slice 55: the SELFTEST=huntercharge leg runs the same LL4 phase here, for the
+# same hosted-cap reason.
+if [ "$SELFTEST" = huntercharge ] || [ "${SELFTEST_HUNTERCHARGE:-0}" = 1 ]; then
+    hunter_charge_phase
+    echo "SELFTEST=huntercharge: the inverted charge expectation did not fail (a bug)"
+    exit 0
+fi
+# Slice 56: the SELFTEST=chestplate leg runs the same LL5 phase here, for the
+# same hosted-cap reason.
+if [ "$SELFTEST" = chestplate ] || [ "${SELFTEST_CHESTPLATE:-0}" = 1 ]; then
+    hunter_chest_phase
+    echo "SELFTEST=chestplate: the inverted chestplate expectation did not fail (a bug)"
+    exit 0
+fi
+# Slice 57: the SELFTEST=bonemeal leg runs the crop-validity phase here, for
+# the same hosted-cap reason as LL2..LL5.
+if [ "$SELFTEST" = bonemeal ] || [ "${SELFTEST_BONEMEAL:-0}" = 1 ]; then
+    crop_bonemeal_phase
+    echo "SELFTEST=bonemeal: the inverted hold expectation did not fail (a bug)"
+    exit 0
+fi
+# Slice 58: the SELFTEST=exodist leg runs the chestplate distribution phase
+# here, for the same hosted-cap reason as LL2..LL5.
+if [ "$SELFTEST" = exodist ] || [ "${SELFTEST_EXODIST:-0}" = 1 ]; then
+    exo_distribute_phase
+    echo "SELFTEST=exodist: the inverted hotbar expectation did not fail (a bug)"
+    exit 0
+fi
+# Slice 59: the SELFTEST=unbreakable leg runs the chestplate wear phase here,
+# for the same hosted-cap reason as LL2..EX1.
+if [ "$SELFTEST" = unbreakable ] || [ "${SELFTEST_EXOFLAG:-0}" = 1 ]; then
+    exo_unbreakable_phase
+    echo "SELFTEST=unbreakable: the inverted durability expectation did not fail (a bug)"
+    exit 0
+fi
 
 echo "== place the generator and a pulverizer out of its reach =="
 ctl command "setblock 0 100 0 $GENERATOR" >/dev/null
@@ -2101,6 +3052,114 @@ echo "  signal removed: the same addon let the bone finish in $RECIPE_TICKS tick
 ctl command "setblock 25 100 0 minecraft:air" >/dev/null
 ctl command "setblock 24 100 0 minecraft:air" >/dev/null
 
+echo "== MX1: the Control Unit Addon's four comparator modes read the machine =="
+# Slice 52: upstream the addon is a comparator source (`hasAnalogOutputSignal`
+# and `getAnalogOutputSignal` over its block entity's `currentOutput`). This
+# port's addon has no block entity, so the machine's tick mirrors the strength
+# and the addon block's BlockPart reads it; the read is the player's own: a
+# comparator in front of the addon drives dust, and the dust's `power` state
+# is what a comparator would show. The comparator at (26,100,0) faces west, so
+# it reads the addon at (25,100,0) and feeds the dust at (27,100,0).
+ctl command "setblock 24 100 0 minecraft:air" >/dev/null
+ctl command "setblock 25 100 0 minecraft:air" >/dev/null
+ctl command "setblock 26 100 0 minecraft:air" >/dev/null
+ctl command "setblock 27 100 0 minecraft:air" >/dev/null
+ctl wait 4
+setblock_checked 24 100 0 "$PULVERIZER"
+setblock_checked 25 100 0 "$REDSTONE_ADDON"
+# `setblock_checked` compares the block name, so the comparator's state is
+# checked by hand: facing west puts its input on the addon (west) and its
+# output on the dust (east), the pin's `diode_input_signal`.
+ctl command "setblock 26 100 0 minecraft:comparator[facing=west]" >/dev/null
+ctl wait 4
+case "$(ctl block 26 100 0 2>/dev/null | jq -r '.state // empty')" in
+    *facing=west*) ;;
+    *) fail "the comparator at 26,100,0 did not take facing=west" ;;
+esac
+setblock_checked 27 100 0 "minecraft:redstone_wire"
+drain 24 100 0
+say "oritech slot 24 100 0 1 0 minecraft:bone_meal"
+say "oritech slot 24 100 0 2 0 minecraft:bone_meal"
+say "oritech mode 24 100 0 power"
+ctl wait 6
+say "oritech energy 24 100 0 10000"
+expect_power 27 100 0 6
+if [ "${SELFTEST_COMPARATOR:-0}" = 1 ] || [ "$SELFTEST" = comparator ]; then
+    echo "  SELFTEST_COMPARATOR: expecting one more than the buffer's ratio (selftest: must fail)"
+    expect_power 27 100 0 7
+fi
+say "oritech energy 24 100 0 25000"
+expect_power 27 100 0 15
+echo "  power mode: 10,000/25,000 FE reads 6, a full buffer 15"
+if ! ctl screenshot "$SHOT_DIR/comparator-modes.png" >/dev/null 2>&1; then
+    echo "  WARNING: ctl screenshot failed; the hosted shots gate will fail" >&2
+fi
+echo "  screenshot: comparator-modes.png (read-open by the agent, never committed)"
+
+echo "== MX2: slot, progress and active modes, and the gate's mode split =="
+drain 24 100 0
+say "oritech mode 24 100 0 slot 0"
+ctl wait 6
+say "oritech slot 24 100 0 0 64 minecraft:bone"
+expect_power 27 100 0 15
+say "oritech slot 24 100 0 0 32 minecraft:bone"
+expect_power 27 100 0 7
+say "oritech slot 24 100 0 0 0 minecraft:bone"
+expect_power 27 100 0 0
+echo "  slot mode: 64 bone reads 15, 32 reads 7, an empty slot 0"
+# Progress: run a bone part way, then starve it so the saved progress freezes
+# (a starved machine keeps its timer), and compare the dust with the ratio.
+say "oritech mode 24 100 0 progress"
+say "oritech energy 24 100 0 10000"
+say "oritech slot 24 100 0 0 1 minecraft:bone"
+ctl wait 20
+say "oritech energy 24 100 0 0"
+ctl wait 8
+line=$(info 24 100 0)
+read_info "$line"
+[ "$PROGRESS" -gt 0 ] || fail "the progress leg made no progress: $line"
+[ "$PROGRESS" -lt "$RECIPE_TICKS" ] || fail "the progress leg finished before it was read: $line"
+WANT_POWER=$(( PROGRESS * 15 / RECIPE_TICKS ))
+expect_power 27 100 0 "$WANT_POWER"
+echo "  progress mode: progress $PROGRESS of $RECIPE_TICKS ticks reads $WANT_POWER"
+# Active: 15 while the craft runs, 0 once it is done.
+say "oritech mode 24 100 0 active"
+say "oritech energy 24 100 0 10000"
+ctl wait 8
+expect_power 27 100 0 15
+ctl wait 120
+expect_power 27 100 0 0
+echo "  active mode: 15 while the bone crafts, 0 when it is done"
+# The mode split: an output-mode addon does not gate (upstream's
+# `setRedstonePowered` returns early), and switching back to input gates at
+# once (this port re-derives the flag every tick).
+setblock_checked 25 101 0 minecraft:redstone_block
+say "oritech mode 24 100 0 power"
+say "oritech slot 24 100 0 0 1 minecraft:bone"
+say "oritech energy 24 100 0 5000"
+ctl wait 40
+line=$(info 24 100 0)
+read_info "$line"
+[ "$PROGRESS" -gt 0 ] || fail "an output-mode addon gated the machine: $line"
+say "oritech mode 24 100 0 input"
+ctl wait 6
+line=$(info 24 100 0)
+read_info "$line"
+expect REDSTONE disabled
+FROZEN_ENERGY=$ENERGY
+FROZEN_PROGRESS=$PROGRESS
+ctl wait 40
+line=$(info 24 100 0)
+read_info "$line"
+expect ENERGY "$FROZEN_ENERGY"
+expect PROGRESS "$FROZEN_PROGRESS"
+echo "  a powered addon gates only in input mode: $PROGRESS progress and $ENERGY FE held for 40 ticks after the switch"
+setblock_checked 25 101 0 minecraft:air
+setblock_checked 24 100 0 minecraft:air
+setblock_checked 25 100 0 minecraft:air
+setblock_checked 26 100 0 minecraft:air
+setblock_checked 27 100 0 minecraft:air
+
 echo "== AM: every carried recipe crafts in a real table, ingredients consumed =="
 # Slice 7 is data: items, three plating blocks, conventional tags and the jar's
 # own crafting recipes. `tools/craft_check.py` puts one ingredient in every cell
@@ -2843,6 +3902,301 @@ ctl command "setblock 33 101 10 minecraft:air" >/dev/null
 ctl command "setblock 33 100 9 minecraft:air" >/dev/null
 ctl wait 4
 
+# Slice 45: the fluid table's clump branch. The rig is CC/CD's shape - a core
+# above the controller, the Fluid Addon in the north addon slot, the clicks
+# from the south (the addon blocks the north approach) - and each case is
+# primed with exactly `ticks x 64 FE`: a slower machine starves unfinished, a
+# faster one leaves FE, so PROGRESS 0 + ENERGY 0 + the one declared result is
+# the exact tick count. Water is the file's bucket default (it names no
+# amount), and the tank assertion is that all 1,000 mB were accepted and then
+# drained.
+fluid_clump_rig() { # fluid_clump_rig X Z
+    local x=$1 z=$2 attempt line
+    setblock_checked "$x" 100 "$z" minecraft:air
+    setblock_checked "$x" 101 "$z" minecraft:air
+    setblock_checked "$x" 100 "$((z - 1))" minecraft:air
+    setblock_checked "$x" 100 "$((z + 1))" minecraft:air
+    ctl wait 4
+    setblock_checked "$x" 101 "$z" "oritech:machine_core_$CENTRIFUGE_CORE_TIER"
+    setblock_checked "$x" 100 "$((z - 1))" "$FLUID_ADDON"
+    setblock_checked "$x" 100 "$z" "$CENTRIFUGE"
+    ctl wait 8
+    [ "$(block_name "$x" 100 "$z")" = "$CENTRIFUGE" ] \
+        || fail "the fluid clump centrifuge at $x,$z did not place"
+    [ "$(block_name "$x" 100 "$((z - 1))")" = "$FLUID_ADDON" ] \
+        || fail "the Fluid Addon did not place in the north slot"
+    for attempt in 1 2 3 4 5 6; do
+        ctl command "clear @s" >/dev/null 2>&1 || true
+        ctl wait 4
+        ctl command "execute in minecraft:overworld run tp @s $x.5 100 $((z + 2)).5" >/dev/null 2>&1 || true
+        ctl wait 4
+        wait_stance "$x.5" "$((z + 2)).5"
+        ctl look-at-block "$x" 100 "$z" south >/dev/null 2>&1 || true
+        ctl wait 2
+        ctl interact "$x" 100 "$z" >/dev/null 2>&1 || true
+        ctl wait 8
+        line=$(info "$x" 100 "$z")
+        read_info "$line"
+        [ "$ASSEMBLED" = yes ] && break
+        echo "  fluid clump centrifuge assembly click (attempt $attempt) did not assemble; retrying"
+        [ "$attempt" = 6 ] && fail "the fluid clump centrifuge at $x,$z never assembled"
+    done
+    expect ASSEMBLED yes
+    expect CORE "oritech:machine_core_$CENTRIFUGE_CORE_TIER"
+}
+
+fluid_clump_case() { # fluid_clump_case X Z CLUMP RESULT TICKS [CAP] [SELFTEST]
+    local x=$1 z=$2 clump=$3 result=$4 ticks=$5 cap=${6:-0} selftest=${7:-0} line
+    fluid_clump_rig "$x" "$z"
+    drain "$x" 100 "$z"
+    line=$(fluid_put "$x" 100 "$z" minecraft:water 1000)
+    read_info "$line"
+    expect TANK_FLUID minecraft:water
+    expect TANK_AMOUNT 1000
+    expect ACCEPTED 1000
+    feed_south "$x" 100 "$z" "$clump"
+    line=$(info "$x" 100 "$z")
+    read_info "$line"
+    expect INPUT "$clump x1"
+    if [ "$cap" = 1 ]; then
+        # The platinum file spends 14,400 FE, more than the plain 10,000 buffer.
+        # The Capacitor Addon goes into the south slot *after* every click (it
+        # would block feed_south's approach) and widens the buffer to 2,010,000.
+        setblock_checked "$x" 100 "$((z + 1))" "$CAPACITOR_ADDON"
+        ctl wait 4
+    fi
+    say "oritech energy $x 100 $z $((ticks * CENTRIFUGE_RATE))"
+    ctl wait $((ticks + 60))
+    line=$(info "$x" 100 "$z")
+    read_info "$line"
+    expect PROGRESS 0
+    expect RECIPE none
+    expect INPUT empty
+    expect OUT1 empty
+    expect TANK_FLUID empty
+    expect TANK_AMOUNT 0
+    expect OUT0 "$result x2"
+    if [ "$selftest" = 1 ]; then
+        echo "  SELFTEST_FLUIDCLUMP: expecting one more tick's FE than the craft spends (selftest: must fail)"
+        expect ENERGY "$CENTRIFUGE_RATE"
+    fi
+    expect ENERGY 0
+    echo "  $clump + 1000 mB water -> $OUT0 in exactly $ticks ticks for exactly $((ticks * CENTRIFUGE_RATE)) FE, tank emptied"
+}
+
+echo "== CJ: the fluid table's clump branch - water and one clump make two gems, exact FE =="
+FLUID_CLUMP_SELFTEST=0
+if [ "${SELFTEST_FLUIDCLUMP:-0}" = 1 ] || [ "$SELFTEST" = fluidclump ]; then FLUID_CLUMP_SELFTEST=1; fi
+fluid_clump_case 46 10 oritech:iron_clump oritech:iron_gem "$FLUID_CLUMP_TICKS" 0 "$FLUID_CLUMP_SELFTEST"
+fluid_clump_case 48 10 oritech:copper_clump oritech:copper_gem "$FLUID_CLUMP_TICKS"
+fluid_clump_case 46 14 oritech:gold_clump oritech:gold_gem "$FLUID_CLUMP_TICKS"
+fluid_clump_case 48 14 oritech:nickel_clump oritech:nickel_gem "$FLUID_CLUMP_TICKS"
+
+echo "== CK: the platinum fluid file - 225 ticks, exactly 14,400 FE, primed whole through a Capacitor Addon =="
+fluid_clump_case 46 18 oritech:platinum_clump oritech:platinum_gem "$FLUID_PLATINUM_TICKS" 1
+
+echo "== CL: without water the fluid file makes nothing: the item table answers, and dirt makes nothing =="
+# Upstream's own fallback (`CentrifugeBlockEntity.getRecipe`: a fluid recipe wins
+# when the addon and the tank match, else `getNormalRecipe`). The iron clump has
+# an item file too: x1 gem + 3 small nickel dust in exactly 100 ticks for
+# exactly 6,400 FE - which is not the fluid file's x2.
+fluid_clump_rig 48 18
+drain 48 100 18
+feed_south 48 100 18 oritech:iron_clump
+line=$(info 48 100 18)
+read_info "$line"
+expect INPUT "oritech:iron_clump x1"
+say "oritech energy 48 100 18 $CLUMP_SPENT"
+ctl wait $((CLUMP_TICKS + 60))
+line=$(info 48 100 18)
+read_info "$line"
+expect PROGRESS 0
+expect RECIPE none
+expect INPUT empty
+expect OUT0 "oritech:iron_gem x1"
+expect OUT1 "oritech:small_nickel_dust x3"
+expect TANK_FLUID empty
+expect ENERGY 0
+echo "  no water: $OUT0 + $OUT1 in exactly $CLUMP_TICKS ticks for exactly $CLUMP_SPENT FE (the item file, not the fluid one)"
+# Dirt names the clay fluid file's ingredient tag but has no item-table file: with
+# no water neither table answers, so the buffer and the dirt stay put.
+fluid_clump_rig 46 22
+drain 46 100 22
+feed_south 46 100 22 minecraft:dirt
+line=$(info 46 100 22)
+read_info "$line"
+expect INPUT "minecraft:dirt x1"
+say "oritech energy 46 100 22 10000"
+ctl wait 80
+line=$(info 46 100 22)
+read_info "$line"
+expect PROGRESS 0
+expect RECIPE none
+expect INPUT "minecraft:dirt x1"
+expect OUT0 empty
+expect OUT1 empty
+expect ENERGY 10000
+echo "  no water, dirt: progress $PROGRESS, recipe $RECIPE, $ENERGY FE kept, nothing made"
+for x in 46 48; do
+    for z in 10 14 18 22; do
+        ctl command "setblock $x 100 $z minecraft:air" >/dev/null
+        ctl command "setblock $x 101 $z minecraft:air" >/dev/null
+        ctl command "setblock $x 100 $((z - 1)) minecraft:air" >/dev/null
+        ctl command "setblock $x 100 $((z + 1)) minecraft:air" >/dev/null
+    done
+done
+ctl wait 4
+
+# Slice 43: the clump -> gem centrifuge branch. `clump_case` places an
+# assembled centrifuge (one core above, the furnace's offset), feeds one
+# carried clump through the player's right click and primes exactly
+# `ticks x 64 FE`: a machine that spent one FE more a tick would starve
+# before its last tick, one less would leave FE in the buffer, so the final
+# `PROGRESS 0` + `ENERGY 0` + both declared outputs is the exact tick count.
+# `SELFTEST=gem` (or SELFTEST_GEM=1) flips the first case's buffer expectation
+# by one tick, so that leg must fail.
+clump_case() { # clump_case X Z INPUT RESULT COUNT RESULT2 COUNT2 TICKS [SELFTEST]
+    local x=$1 z=$2 input=$3 result=$4 count=$5 result2=$6 count2=$7 ticks=$8 selftest=${9:-0}
+    setblock_checked "$x" 100 "$z" minecraft:air
+    setblock_checked "$x" 101 "$z" minecraft:air
+    ctl wait 4
+    setblock_checked "$x" 101 "$z" "oritech:machine_core_$CENTRIFUGE_CORE_TIER"
+    setblock_checked "$x" 100 "$z" "$CENTRIFUGE"
+    ctl wait 8
+    [ "$(block_name "$x" 100 "$z")" = "$CENTRIFUGE" ] || fail "the clump centrifuge at $x,$z did not place"
+    local attempt line
+    for attempt in 1 2 3 4 5 6; do
+        ctl command "clear @s" >/dev/null 2>&1 || true
+        ctl wait 4
+        ctl command "execute in minecraft:overworld run tp @s $x.5 100 $((z - 2)).5" >/dev/null 2>&1 || true
+        ctl wait 4
+        wait_stance "$x.5" "$((z - 2)).5"
+        ctl look-at-block "$x" 100 "$z" north >/dev/null 2>&1 || true
+        ctl wait 2
+        ctl interact "$x" 100 "$z" >/dev/null 2>&1 || true
+        ctl wait 8
+        line=$(info "$x" 100 "$z")
+        read_info "$line"
+        [ "$ASSEMBLED" = yes ] && break
+        echo "  clump centrifuge assembly click (attempt $attempt) did not assemble; retrying"
+        [ "$attempt" = 6 ] && fail "the clump centrifuge at $x,$z never assembled"
+    done
+    expect ASSEMBLED yes
+    expect CORE "oritech:machine_core_$CENTRIFUGE_CORE_TIER"
+    drain "$x" 100 "$z"
+    feed "$x" 100 "$z" "$input"
+    line=$(info "$x" 100 "$z")
+    read_info "$line"
+    expect INPUT "$input x1"
+    say "oritech energy $x 100 $z $((ticks * CENTRIFUGE_RATE))"
+    ctl wait $((ticks + 60))
+    line=$(info "$x" 100 "$z")
+    read_info "$line"
+    expect PROGRESS 0
+    expect RECIPE none
+    expect INPUT empty
+    expect OUT0 "$result x$count"
+    expect OUT1 "$result2 x$count2"
+    if [ "$selftest" = 1 ]; then
+        echo "  SELFTEST_GEM: expecting one more tick's FE than the craft spends (selftest: must fail)"
+        expect ENERGY "$CENTRIFUGE_RATE"
+    else
+        expect ENERGY 0
+    fi
+    echo "  $input -> $OUT0 + $OUT1 in exactly $ticks ticks for exactly $((ticks * CENTRIFUGE_RATE)) FE"
+}
+
+echo "== GA: one carried clump per centrifuge file makes its gem and byproduct, exact FE =="
+CLUMP_SELFTEST=0
+if [ "${SELFTEST_GEM:-0}" = 1 ] || [ "$SELFTEST" = gem ]; then CLUMP_SELFTEST=1; fi
+# The five item `centrifuge/clump/*` files, each with a core above the controller.
+clump_case 36 8 oritech:iron_clump oritech:iron_gem 1 oritech:small_nickel_dust 3 "$CLUMP_TICKS" "$CLUMP_SELFTEST"
+clump_case 38 8 oritech:copper_clump oritech:copper_gem 1 oritech:small_gold_dust 3 "$CLUMP_TICKS"
+clump_case 40 8 oritech:gold_clump oritech:gold_gem 1 oritech:small_copper_dust 3 "$CLUMP_TICKS"
+clump_case 42 8 oritech:nickel_clump oritech:nickel_gem 1 oritech:small_platinum_dust 2 "$CLUMP_TICKS"
+clump_case 44 8 oritech:platinum_clump oritech:platinum_gem 1 oritech:fluxite 1 "$PLATINUM_TICKS"
+
+echo "== GB: the iron gem smelts into an iron ingot in the powered furnace for exactly 3,200 FE =="
+# The other half of the branch: the gem the centrifuge made is a smelting
+# ingredient (the jar's 200-tick file at the furnace's 0.5 speed = 100 ticks).
+setblock_checked 36 100 12 minecraft:air
+setblock_checked 36 101 12 minecraft:air
+ctl wait 4
+setblock_checked 36 100 12 "$FURNACE"
+ctl wait 8
+[ "$(block_name 36 100 12)" = "$FURNACE" ] || fail "the gem furnace did not place"
+setblock_checked 36 101 12 "oritech:machine_core_$FURNACE_CORE_TIER"
+for attempt in 1 2 3 4 5 6; do
+    ctl command "clear @s" >/dev/null 2>&1 || true
+    ctl wait 4
+    ctl command "execute in minecraft:overworld run tp @s 36.5 100 10.5" >/dev/null 2>&1 || true
+    ctl wait 4
+    wait_stance "36.5" "10.5"
+    ctl look-at-block 36 100 12 north >/dev/null 2>&1 || true
+    ctl wait 2
+    ctl interact 36 100 12 >/dev/null 2>&1 || true
+    ctl wait 8
+    line=$(info 36 100 12)
+    read_info "$line"
+    [ "$ASSEMBLED" = yes ] && break
+    echo "  gem furnace assembly click (attempt $attempt) did not assemble; retrying"
+    [ "$attempt" = 6 ] && fail "the gem furnace never assembled"
+done
+expect ASSEMBLED yes
+expect CORE "oritech:machine_core_$FURNACE_CORE_TIER"
+feed 36 100 12 oritech:iron_gem
+line=$(info 36 100 12)
+read_info "$line"
+expect INPUT "oritech:iron_gem x1"
+say "oritech energy 36 100 12 $GEM_SPENT"
+ctl wait 140
+line=$(info 36 100 12)
+read_info "$line"
+expect PROGRESS 0
+expect ENERGY 0
+expect INPUT empty
+expect OUT0 "minecraft:iron_ingot x1"
+echo "  oritech:iron_gem -> $OUT0 in exactly $GEM_TICKS ticks for exactly $GEM_SPENT FE"
+
+echo "== GC: every other carried gem smelting file runs in the same furnace =="
+# `/oritech slot` is the harness route into an output slot; it is sent as a
+# chat line (like clear_out) because `slot_put`'s fresh-reply poll would hang
+# on two identical "slot 1 = empty" answers.
+gem_clear_out() { # gem_clear_out X Y Z
+    ctl chat "/oritech slot $1 $2 $3 1 0 minecraft:air" >/dev/null
+    ctl wait 8
+    local line
+    line=$(info "$1" "$2" "$3")
+    read_info "$line"
+    expect OUT0 empty
+}
+GEM_INPUTS=(oritech:copper_gem oritech:gold_gem oritech:nickel_gem oritech:platinum_gem)
+GEM_OUT=("minecraft:copper_ingot x1" "minecraft:gold_ingot x1" "oritech:nickel_ingot x1" "oritech:platinum_ingot x1")
+for i in "${!GEM_INPUTS[@]}"; do
+    gem_clear_out 36 100 12
+    feed 36 100 12 "${GEM_INPUTS[$i]}"
+    line=$(info 36 100 12)
+    read_info "$line"
+    expect INPUT "${GEM_INPUTS[$i]} x1"
+    say "oritech energy 36 100 12 $GEM_SPENT"
+    ctl wait 140
+    line=$(info 36 100 12)
+    read_info "$line"
+    expect PROGRESS 0
+    expect ENERGY 0
+    expect INPUT empty
+    [ "$OUT0" = "${GEM_OUT[$i]}" ] \
+        || fail "smelting ${GEM_INPUTS[$i]}: out0 is '$OUT0', expected '${GEM_OUT[$i]}'"
+    echo "  ${GEM_INPUTS[$i]} -> $OUT0 for exactly $GEM_SPENT FE"
+done
+for x in 36 38 40 42 44; do
+    ctl command "setblock $x 100 8 minecraft:air" >/dev/null
+    ctl command "setblock $x 101 8 minecraft:air" >/dev/null
+done
+ctl command "setblock 36 100 12 minecraft:air" >/dev/null
+ctl command "setblock 36 101 12 minecraft:air" >/dev/null
+ctl wait 4
+
 echo "== FA: an unassembled foundry with a valid pair and 5,000 FE makes nothing =="
 # Slice 10. `FoundryBlockEntity` is a `MultiblockMachineEntity` with three core
 # positions; `isActive(ASSEMBLED)` gates its whole tick. The pair is the jar's
@@ -3066,6 +4420,110 @@ foundry_case 4 100 14 80 oritech:electrum_ingot 1 oritech:foundry/alloy/electrum
 # `foundry/alloy/netherite`: a gold + a netherite scrap -> one netherite ingot, 80 ticks.
 foundry_case 4 100 14 80 minecraft:netherite_ingot 1 oritech:foundry/alloy/netherite \
     minecraft:gold_ingot minecraft:netherite_scrap
+
+echo "== FF: the gem alloys - two gems into three ingots, 80 ticks, exactly 10,240 FE =="
+# Slice 44: `foundry/alloy/gem/{iron,copper,gold,nickel}` are the first carried
+# foundry files whose two ingredients are the same item (slice 46 adds
+# platinum). Assembled with the
+# same three cores, primed with exactly `80 x 128` FE: a slower machine would
+# not finish and a faster one would leave FE behind.
+GEMALLOY_TICKS=80
+GEMALLOY_SPENT=$((GEMALLOY_TICKS * FOUNDRY_RATE))
+GEMALLOY_SELFTEST=0
+if [ "${SELFTEST_GEMALLOY:-0}" = 1 ] || [ "$SELFTEST" = gemalloy ]; then GEMALLOY_SELFTEST=1; fi
+# Slice 46: the platinum file has its own switch so the inversion names the
+# family it inverts (`SELFTEST=platinum`).
+PLATINUM_SELFTEST=0
+if [ "${SELFTEST_PLATINUM:-0}" = 1 ] || [ "$SELFTEST" = platinum ]; then PLATINUM_SELFTEST=1; fi
+gem_alloy_case() { # gem_alloy_case INPUT RESULT RECIPE [SELFTEST]
+    local gem=$1 result=$2 recipe=$3 selftest=${4:-0}
+    ctl command "setblock 4 100 14 minecraft:air" >/dev/null
+    ctl wait 4
+    ctl command "setblock 4 100 14 $FOUNDRY" >/dev/null
+    ctl wait 8
+    ctl command "clear @s" >/dev/null
+    ctl wait 4
+    ctl command "execute in minecraft:overworld run tp @s 4.5 100 12.5" >/dev/null
+    ctl wait 4
+    ctl look-at-block 4 100 14 north >/dev/null
+    ctl wait 2
+    ctl interact 4 100 14 >/dev/null 2>&1 || true
+    ctl wait 10
+    local line
+    line=$(info 4 100 14)
+    read_info "$line"
+    expect ASSEMBLED yes
+    expect OUT0 empty
+    drain 4 100 14
+    feed 4 100 14 "$gem"
+    feed 4 100 14 "$gem"
+    line=$(info 4 100 14)
+    read_info "$line"
+    expect IN0 "$gem x1"
+    expect IN1 "$gem x1"
+    say "oritech energy 4 100 14 $GEMALLOY_SPENT"
+    ctl wait 8
+    line=$(info 4 100 14)
+    read_info "$line"
+    expect RECIPE "$recipe"
+    ctl wait $((GEMALLOY_TICKS + 40))
+    line=$(info 4 100 14)
+    read_info "$line"
+    expect PROGRESS 0
+    expect RECIPE none
+    expect IN0 empty
+    expect IN1 empty
+    expect OUT0 "$result x3"
+    if [ "$selftest" = 1 ]; then
+        echo "  SELFTEST_PLATINUM: expecting one more tick's FE than the alloy spends (selftest: must fail)"
+        expect ENERGY "$FOUNDRY_RATE"
+    elif [ "$GEMALLOY_SELFTEST" = 1 ] && [ "$recipe" = oritech:foundry/alloy/gem/iron ]; then
+        echo "  SELFTEST_GEMALLOY: expecting one more tick's FE than the alloy spends (selftest: must fail)"
+        expect ENERGY "$FOUNDRY_RATE"
+    fi
+    expect ENERGY 0
+    echo "  two $gem -> $result x3 in exactly $GEMALLOY_TICKS ticks for exactly $GEMALLOY_SPENT FE"
+}
+gem_alloy_case oritech:iron_gem minecraft:iron_ingot oritech:foundry/alloy/gem/iron
+gem_alloy_case oritech:copper_gem minecraft:copper_ingot oritech:foundry/alloy/gem/copper
+gem_alloy_case oritech:gold_gem minecraft:gold_ingot oritech:foundry/alloy/gem/gold
+gem_alloy_case oritech:nickel_gem oritech:nickel_ingot oritech:foundry/alloy/gem/nickel
+# Slice 46: the platinum file, carried now that its result exists.
+gem_alloy_case oritech:platinum_gem oritech:platinum_ingot oritech:foundry/alloy/gem/platinum "$PLATINUM_SELFTEST"
+# The one-gem control: one input cannot pay a two-ingredient file, so the
+# buffer and the gem stay put. Slice 46: the platinum gem has a carried file
+# now (the two-platinum differential of slice 44 became a real craft), so the
+# control is one gem of each metal.
+gem_control() { # gem_control LABEL IN0_EXPECTED ITEM...
+    local label=$1 want_in0=$2 item line
+    shift 2
+    ctl command "setblock 4 100 14 minecraft:air" >/dev/null
+    ctl wait 4
+    ctl command "setblock 4 100 14 $FOUNDRY" >/dev/null
+    ctl wait 8
+    ctl command "clear @s" >/dev/null
+    ctl wait 4
+    ctl command "execute in minecraft:overworld run tp @s 4.5 100 12.5" >/dev/null
+    ctl wait 4
+    ctl look-at-block 4 100 14 north >/dev/null
+    ctl wait 2
+    ctl interact 4 100 14 >/dev/null 2>&1 || true
+    ctl wait 10
+    drain 4 100 14
+    for item in "$@"; do feed 4 100 14 "$item"; done
+    say "oritech energy 4 100 14 5000"
+    ctl wait 60
+    line=$(info 4 100 14)
+    read_info "$line"
+    expect PROGRESS 0
+    expect RECIPE none
+    expect ENERGY 5000
+    expect IN0 "$want_in0"
+    expect OUT0 empty
+    echo "  $label: progress $PROGRESS, recipe $RECIPE, $ENERGY FE kept, nothing made"
+}
+gem_control "one iron gem" "oritech:iron_gem x1" oritech:iron_gem
+gem_control "one platinum gem" "oritech:platinum_gem x1" oritech:platinum_gem
 ctl command "setblock 4 100 14 minecraft:air" >/dev/null
 ctl command "setblock 4 100 15 minecraft:air" >/dev/null
 ctl command "setblock 4 101 14 minecraft:air" >/dev/null
@@ -3214,6 +4672,98 @@ expect OUT1 empty
 expect OUT2 empty
 echo "  cobblestone (no carried recipe): nothing made, no FE spent, buffer still $ENERGY"
 
+echo "== GL: the swept families - each jar tag file crafts its declared result =="
+# Slice 50: the sweep's newly workable files. Each takes a tag the jar itself
+# ships (every value is a 26.3 item or an id this package declares) and makes
+# its declared result: the ten dye files, the nickel-ore file and the three
+# recycle files - 120 ticks each except ore/nickel's 40. Priming exactly the
+# cost is the fail-capable arithmetic: a faster machine would leave FE, a
+# slower one would starve unfinished. `SELFTEST=grindertag` inverts the first
+# case's buffer expectation.
+TAG_SELFTEST=0
+if [ "${SELFTEST_GRINDERTAG:-0}" = 1 ] || [ "$SELFTEST" = grindertag ]; then TAG_SELFTEST=1; fi
+grinder_tag_case() { # grinder_tag_case TICKS RECIPE ITEM OUT0 [OUT1]
+    local ticks=$1 recipe=$2 item=$3 out0=$4 out1=${5:-none} line
+    grinder_fresh
+    drain 20 100 18
+    feed 20 100 18 "$item"
+    line=$(info 20 100 18)
+    read_info "$line"
+    if [ "$INPUT" != "$item x1" ]; then
+        echo "  feed of $item did not land (input: $INPUT); retrying once"
+        feed 20 100 18 "$item"
+        line=$(info 20 100 18)
+        read_info "$line"
+    fi
+    expect INPUT "$item x1"
+    say "oritech energy 20 100 18 $((ticks * GRINDER_RATE))"
+    ctl wait 8
+    line=$(info 20 100 18)
+    read_info "$line"
+    expect RECIPE "$recipe"
+    ctl wait $((ticks + 40))
+    line=$(info 20 100 18)
+    read_info "$line"
+    expect PROGRESS 0
+    expect RECIPE none
+    expect ENERGY 0
+    expect INPUT empty
+    expect OUT0 "$out0"
+    if [ "$out1" != none ]; then expect OUT1 "$out1"; else expect OUT1 empty; fi
+    expect OUT2 empty
+    if [ "$out1" != none ]; then
+        echo "  $item -> $out0, $out1 in exactly $ticks ticks for exactly $((ticks * GRINDER_RATE)) FE, buffer 0"
+    else
+        echo "  $item -> $out0 in exactly $ticks ticks for exactly $((ticks * GRINDER_RATE)) FE, buffer 0"
+    fi
+}
+grinder_tag_case 40 oritech:grinder/ore/nickel oritech:nickel_ore \
+    "oritech:raw_nickel x2" "oritech:raw_platinum x1"
+if ! ctl screenshot "$SHOT_DIR/fragment-forge-ore-nickel.png" >/dev/null 2>&1; then
+    echo "  WARNING: ctl screenshot failed; the hosted shots gate will fail" >&2
+fi
+echo "  screenshot: fragment-forge-ore-nickel.png (read-open by the agent, never committed)"
+
+if [ "$TAG_SELFTEST" = 1 ]; then
+    echo "  SELFTEST_GRINDERTAG: expecting one more tick's FE than the craft spends (selftest: must fail)"
+    expect ENERGY "$GRINDER_RATE"
+fi
+
+grinder_tag_case 120 oritech:grinder/dyes/black minecraft:ink_sac "minecraft:black_dye x1"
+grinder_tag_case 120 oritech:grinder/dyes/blue minecraft:lapis_lazuli "minecraft:blue_dye x1"
+grinder_tag_case 120 oritech:grinder/dyes/cyan minecraft:pitcher_plant "minecraft:cyan_dye x1"
+grinder_tag_case 120 oritech:grinder/dyes/light_gray minecraft:oxeye_daisy "minecraft:light_gray_dye x1"
+grinder_tag_case 120 oritech:grinder/dyes/magenta minecraft:allium "minecraft:magenta_dye x1"
+grinder_tag_case 120 oritech:grinder/dyes/orange minecraft:orange_tulip "minecraft:orange_dye x1"
+grinder_tag_case 120 oritech:grinder/dyes/pink minecraft:pink_tulip "minecraft:pink_dye x1"
+grinder_tag_case 120 oritech:grinder/dyes/red minecraft:poppy "minecraft:red_dye x1"
+grinder_tag_case 120 oritech:grinder/dyes/white minecraft:bone_meal "minecraft:white_dye x1"
+grinder_tag_case 120 oritech:grinder/dyes/yellow minecraft:dandelion "minecraft:yellow_dye x1"
+grinder_tag_case 120 oritech:grinder/recycle/diamond minecraft:diamond_axe "minecraft:diamond x1"
+grinder_tag_case 120 oritech:grinder/recycle/iron_dust minecraft:iron_axe "oritech:iron_dust x1"
+grinder_tag_case 120 oritech:grinder/recycle/netherite_scrap minecraft:netherite_axe "minecraft:netherite_scrap x1"
+
+echo "== GM: the alloy dusts - one alloy ingot becomes its dust in 40 ticks for exactly 10,240 FE =="
+# Slice 51: `grinder/{adamant,electrum,steel}.json`. Adamant's ingredient is the
+# item `oritech:adamant_ingot`; electrum's and steel's are the carried
+# `c:ingots/*` tags. Each makes one dust in 40 ticks at 256 FE a tick = exactly
+# 10,240 FE. Priming exactly the cost is the fail-capable arithmetic: a faster
+# machine would leave FE, a slower one would starve unfinished.
+# `SELFTEST=grinderalloy` inverts the steel case's buffer expectation.
+ALLOY_SELFTEST=0
+if [ "${SELFTEST_GRINDERALLOY:-0}" = 1 ] || [ "$SELFTEST" = grinderalloy ]; then ALLOY_SELFTEST=1; fi
+grinder_tag_case 40 oritech:grinder/steel oritech:steel_ingot "oritech:steel_dust x1"
+if ! ctl screenshot "$SHOT_DIR/fragment-forge-steel-dust.png" >/dev/null 2>&1; then
+    echo "  WARNING: ctl screenshot failed; the hosted shots gate will fail" >&2
+fi
+echo "  screenshot: fragment-forge-steel-dust.png (read-open by the agent, never committed)"
+if [ "$ALLOY_SELFTEST" = 1 ]; then
+    echo "  SELFTEST_GRINDERALLOY: expecting one more tick's FE than the craft spends (selftest: must fail)"
+    expect ENERGY "$GRINDER_RATE"
+fi
+grinder_tag_case 40 oritech:grinder/adamant oritech:adamant_ingot "oritech:adamant_dust x1"
+grinder_tag_case 40 oritech:grinder/electrum oritech:electrum_ingot "oritech:electrum_dust x1"
+
 echo "== GE: the raw nickel smelts into one ingot in the powered furnace =="
 ctl command "setblock 24 100 18 minecraft:air" >/dev/null
 ctl command "setblock 24 101 18 minecraft:air" >/dev/null
@@ -3348,6 +4898,186 @@ expect INPUT empty
 expect OUT0 "minecraft:raw_iron x2"
 expect OUT1 "oritech:raw_nickel x1"
 echo "  with room again the same ore made 2 raw iron + 1 nickel for exactly $((GRINDER_TICKS * GRINDER_RATE)) FE"
+
+echo "== GH: the dust files - one ingot becomes its dust in 40 ticks for exactly 10,240 FE =="
+# Slice 47: the five `grinder/dust/*.json` files. Each takes a metal's
+# `c:ingots/<metal>` tag and makes one `<metal>_dust` in 40 ticks at 256 FE a
+# tick = exactly 10,240 FE; the platinum file is the headline (the tag slice 46
+# declared). Priming exactly the cost is the fail-capable arithmetic: a faster
+# machine would leave FE, a slower one would starve unfinished.
+# `SELFTEST=grinderdust` inverts the platinum case's buffer expectation.
+DUST_SELFTEST=0
+if [ "${SELFTEST_GRINDERDUST:-0}" = 1 ] || [ "$SELFTEST" = grinderdust ]; then DUST_SELFTEST=1; fi
+grinder_dust_case() { # grinder_dust_case INGOT DUST RECIPE
+    local ingot=$1 dust=$2 recipe=$3 line
+    grinder_fresh
+    drain 20 100 18
+    feed 20 100 18 "$ingot"
+    line=$(info 20 100 18)
+    read_info "$line"
+    if [ "$INPUT" != "$ingot x1" ]; then
+        echo "  feed of $ingot did not land (input: $INPUT); retrying once"
+        feed 20 100 18 "$ingot"
+        line=$(info 20 100 18)
+        read_info "$line"
+    fi
+    expect INPUT "$ingot x1"
+    say "oritech energy 20 100 18 $GRINDER_SPENT"
+    ctl wait 8
+    line=$(info 20 100 18)
+    read_info "$line"
+    expect RECIPE "$recipe"
+    ctl wait $((GRINDER_TICKS + 40))
+    line=$(info 20 100 18)
+    read_info "$line"
+    expect PROGRESS 0
+    expect RECIPE none
+    expect ENERGY 0
+    expect INPUT empty
+    expect OUT0 "$dust x1"
+    expect OUT1 empty
+    expect OUT2 empty
+    echo "  $ingot -> $dust x1 in exactly $GRINDER_TICKS ticks for exactly $GRINDER_SPENT FE, buffer 0, byproduct slots empty"
+}
+grinder_dust_case minecraft:iron_ingot oritech:iron_dust oritech:grinder/dust/iron
+grinder_dust_case minecraft:copper_ingot oritech:copper_dust oritech:grinder/dust/copper
+grinder_dust_case minecraft:gold_ingot oritech:gold_dust oritech:grinder/dust/gold
+grinder_dust_case oritech:nickel_ingot oritech:nickel_dust oritech:grinder/dust/nickel
+grinder_dust_case oritech:platinum_ingot oritech:platinum_dust oritech:grinder/dust/platinum
+if [ "$DUST_SELFTEST" = 1 ]; then
+    echo "  SELFTEST_GRINDERDUST: expecting one more tick's FE than the craft spends (selftest: must fail)"
+    expect ENERGY "$GRINDER_RATE"
+fi
+
+echo "== GI: cobblestone is refused by every grinder file and keeps its FE =="
+grinder_fresh
+drain 20 100 18
+feed 20 100 18 minecraft:cobblestone
+line=$(info 20 100 18)
+read_info "$line"
+expect INPUT empty
+say "oritech energy 20 100 18 $GRINDER_SPENT"
+ctl wait 60
+line=$(info 20 100 18)
+read_info "$line"
+expect PROGRESS 0
+expect RECIPE none
+expect ENERGY "$GRINDER_SPENT"
+expect OUT0 empty
+expect OUT1 empty
+expect OUT2 empty
+echo "  cobblestone: progress $PROGRESS, recipe $RECIPE, all $ENERGY FE kept, nothing made"
+
+echo "== GJ: the small-dust files - one nugget becomes its small dust in 40 ticks for exactly 10,240 FE =="
+# Slice 48: the five `grinder/smalldust/*.json` files. Each takes a metal's
+# `c:nuggets/<metal>` tag and makes one `small_<metal>_dust` in 40 ticks at 256
+# FE a tick = exactly 10,240 FE. Priming exactly the cost is the fail-capable
+# arithmetic: a faster machine would leave FE, a slower one would starve
+# unfinished. `SELFTEST=grindersmalldust` inverts the platinum case's buffer
+# expectation.
+SMALLDUST_SELFTEST=0
+if [ "${SELFTEST_GRINDERSMALLDUST:-0}" = 1 ] || [ "$SELFTEST" = grindersmalldust ]; then SMALLDUST_SELFTEST=1; fi
+grinder_smalldust_case() { # grinder_smalldust_case NUGGET SMALLDUST RECIPE
+    local nugget=$1 smalldust=$2 recipe=$3 line
+    grinder_fresh
+    drain 20 100 18
+    feed 20 100 18 "$nugget"
+    line=$(info 20 100 18)
+    read_info "$line"
+    if [ "$INPUT" != "$nugget x1" ]; then
+        echo "  feed of $nugget did not land (input: $INPUT); retrying once"
+        feed 20 100 18 "$nugget"
+        line=$(info 20 100 18)
+        read_info "$line"
+    fi
+    expect INPUT "$nugget x1"
+    say "oritech energy 20 100 18 $GRINDER_SPENT"
+    ctl wait 8
+    line=$(info 20 100 18)
+    read_info "$line"
+    expect RECIPE "$recipe"
+    ctl wait $((GRINDER_TICKS + 40))
+    line=$(info 20 100 18)
+    read_info "$line"
+    expect PROGRESS 0
+    expect RECIPE none
+    expect ENERGY 0
+    expect INPUT empty
+    expect OUT0 "$smalldust x1"
+    expect OUT1 empty
+    expect OUT2 empty
+    echo "  $nugget -> $smalldust x1 in exactly $GRINDER_TICKS ticks for exactly $GRINDER_SPENT FE, buffer 0, byproduct slots empty"
+}
+grinder_smalldust_case minecraft:iron_nugget oritech:small_iron_dust oritech:grinder/smalldust/iron
+grinder_smalldust_case minecraft:gold_nugget oritech:small_gold_dust oritech:grinder/smalldust/gold
+grinder_smalldust_case oritech:copper_nugget oritech:small_copper_dust oritech:grinder/smalldust/copper
+grinder_smalldust_case oritech:nickel_nugget oritech:small_nickel_dust oritech:grinder/smalldust/nickel
+grinder_smalldust_case oritech:platinum_nugget oritech:small_platinum_dust oritech:grinder/smalldust/platinum
+if [ "$SMALLDUST_SELFTEST" = 1 ]; then
+    echo "  SELFTEST_GRINDERSMALLDUST: expecting one more tick's FE than the craft spends (selftest: must fail)"
+    expect ENERGY "$GRINDER_RATE"
+fi
+
+echo "== GK: the raw-ore files - one raw ore becomes a clump and two small clumps in 40 ticks for exactly 10,240 FE =="
+# Slice 49: the four `grinder/raw/*.json` files that resolve here. Each takes a
+# metal's `c:raw_materials/<metal>` tag and makes one `<metal>_clump` plus two
+# small clumps of the next metal in 40 ticks at 256 FE a tick = exactly 10,240
+# FE - the first grinder family that fills all three output slots in one craft.
+# Priming exactly the cost is the fail-capable arithmetic: a faster machine
+# would leave FE, a slower one would starve unfinished. The nickel file's third
+# result is x2 (the jar's number, not the brief's "three").
+# `SELFTEST=grinderraw` inverts the last case's buffer expectation.
+RAW_SELFTEST=0
+if [ "${SELFTEST_GRINDERRAW:-0}" = 1 ] || [ "$SELFTEST" = grinderraw ]; then RAW_SELFTEST=1; fi
+grinder_raw_case() { # grinder_raw_case RAW RECIPE OUT0 OUT1 OUT2
+    local raw=$1 recipe=$2 out0=$3 out1=$4 out2=$5 line
+    grinder_fresh
+    drain 20 100 18
+    feed 20 100 18 "$raw"
+    line=$(info 20 100 18)
+    read_info "$line"
+    if [ "$INPUT" != "$raw x1" ]; then
+        echo "  feed of $raw did not land (input: $INPUT); retrying once"
+        feed 20 100 18 "$raw"
+        line=$(info 20 100 18)
+        read_info "$line"
+    fi
+    expect INPUT "$raw x1"
+    say "oritech energy 20 100 18 $GRINDER_SPENT"
+    ctl wait 8
+    line=$(info 20 100 18)
+    read_info "$line"
+    expect RECIPE "$recipe"
+    ctl wait $((GRINDER_TICKS + 40))
+    line=$(info 20 100 18)
+    read_info "$line"
+    expect PROGRESS 0
+    expect RECIPE none
+    expect ENERGY 0
+    expect INPUT empty
+    expect OUT0 "$out0"
+    expect OUT1 "$out1"
+    expect OUT2 "$out2"
+    echo "  $raw -> $out0, $out1, $out2 in exactly $GRINDER_TICKS ticks for exactly $GRINDER_SPENT FE, buffer 0"
+}
+grinder_raw_case minecraft:raw_iron oritech:grinder/raw/iron \
+    "oritech:iron_clump x1" "oritech:small_iron_clump x3" "oritech:small_nickel_clump x3"
+if ! ctl screenshot "$SHOT_DIR/fragment-forge-raw-iron.png" >/dev/null 2>&1; then
+    echo "  WARNING: ctl screenshot failed; the hosted shots gate will fail" >&2
+fi
+echo "  screenshot: fragment-forge-raw-iron.png (read-open by the agent, never committed)"
+grinder_raw_case minecraft:raw_copper oritech:grinder/raw/copper \
+    "oritech:copper_clump x1" "oritech:small_copper_clump x3" "oritech:small_gold_clump x3"
+grinder_raw_case minecraft:raw_gold oritech:grinder/raw/gold \
+    "oritech:gold_clump x1" "oritech:small_gold_clump x3" "oritech:small_copper_clump x3"
+grinder_raw_case oritech:raw_nickel oritech:grinder/raw/nickel \
+    "oritech:nickel_clump x1" "oritech:small_nickel_clump x3" "oritech:small_platinum_clump x2"
+if [ "$RAW_SELFTEST" = 1 ]; then
+    echo "  SELFTEST_GRINDERRAW: expecting one more tick's FE than the craft spends (selftest: must fail)"
+    expect ENERGY "$GRINDER_RATE"
+fi
+
+
 ctl command "setblock 20 100 18 minecraft:air" >/dev/null
 ctl command "setblock 24 100 18 minecraft:air" >/dev/null
 ctl wait 4
@@ -4042,97 +5772,6 @@ echo "  the node block is unconsumed at (37,99,18)"
 # Slice 17: the designator helpers. Unlike `feed`, these never replace the
 # held stack between clicks: the stored position must survive on the one
 # stack from the drill click to the arm click.
-designator_give() {
-    ctl command "clear @s" >/dev/null 2>&1 || true
-    ctl wait 4
-    ctl command "item replace entity @s hotbar.0 with oritech:target_designator 1" >/dev/null
-    ctl wait 4
-    ctl select 1 >/dev/null
-    ctl wait 3
-}
-designator_click() { # X Y Z [east]: right-click with the designator in hand.
-    # The drill's 26-core ring occupies its west and upper neighbours, so
-    # its south face is occluded by the (36,101,17) core from the usual
-    # stance ("no face ... is visible from here", measured in the first
-    # slice-17 run); the east face is ring-free, hence the east stance.
-    # The teleport-then-look can also fail transiently under load (the player
-    # has not settled and the floor stone crosses the ray; measured in the
-    # slice-19 rerun at LF), so the aim retries like `mine_assemble` does.
-    local attempt tx tz px pz
-    # 0.2.29: five attempts, not three — the LF click exhausted three under
-    # load in e2e-special-default6 while passing in the five runs before it.
-    for attempt in 1 2 3 4 5; do
-        if [ "${4:-}" = east ]; then
-            face=east
-            tx=$(( $1 + 2 )).5; tz=$3.5
-        else
-            face=north
-            tx=$1.5; tz=$(( $3 - 2 )).5
-        fi
-        # Slice 28: re-lay the stance cell's floor (checked, hence retried)
-        # before teleporting: arena()'s single fill can silently miss a
-        # cell ("Could not set the block" bursts in the chat dumps), and
-        # the player then stands on the natural terrain at y=96 under the
-        # stance — measured twice at LF with the x/z poll already matching
-        # (e2e-redstoneextender-default1/2.log diagnostic [43.5, 96.0, 21.5]).
-        setblock_checked "${tx%.*}" 99 "${tz%.*}" minecraft:stone
-        if [ "${4:-}" = east ]; then
-            ctl command "execute in minecraft:overworld run tp @s $(( $1 + 2 )).5 100 $3.5" >/dev/null
-        else
-            ctl command "execute in minecraft:overworld run tp @s $1.5 100 $(( $3 - 2 )).5" >/dev/null
-        fi
-        ctl wait 6
-        # 0.2.28 harness hardening: under full-box load the agent's own player
-        # position lags the server teleport by seconds, so `look-at-block`
-        # raycasts from the *previous* stance (the arm itself in the way) and
-        # fails all three attempts — measured twice at LF (e2e-hunter-default
-        # logs), while the same stance in isolation looks fine (hunter-probe2).
-        # Wait until the reported position actually is the stance before
-        # looking; the click and its assertions are unchanged.
-        # Slice 28: the poll now includes Y — the failed final run's
-        # diagnostic read pos [43.5, 96.0, 21.5] with x/z already matching,
-        # so an x/z-only poll passed while the reported stance was four
-        # blocks under the floor line and every look missed.
-        for _ in $(seq 1 20); do
-            read -r px py pz <<<"$(ctl state 2>/dev/null | jq -r '[(.player.position[0] // empty), (.player.position[1] // empty), (.player.position[2] // empty)] | @tsv' || true)"
-            if [ -n "$px" ] && [ -n "$py" ] && [ -n "$pz" ] \
-                && awk -v a="$px" -v b="$tx" 'BEGIN { exit !((a - b < 0.6) && (b - a < 0.6)) }' \
-                && awk -v a="$py" 'BEGIN { exit !((a - 100 < 0.6) && (100 - a < 0.6)) }' \
-                && awk -v a="$pz" -v b="$tz" 'BEGIN { exit !((a - b < 0.6) && (b - a < 0.6)) }'; then
-                break
-            fi
-            ctl wait 4 >/dev/null
-        done
-        # 0.2.29: settle after the poll as well — LF exhausted even five
-        # attempts in e2e-special-default6/7 under full load while the
-        # identical stance probes clean in isolation (probe-lf-click.log).
-        ctl wait 8 >/dev/null
-        # 0.2.29: retry the look itself while standing at the stance — the
-        # client view syncs behind the server position under load, so a
-        # single look per attempt exhausted all five in default9 while the
-        # same stance probes clean in isolation (probe-lf-click.log).
-        looked=0
-        for _ in $(seq 1 20); do
-            if ctl look-at-block "$1" "$2" "$3" "$face" >/dev/null 2>&1; then
-                looked=1
-                break
-            fi
-            ctl wait 5 >/dev/null
-        done
-        if [ "$looked" = 1 ]; then
-            break
-        fi
-        if [ "$attempt" = 5 ]; then
-            echo "  designator look diagnostic: $(ctl state 2>/dev/null | jq -c '{pos: .player.position, target: .target}' 2>/dev/null || echo unavailable)"
-            fail "look-at-block $1 $2 $3 ($face) never found a visible face"
-        fi
-        echo "  designator look-at-block $1 $2 $3 ($face) failed (attempt $attempt); re-aiming after a settle"
-        ctl wait 10
-    done
-    ctl wait 2
-    echo "  designator interact($1,$2,$3): $(ctl interact "$1" "$2" "$3" | jq -c '{ok, block: .block.block}')"
-    ctl wait 8
-}
 designator_target() { # the components string of the first designator stack, or "none"
     ctl inventory | jq -r '[.hotbar[], .main[] | select(.item == "oritech:target_designator")] | first | .components // "none"'
 }
@@ -4683,6 +6322,24 @@ awk -v got="$HUNTER_OUT1" 'BEGIN { exit !(got == 100) }' \
     || fail "the out-of-range ravager read $HUNTER_OUT1 health, expected untouched 100 (read $HUNTER_OUT0 at the summon)"
 echo "  hunted: in-range ravager 100 -> $HUNTER_IN1 health (fall exactly $HUNTER_FALL = ten 2.0 damage ticks) for exactly 12800 FE (100 firings at 128 FE, buffer 12800 -> 0); out-of-range ravager untouched at $HUNTER_OUT1"
 
+echo "== LL2: the designator cycles the hunter mode; the neutral mob falls only after the first click =="
+hunter_mode_phase
+
+echo "== LL3: a Yield Addon on a hunter arm makes the hunted mobs' drops roll with looting =="
+hunter_loot_phase
+
+echo "== LL4: a hunter arm charges the creeper it fires at =="
+hunter_charge_phase
+
+echo "== LL5: a hunter arm charges the exo chestplate the player it fires at wears =="
+hunter_chest_phase
+
+echo "== EX1: a worn exo chestplate hands its charge to another carried chestplate =="
+exo_distribute_phase
+
+echo "== EX2: the exo chestplate is unbreakable: a hit leaves it whole where iron wears =="
+exo_unbreakable_phase
+
 echo "== LM: an aimed budding amethyst is energized (random-ticked) instead of mined =="
 # `energizeBuddingBehavior.fireAtBlock` (`LaserArmBlockBehavior.java:111-125`):
 # an aimed `laser_accelerated` block is random-ticked every firing but the
@@ -5118,6 +6775,9 @@ line=$(info 46 100 20)
 read_info "$line"
 expect ENERGY 0
 echo "  unfitted: the same immature wheat mined for exactly the primed 128 FE with the addon gone (0 -> 128 -> $ENERGY)"
+
+echo "== LQ2: the crop filter holds an age-less bonemealable; stone is not held =="
+crop_bonemeal_phase
 
 echo "== LR: the Combi Addon sets all four counters from its stored tally =="
 # `LaserArmBlockEntity.java:497-502`: a combi entity's stored tally assigns
@@ -6526,7 +8186,12 @@ expect REDSTONE disabled
 expect RECIPE none
 expect PROGRESS 0
 expect IN0 "oritech:nickel_ingot x1"
-expect ENERGY "$REDSTONE_PRIMED"
+if [ "${SELFTEST_REDSTONE_EXTENDER_ASSEMBLER:-0}" = 1 ]; then
+    echo "  SELFTEST_REDSTONE_EXTENDER_ASSEMBLER: expecting the extender-offered gated assembler to have spent one tick (this must fail)"
+    expect ENERGY "$((REDSTONE_PRIMED - 128))"
+else
+    expect ENERGY "$REDSTONE_PRIMED"
+fi
 echo "  through the extender, powered: progress $PROGRESS recipe $RECIPE after 60 ticks, buffer still $ENERGY FE, in0 $IN0, addons $ADDONS, redstone $REDSTONE"
 setblock_checked 36 102 19 minecraft:air
 ctl wait 130
@@ -6625,6 +8290,58 @@ echo "  extender alone: exactly 50 ticks at 64 FE for exactly 3200 FE (CB's plai
 # and NB1's identical "slot 1 = empty" reply would hang this cleanup.
 slot_put 16 100 10 2 0 minecraft:air >/dev/null
 slot_put 16 100 10 1 0 minecraft:air >/dev/null
+
+echo "== NB7: a powered Control Unit on the extender's neighbour gates the centrifuge =="
+# Slice 35: the same membership rule over the centrifuge's extended
+# scan (slice 31 entries; `writeAddons` over the getAllAddons result):
+# the control unit offered through the NB1 extender is written this
+# controller, so powered it holds the craft; released, the plain
+# gathered tally runs (50 ticks at 64 FE = 3,200 FE, CB/NB2 figures).
+setblock_checked 16 101 9 "$REDSTONE_ADDON"
+setblock_checked 16 102 9 minecraft:redstone_block
+ctl wait 6
+SIGNAL=$(block_name 16 102 9)
+[ "$SIGNAL" = "minecraft:redstone_block" ] || fail "the signal source at 16,102,9 reads '$SIGNAL'"
+drain 16 100 10
+feed_south 16 100 10 oritech:coal_dust
+line=$(info 16 100 10)
+read_info "$line"
+expect ADDONS redstone+extender
+expect REDSTONE disabled
+expect INPUT "oritech:coal_dust x1"
+expect ENERGY 0
+say "oritech energy 16 100 10 $REDSTONE_PRIMED"
+ctl wait 60
+line=$(info 16 100 10)
+read_info "$line"
+expect ADDONS redstone+extender
+expect REDSTONE disabled
+expect RECIPE none
+expect PROGRESS 0
+expect INPUT "oritech:coal_dust x1"
+if [ "${SELFTEST_REDSTONE_EXTENDER_CENTRIFUGE:-0}" = 1 ]; then
+    echo "  SELFTEST_REDSTONE_EXTENDER_CENTRIFUGE: expecting the extender-offered gated centrifuge to have spent one tick (this must fail)"
+    expect ENERGY "$((REDSTONE_PRIMED - 64))"
+else
+    expect ENERGY "$REDSTONE_PRIMED"
+fi
+echo "  through the extender, powered: progress $PROGRESS recipe $RECIPE after 60 ticks, buffer still $ENERGY FE, input $INPUT, addons $ADDONS, redstone $REDSTONE"
+setblock_checked 16 102 9 minecraft:air
+ctl wait 80
+line=$(info 16 100 10)
+read_info "$line"
+expect ADDONS redstone+extender
+expect REDSTONE enabled
+expect PROGRESS 0
+expect RECIPE none
+expect INPUT empty
+expect OUT0 "oritech:carbon_fibre_strands x1"
+expect ENERGY "$((REDSTONE_PRIMED - 3200))"
+echo "  signal removed: the same coal dust finished in exactly 50 ticks for exactly 3200 FE, buffer $ENERGY (extender and control neutral as fitted)"
+drain 16 100 10
+slot_put 16 100 10 2 0 minecraft:air >/dev/null
+slot_put 16 100 10 1 0 minecraft:air >/dev/null
+setblock_checked 16 101 9 minecraft:air
 
 echo "== NB3: a Fluid Addon through the extender switches the centrifuge to clay =="
 setblock_checked 16 101 9 "$FLUID_ADDON"
@@ -6754,6 +8471,64 @@ slot_put 4 100 14 0 0 minecraft:air >/dev/null
 slot_put 4 100 14 2 0 minecraft:air >/dev/null
 setblock_checked 4 100 13 minecraft:air
 
+echo "== NB8: a powered Control Unit on the extender's neighbour gates the foundry =="
+# Slice 36: the same membership rule over the foundry's extended scan
+# (slice 31 entries; `writeAddons` over the getAllAddons result): the
+# control unit offered through the NB5 extender is written this
+# controller, so powered it holds the alloy (NB7's shape); released,
+# the plain gathered tally runs (26 ticks at 128 FE = 3,328 FE, NB6/FD
+# figures). The foundry stays assembled from NB5.
+setblock_checked 4 100 13 "$EXTENDER_ADDON"
+setblock_checked 4 101 13 "$REDSTONE_ADDON"
+setblock_checked 4 102 13 minecraft:redstone_block
+ctl wait 6
+SIGNAL=$(block_name 4 102 13)
+[ "$SIGNAL" = "minecraft:redstone_block" ] || fail "the signal source at 4,102,13 reads '$SIGNAL'"
+drain 4 100 14
+slot_put 4 100 14 0 1 oritech:coal_dust >/dev/null
+slot_put 4 100 14 1 1 minecraft:iron_ingot >/dev/null
+line=$(info 4 100 14)
+read_info "$line"
+expect ADDONS redstone+extender
+expect REDSTONE disabled
+expect IN0 "oritech:coal_dust x1"
+expect IN1 "minecraft:iron_ingot x1"
+expect ENERGY 0
+say "oritech energy 4 100 14 $REDSTONE_PRIMED"
+ctl wait 60
+line=$(info 4 100 14)
+read_info "$line"
+expect ADDONS redstone+extender
+expect REDSTONE disabled
+expect RECIPE none
+expect PROGRESS 0
+expect IN0 "oritech:coal_dust x1"
+expect IN1 "minecraft:iron_ingot x1"
+if [ "${SELFTEST_REDSTONE_EXTENDER_FOUNDRY:-0}" = 1 ]; then
+    echo "  SELFTEST_REDSTONE_EXTENDER_FOUNDRY: expecting the extender-offered gated foundry to have spent one tick (this must fail)"
+    expect ENERGY "$((REDSTONE_PRIMED - 128))"
+else
+    expect ENERGY "$REDSTONE_PRIMED"
+fi
+echo "  through the extender, powered: progress $PROGRESS recipe $RECIPE after 60 ticks, buffer still $ENERGY FE, in0 $IN0, in1 $IN1, addons $ADDONS, redstone $REDSTONE"
+setblock_checked 4 102 13 minecraft:air
+ctl wait 70
+line=$(info 4 100 14)
+read_info "$line"
+expect ADDONS redstone+extender
+expect REDSTONE enabled
+expect PROGRESS 0
+expect RECIPE none
+expect IN0 empty
+expect IN1 empty
+expect OUT0 "oritech:steel_ingot x1"
+expect ENERGY "$((REDSTONE_PRIMED - 3328))"
+echo "  signal removed: the same pair finished in exactly 26 ticks for exactly 3328 FE, buffer $ENERGY (extender and control neutral as fitted)"
+slot_put 4 100 14 2 0 minecraft:air >/dev/null
+drain 4 100 14
+setblock_checked 4 101 13 minecraft:air
+setblock_checked 4 100 13 minecraft:air
+
 # Slice 32: extender traversal on furnace and chiller (gate log cited).
 # Furnace slot is below the controller in the floor (8,99,0); the Speed
 # rig neighbour is its east floor cell (9,99,0). Through the extender
@@ -6804,6 +8579,59 @@ expect ENERGY 0
 [ "$(count_in "$OUT0")" -eq "$((BEFORE_OUT + 1))" ] \
     || fail "the extender-alone smelt produced '$OUT0', expected one more ingot: $line"
 echo "  extender alone: exactly 100 ticks at 32 FE for exactly 3200 FE (J's plain figures)"
+
+echo "== OC2b: a powered Control Unit on the extender's east neighbour gates the furnace =="
+# Slice 37: the same membership rule over the furnace's extended scan
+# (slice 32 entries; `writeAddons` over the getAllAddons result): the
+# control unit offered through the OC1 extender is written this
+# controller, so powered it holds the smelt (NB8's shape); released,
+# the plain gathered tally runs (100 ticks at 32 FE = 3,200 FE, OC2/J
+# figures). The extender stays below the furnace from OC1.
+setblock_checked 9 99 0 "$REDSTONE_ADDON"
+setblock_checked 10 99 0 minecraft:redstone_block
+ctl wait 6
+SIGNAL=$(block_name 10 99 0)
+[ "$SIGNAL" = "minecraft:redstone_block" ] || fail "the signal source at 10,99,0 reads '$SIGNAL'"
+drain 8 100 0
+feed 8 100 0 minecraft:iron_ore
+line=$(info 8 100 0)
+read_info "$line"
+expect ADDONS redstone+extender
+expect REDSTONE disabled
+expect INPUT "minecraft:iron_ore x1"
+expect ENERGY 0
+say "oritech energy 8 100 0 $REDSTONE_PRIMED"
+ctl wait 60
+line=$(info 8 100 0)
+read_info "$line"
+expect ADDONS redstone+extender
+expect REDSTONE disabled
+expect RECIPE none
+expect PROGRESS 0
+expect INPUT "minecraft:iron_ore x1"
+if [ "${SELFTEST_REDSTONE_EXTENDER_FURNACE:-0}" = 1 ]; then
+    echo "  SELFTEST_REDSTONE_EXTENDER_FURNACE: expecting the extender-offered gated furnace to have spent one tick (this must fail)"
+    expect ENERGY "$((REDSTONE_PRIMED - 32))"
+else
+    expect ENERGY "$REDSTONE_PRIMED"
+fi
+echo "  through the extender, powered: progress $PROGRESS recipe $RECIPE after 60 ticks, buffer still $ENERGY FE, input $INPUT, addons $ADDONS, redstone $REDSTONE"
+BEFORE_OUT=$(count_in "$OUT0")
+setblock_checked 10 99 0 minecraft:air
+ctl wait 150
+line=$(info 8 100 0)
+read_info "$line"
+expect ADDONS redstone+extender
+expect REDSTONE enabled
+expect PROGRESS 0
+expect RECIPE none
+expect INPUT empty
+expect ENERGY "$((REDSTONE_PRIMED - 3200))"
+[ "$(count_in "$OUT0")" -eq "$((BEFORE_OUT + 1))" ] \
+    || fail "the released smelt produced '$OUT0', expected one more ingot: $line"
+echo "  signal removed: the same ore smelted in exactly 100 ticks for exactly 3200 FE, buffer $ENERGY (extender and control neutral as fitted)"
+drain 8 100 0
+setblock_checked 9 99 0 minecraft:air
 
 echo "== OC3: an extender in the chiller slot offers its upper neighbour =="
 setblock_checked 12 100 -2 "$EXTENDER_ADDON"
@@ -6856,4 +8684,611 @@ expect TANK_AMOUNT 0
 echo "  extender alone: exactly 200 ticks at 32 FE for exactly 6400 FE, tank emptied (S's plain figures)"
 setblock_checked 12 100 -2 minecraft:air
 
-echo "PASS: an unfuelled generator made no FE, a pulverizer with no power kept its bone, one coal click started the burn at 32 FE a tick, bone became exactly 6 bone meal in exactly 100 ticks for exactly 3,200 FE, the adjacent pulverizer ran on the generator's FE, stone was refused by both machines, the machines survived a relaunch, a powered furnace with no core smelted nothing even with ore and 5,000 FE in it, its core arrived by a right click and assembly gated it, 320 FE advanced a smelt exactly ten ticks, iron ore became an iron ingot for exactly 3,200 FE, breaking the core disassembled the machine mid-smelt and kept its progress and reassembly resumed it, every new block placed and read back, every one of the seven carried pulverizer recipes crafted with its input consumed, an industrial chiller with no core froze nothing even with a bucket of water and 5,000 FE, its core assembled it one block to the north, a bucket of water entered the tank through the block's own declared fluid handler, 320 FE advanced the freeze exactly ten ticks, water became exactly 3 ice for exactly 6,400 FE with the tank emptied, lava became exactly 2 obsidian, 1000 mB of declared still_steam froze exactly 3 snow blocks for exactly 6,400 FE while water against the snow recipe stayed at progress 0, only the chiller had a tank, a lava generator with an empty tank made no FE and one with no core burned the lava in its tank for nothing, its core assembled it one block above, 100 mB of lava entered its tank through the block's own declared fluid handler and left it when the burn loaded, a 120-tick burn made exactly 7,680 FE at exactly 64 a tick, its ten-target push handed that whole 7,680 FE to an adjacent pulverizer which spent it on a bone, an unassembled one pushed nothing until its core came back, a tank of water made no FE, 100 mB of declared still_sheol_fire burned exactly 800 ticks for exactly 51,200 FE, all seven default addon blocks placed and read back and an undeclared one was refused, a speed addon made the pulverizer finish a bone in exactly 67 ticks for exactly 3,886 FE while the same machine without it took 100 ticks and 3,200, an efficiency addon made the same craft cost exactly 2,700 FE, a capacitor addon raised the buffer to 2,025,000 FE and held both a 25,000 and a 1,000,000 write before clamping back, a charged burst addon crafted in exactly 13 ticks for 416 FE, a processing addon turned two bones into twelve bone meal in one completion for 4,800 FE, the furnace, chiller and lava generator each ran their own addon slot for exactly 3,886, 7,772 and 7,590 FE, all seven addon blocks placed and read back, a Control Unit Addon beside a redstone block held a pulverizer's whole tick for 40 ticks and left its bone, its recipe and exactly 10,000 FE untouched, removing the signal let the same machine finish the bone for exactly 3,200 FE, all nineteen carried crafting recipes crafted in a real table with their ingredients consumed and the generator's grid one nickel short crafting nothing, raw silicon smelted into silicon in exactly 30 ticks for exactly 960 FE, an assembler with a full motor grid and 1,280 FE but no core crafted nothing, its three cores assembled it and exactly 6,144 FE made two motors in 48 ticks with every input slot emptied, a second craft spent exactly 6,144 and left the extra 1,280 in its buffer, one coil short it made and spent nothing, a slot holding two steel paid for one ingredient and kept the spare, and all five carried assembler recipes crafted their declared output for their own exact cost, and every carried loot table rolled its own block, an unassembled centrifuge with coal dust and 5,000 FE made no carbon fibre and spent nothing, its core above assembled it and 50 ticks turned one coal dust into exactly one carbon fibre strand for exactly 3,200 FE with the input emptied, a Fluid Addon and a tank of only 100 mB of water made no clay and spent no FE (the recipe needs 250), the same machine with 250 mB made exactly one clay in 100 ticks for exactly 6,400 FE and emptied its tank, and the same water and dirt without the Fluid Addon made nothing, a foundry with a valid pair and 5,000 FE but no core made nothing, its three cores assembled it with their average quality, two iron ingots made no alloy and spent no FE, one coal dust and one iron in the slots opposite the file's order became exactly one steel ingot in exactly 26 ticks for exactly 3,328 FE with both inputs emptied, and its adamant, electrum and netherite alloys each crafted their declared output for exactly 10,240 FE, a centrifuge whose output slot was already full of the result neither took its coal dust nor spent a single FE in 60 ticks and the same machine with the slot emptied again made one carbon fibre for exactly 3,200 FE, a full 8,000 mB tank and a full clay slot took neither the dirt nor a millibucket and the same machine with the slot emptied made one clay and drained exactly 250 mB, an unassembled Fragment Forge with iron ore and 5,000 FE made nothing, seven cores assembled it with their average quality, one iron ore became exactly two raw iron and one raw nickel in 40 ticks for exactly 10,240 FE with the buffer at 0, the raw nickel smelted into one ingot in the powered furnace in exactly 100 ticks for 3,200 FE, a cobblestone no grinder recipe names made nothing and spent nothing, a full byproduct slot took neither the ore nor a single FE until it was emptied, every other carried grinder recipe crafted its declared output for its own exact cost, an unassembled Atomic Forge with all three wafer inputs and a full 5,120 FE made nothing, eight core positions in a ring assembled it with average quality 3, a full charge made exactly one silicon wafer and emptied the buffer, one FE less left the inputs and all 5,119 FE untouched for 60 ticks, a deepslate input whose jar recipe's result has no consumer here made nothing, an unassembled refinery with 10,000 FE made nothing, its nine cores and two chamber modules assembled it and an empty tank still made nothing, 1000 mB of lava became exactly 4000 still_steam + 100 still_sulfuric_acid + 200 still_sheol_fire mB in 80 ticks for exactly 5,120 FE, a second craft filled the tanks to 8000/200/400 and a third was refused whole with the lava kept, and every carried loot table rolled its own block, ore_nickel placed in stone wrote nickel ore and in deepslate wrote deepslate nickel ore while the same feature in air wrote nothing, ore_platinum wrote deepslate platinum ore in deepslate and endstone platinum ore in end stone, and the nickel and platinum ore loot tables gave raw nickel and raw platinum, all eleven resource-node blocks were given and read back with the nickel node's loot roll giving nothing, an unassembled Deep Drill over a placed nickel node made nothing, its twenty-six cores assembled it, an unpowered drill targeted the node and spent nothing, air below targeted nothing and kept its 5,000 FE, a stone-covered node targeted nothing, and a powered drill made exactly one raw nickel in exactly twenty steps for exactly 20,480 FE (a 20,000 FE prime to nineteen steps, then the last step's 1,024 FE) with the buffer at 0 and the node block unconsumed, an unfuelled generator beside an aimed assembled laser arm moved nothing, the arm aimed at air fired nothing and kept the generator's FE, an unassembled drill's buffer rose through the arm while it made nothing, and an assembled drill fed only by a generator through the arm made exactly one raw nickel for exactly 20,480 FE with one coal accounting for every FE at the frozen snapshot and the node block unconsumed, and the target designator aimed that arm by clicks alone (air storing nothing, the drill click storing its position on the held stack, the arm click aiming it there, with no /oritech target command in the laser leg), and a generator-fed designator-aimed arm mined a lone stone for exactly 1280 FE (ten firings for 1254 needed progress) into one cobblestone in slot 0 with the target cell air and 26 progress carried, while an aimed unfuelled arm, a fuelled unaimed arm and bedrock all stayed inert, a speed addon in its slot made the arm mine a lone stone for exactly 1536 FE (eight firings at 192 FE for 1504 needed progress, 32 carried) against the unfitted rig's 1280 FE, a redstone block beside the arm itself and a powered Control Unit Addon in its slot each held it inert with buffer and progress exact for 60 ticks, and removing either signal let it resume — at the addon cost with the speed addon, at the baseline 1280 FE with the neutral control unit, a Hunter Addon in the arm's slot made it hunt a summoned hostile in range for exactly 20.0 health over exactly 100 firings at 128 FE while an out-of-range hostile stayed at full health, and an aimed budding amethyst was energized into budding beside itself by the arm's random ticks (with random_tick_speed 0 and no FE it grew nothing) while the budding block itself stayed standing, a Silk Touch Addon made the arm mine a lone stone back as minecraft:stone x1 for exactly 1280 FE against the unfitted arm's cobblestone, a Yield Addon broke nine diamond ore for more diamonds in its slots than the unfitted arm's exact nine, a Quarry Addon mined all four stones of a floating 2x2 patch around its aim for exactly 5120 FE, and a Crop Filter Addon held immature wheat unpaid and standing while mature wheat mined for exactly 128 FE and the same immature wheat mined unfitted, a Combi Addon carrying a spliced tally mined a lone stone back as minecraft:stone x1 for exactly 1280 FE with its silk bool winning over its yield count, mined all four stones of a floating 2x2 patch around its aim for exactly 5120 FE with silk drops, and held immature wheat unpaid while mature wheat mined, all from the one stored tally, and a generator beside an assembled Addon Splicer primed full held its charge and its connected extender-linked Silk Touch and Yield addons until a redstone rising edge spent the whole 50,000,000 FE, consumed all three blocks to air and left one combi stack whose parsed addon_data carried silk true and yield_count 1, which taken by hand into a fresh laser arm mined a lone stone back as minecraft:stone x1 for exactly 1280 FE, a pulverizer with one spliced Speed combi alone in its slot finished a bone in exactly 67 ticks for exactly 3,886 FE against the plain machine's 100 ticks and 3,200 FE in the same run, and a centrifuge with a fluid-carrying combi alone in its slot ran the 250 mB water clay recipe for exactly 6,400 FE with no Fluid Addon block fitted, and a spliced Speed combi broken by hand dropped a stack whose parsed addon_data carried speed 2/3 and efficiency 1.2, which in a fresh pulverizer finished a bone in exactly 67 ticks for exactly 3,886 FE again, while a plain combi broken the same way dropped component-free, and an assembler whose first-scanned slot held a spliced two-Speed combi beside a plain Speed Addon in a later slot ran at the combi's whole tally (two motors in 24 ticks for 8,616 FE, the plain addon unscanned) while the combi in the later slot gathered with the plain addon before it (32 ticks, 7,392 FE), and a pulverizer whose one slot held an extender beside a plain Speed Addon on the extender's neighbour finished a bone in exactly 67 ticks for exactly 3,886 FE with speed named through the extender, while the extender alone and a speed addon two cells from the extender took the plain 100 ticks and 3,200 FE, and a powered Control Unit Addon on the extender's neighbour held the pulverizer at recipe none, progress 0 and exactly 10,000 FE for 60 ticks until the signal was removed and the same bone finished in exactly 100 ticks for exactly 3,200 FE, while a combi in the slot left a powered Control Unit unscanned and the bone finished at the sole combi's 67 ticks for exactly 3,886 FE, and on the assembler a powered Control Unit queued after the slot0 combi stayed unscanned while two motors ran in exactly 24 ticks for exactly 8,616 FE, against the same control unit in the scanned slot holding the assembler at recipe none and exactly 10,000 FE until its signal was removed and the grid finished in exactly 48 ticks for exactly 6,144 FE, and an Extender in the assembler slot offered its upper neighbour to the scan -- a Speed Addon there gathered through it for exactly 32 ticks and 7,392 FE against the extender-alone 48 ticks and 6,144 FE, while a powered Control Unit on that neighbour gated the assembler until its signal was removed, and on the centrifuge a Speed Addon on the slot extender upper neighbour gathered through it for exactly 34 ticks and 3,944 FE against the extender-alone 50 ticks and 3,200 FE, a Fluid Addon offered through the extender switched the clay recipe for exactly 6,400 FE while the extender alone made no clay, and on the foundry steel ran through its extender for exactly 18 ticks and 4,158 FE against the plain 26 ticks and 3,328 FE, and below the furnace an Extender offered its east neighbour a Speed Addon that smelted through it for exactly 67 ticks and 3,886 FE against the plain 100 ticks and 3,200 FE, while the chiller froze through its extender for exactly 134 ticks and 7,772 FE against the plain 200 ticks and 6,400 FE"
+echo "== OC4b: a powered Control Unit on the extender's east neighbour gates the chiller =="
+# Slice 38: the same membership rule over the chiller's extended scan
+# (slice 32 entries; `writeAddons` over the getAllAddons result): the
+# control unit offered through the OC3 extender is written this
+# controller, so powered it holds the freeze (NB8/OC2b shape);
+# released, the plain gathered tally runs (200 ticks at 32 FE = 6,400 FE,
+# OC4/S figures). OC4 removed the extender; re-fit it.
+setblock_checked 12 100 -2 "$EXTENDER_ADDON"
+setblock_checked 13 100 -2 "$REDSTONE_ADDON"
+setblock_checked 14 100 -2 minecraft:redstone_block
+ctl wait 6
+SIGNAL=$(block_name 14 100 -2)
+[ "$SIGNAL" = "minecraft:redstone_block" ] || fail "the signal source at 14,100,-2 reads '$SIGNAL'"
+drain 12 100 0
+line=$(fluid_put 12 100 0 minecraft:water 1000)
+read_info "$line"
+expect ACCEPTED 1000
+line=$(info 12 100 0)
+read_info "$line"
+expect ADDONS redstone+extender
+expect REDSTONE disabled
+expect ENERGY 0
+say "oritech energy 12 100 0 $REDSTONE_PRIMED"
+ctl wait 60
+line=$(info 12 100 0)
+read_info "$line"
+expect ADDONS redstone+extender
+expect REDSTONE disabled
+expect RECIPE none
+expect PROGRESS 0
+expect TANK_AMOUNT 1000
+if [ "${SELFTEST_REDSTONE_EXTENDER_CHILLER:-0}" = 1 ]; then
+    echo "  SELFTEST_REDSTONE_EXTENDER_CHILLER: expecting the extender-offered gated chiller to have spent one tick (this must fail)"
+    expect ENERGY "$((REDSTONE_PRIMED - 32))"
+else
+    expect ENERGY "$REDSTONE_PRIMED"
+fi
+echo "  through the extender, powered: progress $PROGRESS recipe $RECIPE after 60 ticks, buffer still $ENERGY FE, tank $TANK_AMOUNT mB, addons $ADDONS, redstone $REDSTONE"
+BEFORE_OUT=$(count_in "$OUT0")
+setblock_checked 14 100 -2 minecraft:air
+ctl wait 260
+line=$(info 12 100 0)
+read_info "$line"
+expect ADDONS redstone+extender
+expect REDSTONE enabled
+expect PROGRESS 0
+expect RECIPE none
+expect TANK_AMOUNT 0
+expect ENERGY "$((REDSTONE_PRIMED - 6400))"
+[ "$(count_in "$OUT0")" -eq "$((BEFORE_OUT + 3))" ] \
+    || fail "the released freeze produced '$OUT0', expected three more ice: $line"
+echo "  signal removed: the same water froze in exactly 200 ticks for exactly 6400 FE, buffer $ENERGY (extender and control neutral as fitted)"
+drain 12 100 0
+setblock_checked 13 100 -2 minecraft:air
+
+# Slice 33: traversal on the lava generator and laser arm (gate log
+# cited). Lava: extender in slot0 (21,100,8), Speed on its east
+# neighbour (22,100,8) - a floor cell no base slot names - gathers
+# AJ's tally (66 ticks at 115 FE = 7,590 for 100 mB); alone, Y's plain
+# 120 ticks at 64 FE = 7,680. Laser: extender in the arm slot
+# (45,100,20), Speed on its north neighbour (45,100,19) gathers LI's
+# tally (192 FE a firing, stone needs 1504); the prime is computed
+# from the parsed carried progress so the exact-ENERGY assertion
+# holds whatever the rig carried in.
+echo "== PD1: an extender in the lava slot offers its east neighbour =="
+setblock_checked 21 100 8 "$EXTENDER_ADDON"
+setblock_checked 22 100 8 "$SPEED_ADDON"
+ctl wait 6
+drain 20 100 8
+line=$(fluid_put 20 100 8 minecraft:lava 100)
+read_info "$line"
+expect ACCEPTED 100
+ctl wait 110
+line=$(info 20 100 8)
+read_info "$line"
+expect ADDONS speed+extender
+expect BURN 0
+expect ENERGY 7590
+expect TANK_AMOUNT 0
+echo "  through the extender: 100 mB of lava burned in exactly 66 ticks at 115 FE for exactly 7590 FE, tank emptied at load (readout addons $ADDONS), AJ's figures reached by traversal"
+
+echo "== PD2: the extender alone gathers neutral on the lava generator =="
+setblock_checked 22 100 8 minecraft:air
+ctl wait 6
+drain 20 100 8
+line=$(fluid_put 20 100 8 minecraft:lava 40)
+read_info "$line"
+line=$(fluid_put 20 100 8 minecraft:lava 60)
+read_info "$line"
+ctl wait 170
+line=$(info 20 100 8)
+read_info "$line"
+expect ADDONS extender
+expect BURN 0
+expect ENERGY 7680
+expect TANK_AMOUNT 0
+echo "  extender alone: exactly 120 ticks at 64 FE for exactly 7680 FE (Y's plain figures)"
+setblock_checked 21 100 8 minecraft:air
+
+echo "== PD2b: a powered Control Unit on the extender's east neighbour gates the lava generator =="
+# Slice 39: the same membership rule over the lava generator's extended
+# scan (slice 33 entries; `writeAddons` over the getAllAddons result): the
+# control unit offered through the PD1 extender is written this
+# controller, so powered it holds the burn (OC4b's shape); released, the
+# plain gathered tally runs (120 ticks at 64 FE = 7,680 FE, Y/PD2
+# figures). PD2 removed the extender; re-fit it.
+setblock_checked 21 100 8 "$EXTENDER_ADDON"
+setblock_checked 22 100 8 "$REDSTONE_ADDON"
+setblock_checked 23 100 8 minecraft:redstone_block
+ctl wait 6
+SIGNAL=$(block_name 23 100 8)
+[ "$SIGNAL" = "minecraft:redstone_block" ] || fail "the signal source at 23,100,8 reads '$SIGNAL'"
+drain 20 100 8
+line=$(fluid_put 20 100 8 minecraft:lava 100)
+read_info "$line"
+expect ACCEPTED 100
+line=$(info 20 100 8)
+read_info "$line"
+expect ASSEMBLED yes
+expect ADDONS redstone+extender
+expect REDSTONE disabled
+expect ENERGY 0
+ctl wait 60
+line=$(info 20 100 8)
+read_info "$line"
+expect ADDONS redstone+extender
+expect REDSTONE disabled
+expect RECIPE none
+expect BURN 0
+expect TANK_AMOUNT 100
+if [ "${SELFTEST_REDSTONE_EXTENDER_LAVA:-0}" = 1 ]; then
+    echo "  SELFTEST_REDSTONE_EXTENDER_LAVA: expecting the extender-offered gated lava generator to have made one tick (this must fail)"
+    expect ENERGY "$LAVA_RATE"
+else
+    expect ENERGY 0
+fi
+echo "  through the extender, powered: burning $BURN/$MAXBURN recipe $RECIPE after 60 ticks, buffer still $ENERGY FE, tank $TANK_AMOUNT mB, addons $ADDONS, redstone $REDSTONE"
+setblock_checked 23 100 8 minecraft:air
+ctl wait 260
+line=$(info 20 100 8)
+read_info "$line"
+expect ADDONS redstone+extender
+expect REDSTONE enabled
+expect BURN 0
+expect RECIPE none
+expect TANK_AMOUNT 0
+expect ENERGY "$((LAVA_RATE * LAVA_TICKS))"
+echo "  signal removed: the same lava burned in exactly $LAVA_TICKS ticks for exactly $((LAVA_RATE * LAVA_TICKS)) FE, buffer $ENERGY (extender and control neutral as fitted)"
+drain 20 100 8
+setblock_checked 22 100 8 minecraft:air
+setblock_checked 21 100 8 minecraft:air
+
+echo "== PD3: an extender in the laser slot offers its north neighbour =="
+# LI's arm2 cell (46,100,20) is the LS splicer by now: rebuild the arm
+# rig there (LI's cells, checked assembly loop) before fitting.
+setblock_checked 46 100 20 "$LASER"
+setblock_checked 47 100 20 oritech:machine_core_2
+setblock_checked 45 100 20 minecraft:air
+setblock_checked 46 100 21 minecraft:air
+setblock_checked 46 100 19 minecraft:air
+setblock_checked 46 100 17 minecraft:stone
+ctl wait 8
+for attempt in 1 2 3 4 5 6; do
+    ctl command "clear @s" >/dev/null 2>&1 || true
+    ctl wait 4
+    ls_empty_hand || true
+    setblock_checked 46 99 18 minecraft:stone
+    ctl command "execute in minecraft:overworld run tp @s 46.5 100 18.5" >/dev/null 2>&1 || true
+    ctl wait 4
+    wait_stance "46.5" "18.5"
+    ls_look 46 100 20 south || true
+    ctl wait 2
+    ctl interact 46 100 20 >/dev/null 2>&1 || true
+    ctl wait 8
+    line=$(info 46 100 20)
+    read_info "$line"
+    [ "$ASSEMBLED" = yes ] && break
+    echo "  laser assembly click (attempt $attempt) did not assemble; retrying"
+    [ "$attempt" = 6 ] && fail "the PD laser arm never assembled"
+done
+expect ASSEMBLED yes
+setblock_checked 45 100 20 "$EXTENDER_ADDON"
+setblock_checked 45 100 19 "$SPEED_ADDON"
+setblock_checked 46 100 17 minecraft:stone
+ctl wait 6
+say "oritech energy 46 100 20 0"
+ctl wait 8
+line=$(info 46 100 20)
+read_info "$line"
+expect ADDONS speed+extender
+expect ENERGY 0
+PD3_P0=$PROGRESS
+BEFORE_OUT=$(count_in "$SLOT0")
+PD3_FIRINGS=$(( (1504 - PD3_P0 + 191) / 192 ))
+PD3_PRIME=$((PD3_FIRINGS * 192))
+say "oritech energy 46 100 20 $PD3_PRIME"
+designator_give
+designator_click 46 100 17
+designator_click 46 100 20
+ctl wait 8
+line=$(info 46 100 20)
+read_info "$line"
+expect TARGET "[46, 100, 17]"
+for _ in $(seq 1 40); do
+    [ "$(block_name 46 100 17)" = "minecraft:air" ] && break
+    ctl wait 10
+done
+[ "$(block_name 46 100 17)" = "minecraft:air" ] \
+    || fail "the through-extender stone is still $(block_name 46 100 17), expected minecraft:air after the firings"
+ctl wait 30
+line=$(info 46 100 20)
+read_info "$line"
+expect ENERGY 0
+expect PROGRESS "$((PD3_P0 + PD3_PRIME - 1504))"
+[ "$(count_in "$SLOT0")" -eq "$((BEFORE_OUT + 1))" ] \
+    || fail "the through-extender mine produced '$SLOT0', expected one more cobblestone: $line"
+echo "  through the extender: the north-neighbour Speed Addon fired at 192 FE ($PD3_FIRINGS firings from carried progress $PD3_P0, prime $PD3_PRIME FE spent exactly, progress $PROGRESS carried), stone mined to cobblestone"
+
+echo "== PD4: the extender alone gathers neutral on the laser arm =="
+setblock_checked 45 100 19 minecraft:air
+setblock_checked 46 100 17 minecraft:stone
+ctl wait 6
+say "oritech energy 46 100 20 0"
+ctl wait 8
+line=$(info 46 100 20)
+read_info "$line"
+expect ADDONS extender
+expect TARGET "[46, 100, 17]"
+expect ENERGY 0
+PD4_P0=$PROGRESS
+BEFORE_OUT=$(( $(count_in "$SLOT0") + $(count_in "$SLOT1") + $(count_in "$SLOT2") ))
+PD4_FIRINGS=$(( (1254 - PD4_P0 + 127) / 128 ))
+PD4_PRIME=$((PD4_FIRINGS * 128))
+say "oritech energy 46 100 20 $PD4_PRIME"
+# No re-aim: the arm's stored target from PD3 persists (asserted above),
+# so the primed arm fires at the re-placed stone directly. (Two hosted
+# runs failed re-aiming the freshly placed stone from the correct stance;
+# the aim look is not needed when the target already stands.)
+for _ in $(seq 1 40); do
+    [ "$(block_name 46 100 17)" = "minecraft:air" ] && break
+    ctl wait 10
+done
+[ "$(block_name 46 100 17)" = "minecraft:air" ] \
+    || fail "the extender-alone stone is still $(block_name 46 100 17), expected minecraft:air after the firings"
+ctl wait 30
+line=$(info 46 100 20)
+read_info "$line"
+expect ENERGY 0
+expect PROGRESS "$((PD4_P0 + PD4_PRIME - 1254))"
+[ "$(( $(count_in "$SLOT0") + $(count_in "$SLOT1") + $(count_in "$SLOT2") ))" -eq "$((BEFORE_OUT + 1))" ] \
+    || fail "the extender-alone mine produced '$SLOT0/$SLOT1/$SLOT2', expected one more cobblestone in total: $line"
+echo "  extender alone: fired at the plain 128 FE ($PD4_FIRINGS firings from carried progress $PD4_P0, prime $PD4_PRIME FE spent exactly, progress $PROGRESS carried), stone mined to cobblestone"
+setblock_checked 45 100 20 minecraft:air
+
+echo "== PD4b: a powered Control Unit on the extender's north neighbour gates the laser arm =="
+# Slice 40: the same membership rule over the arm's extended scan
+# (`writeAddons` over the getAllAddons result): the control unit offered
+# through the PD3 extender is written this controller, so powered it
+# holds the arm (OC4b/PD2b shape); released, the plain gathered tally
+# runs (128 FE a firing, ten firings for stone's 1254 progress = 1280 FE,
+# PD4 figures). PD4 removed the extender; re-fit it.
+setblock_checked 45 100 20 "$EXTENDER_ADDON"
+setblock_checked 45 100 19 "$REDSTONE_ADDON"
+setblock_checked 45 100 18 minecraft:redstone_block
+setblock_checked 46 100 17 minecraft:stone
+ctl wait 6
+SIGNAL=$(block_name 45 100 18)
+[ "$SIGNAL" = "minecraft:redstone_block" ] || fail "the signal source at 45,100,18 reads '$SIGNAL'"
+say "oritech energy 46 100 20 0"
+ctl wait 8
+line=$(info 46 100 20)
+read_info "$line"
+expect ADDONS redstone+extender
+expect REDSTONE disabled
+expect ENERGY 0
+PD4B_P0=$PROGRESS
+BEFORE_OUT=$(( $(count_in "$SLOT0") + $(count_in "$SLOT1") + $(count_in "$SLOT2") ))
+say "oritech energy 46 100 20 1280"
+ctl wait 60
+line=$(info 46 100 20)
+read_info "$line"
+expect ADDONS redstone+extender
+expect REDSTONE disabled
+expect PROGRESS "$PD4B_P0"
+if [ "${SELFTEST_REDSTONE_EXTENDER_LASER:-0}" = 1 ]; then
+    echo "  SELFTEST_REDSTONE_EXTENDER_LASER: expecting the extender-offered gated laser arm to have spent one firing (this must fail)"
+    expect ENERGY "$((1280 - 128))"
+else
+    expect ENERGY 1280
+fi
+echo "  through the extender, powered: progress $PROGRESS after 60 ticks, buffer still $ENERGY FE, addons $ADDONS, redstone $REDSTONE"
+setblock_checked 45 100 18 minecraft:air
+for _ in $(seq 1 40); do
+    [ "$(block_name 46 100 17)" = "minecraft:air" ] && break
+    ctl wait 10
+done
+[ "$(block_name 46 100 17)" = "minecraft:air" ] \
+    || fail "the gated laser stone is still $(block_name 46 100 17), expected minecraft:air after the release"
+ctl wait 30
+line=$(info 46 100 20)
+read_info "$line"
+expect ADDONS redstone+extender
+expect REDSTONE enabled
+expect ENERGY 0
+expect PROGRESS "$((PD4B_P0 + 1280 - 1254))"
+[ "$(( $(count_in "$SLOT0") + $(count_in "$SLOT1") + $(count_in "$SLOT2") ))" -eq "$((BEFORE_OUT + 1))" ] \
+    || fail "the released laser mine produced '$SLOT0/$SLOT1/$SLOT2', expected one more cobblestone in total: $line"
+echo "  signal removed: the same stone mined in exactly ten firings for exactly 1280 FE, buffer $ENERGY, progress $PROGRESS carried (extender and control neutral as fitted)"
+setblock_checked 45 100 19 minecraft:air
+setblock_checked 45 100 20 minecraft:air
+
+echo "== BG1: an unassembled bio generator holds its sapling and makes no FE =="
+# Slice 41: the bio generator burns the jar's `oritech:bio_generator` table
+# (`MultiblockGeneratorBlockEntity` over `UpgradableGeneratorBlockEntity`),
+# not the vanilla fuel table. Its one core goes above the controller
+# (`getCorePositions` (0,1,0)) and its buffer is `bioGeneratorData`
+# (100,000 FE, no insert, 512 extract, 64 FE a tick).
+setblock_checked 8 100 6 "$BIO"
+ctl wait 6
+line=$(info 8 100 6)
+read_info "$line"
+expect KIND bio
+expect ENERGY 0
+expect CAPACITY "$BIO_CAPACITY"
+expect ASSEMBLED no
+expect BURN 0
+expect MAXBURN 0
+expect RECIPE none
+# Stone is no ingredient of a biogen recipe: the click is claimed and the slot
+# stays empty (the differential for the fuel check).
+feed 8 100 6 minecraft:stone
+line=$(info 8 100 6)
+read_info "$line"
+expect INPUT empty
+# An oak sapling is in `#minecraft:saplings`, which the carried
+# `oritech:biomatter` tag holds: the click puts it in the one input slot.
+feed 8 100 6 "$BIO_FUEL"
+line=$(info 8 100 6)
+read_info "$line"
+expect INPUT "$BIO_FUEL x1"
+ctl wait 40
+line=$(info 8 100 6)
+read_info "$line"
+expect ENERGY 0
+expect BURN 0
+expect INPUT "$BIO_FUEL x1"
+echo "  unassembled, sapling in: still $ENERGY FE, burn $BURN, input $INPUT"
+
+echo "== BG2: the core above assembles it; the sapling burns $BIO_TICKS ticks at exactly $BIO_RATE FE each =="
+ctl give "oritech:machine_core_$BIO_CORE_TIER" 1 >/dev/null
+ctl wait 3
+ctl select "oritech:machine_core_$BIO_CORE_TIER" >/dev/null
+ctl wait 3
+ctl command "execute in minecraft:overworld run tp @s 8.5 100 4.5" >/dev/null
+ctl wait 6
+ctl look-at-block 8 100 6 north >/dev/null
+ctl wait 2
+echo "  core click: $(ctl interact 8 100 6 | jq -c '{ok, block: .block.block}')"
+ctl wait 8
+CORE_BLOCK=$(block_name 8 101 6)
+[ "$CORE_BLOCK" = "oritech:machine_core_$BIO_CORE_TIER" ] \
+    || fail "the core click left $CORE_BLOCK above the bio generator, not a machine core"
+echo "  block(8,101,6) = $CORE_BLOCK"
+ctl command "clear @s" >/dev/null
+ctl wait 6
+ctl look-at-block 8 100 6 north >/dev/null
+ctl wait 2
+ctl interact 8 100 6 >/dev/null 2>&1 || true
+ctl wait 20
+line=$(info 8 100 6)
+read_info "$line"
+expect ASSEMBLED yes
+expect CORE "oritech:machine_core_$BIO_CORE_TIER"
+expect QUALITY "$BIO_CORE_TIER"
+[ "$MAXBURN" -eq "$BIO_TICKS" ] \
+    || fail "the sapling's burn is $MAXBURN ticks, expected $BIO_TICKS (the jar's biogen/rawbio time)"
+[ "$RECIPE" = "oritech:biogen/rawbio" ] || fail "the burning machine's recipe is '$RECIPE'"
+expect INPUT empty
+# The one item left the slot when the burn loaded, so every tick since made
+# exactly 64 FE: the buffer is 64 x (300 - the burn left).
+BURNED=$((BIO_TICKS - BURN))
+[ "$ENERGY" -eq "$((BIO_RATE * BURNED))" ] \
+    || fail "$BURNED burning ticks hold $ENERGY FE, expected exactly $((BIO_RATE * BURNED))"
+echo "  assembled: core $CORE quality $QUALITY, burning $BURN/$MAXBURN: $BURNED ticks made exactly $ENERGY FE"
+ctl wait 320
+line=$(info 8 100 6)
+read_info "$line"
+expect BURN 0
+expect RECIPE none
+WANT=$((BIO_RATE * BIO_TICKS))
+# Its own switch, like the furnace's and the lava generator's: the bio leg's
+# exact-FE assertion is proven fail-capable on its own (`SELFTEST=bio` is the
+# hosted inverted leg's family-name form).
+if [ "${SELFTEST_BIO:-0}" = 1 ] || [ "$SELFTEST" = 1 ] || [ "$SELFTEST" = bio ]; then
+    echo "  SELFTEST_BIO: expecting one more tick's FE than the burn makes (selftest: must fail)"
+    WANT=$((WANT + BIO_RATE))
+fi
+[ "$ENERGY" -eq "$WANT" ] \
+    || fail "a $BIO_TICKS-tick sapling burn makes exactly $((BIO_RATE * BIO_TICKS)) FE, so the buffer should hold $WANT, not $ENERGY"
+echo "  one sapling burn: exactly $ENERGY FE in the buffer, no recipe left"
+
+echo "== BG3: an assembled, unfed bio generator makes no FE (the control) =="
+setblock_checked 12 100 6 "$BIO"
+setblock_checked 12 101 6 "oritech:machine_core_$BIO_CORE_TIER"
+ctl wait 8
+[ "$(block_name 12 100 6)" = "$BIO" ] || fail "the second bio generator did not place"
+ctl command "execute in minecraft:overworld run tp @s 12.5 100 4.5" >/dev/null
+ctl wait 6
+ctl command "clear @s" >/dev/null
+ctl wait 4
+ctl look-at-block 12 100 6 north >/dev/null
+ctl wait 2
+ctl interact 12 100 6 >/dev/null 2>&1 || true
+ctl wait 10
+line=$(info 12 100 6)
+read_info "$line"
+expect ASSEMBLED yes
+expect CORE "oritech:machine_core_$BIO_CORE_TIER"
+ctl wait 200
+line=$(info 12 100 6)
+read_info "$line"
+expect ENERGY 0
+expect BURN 0
+expect INPUT empty
+expect RECIPE none
+echo "  assembled with no fuel: $ENERGY FE after 200 ticks, burn $BURN, input $INPUT"
+
+
+# ---------------------------------------------------------------------------
+# Slice 42: the ore-processing dust chain
+# ---------------------------------------------------------------------------
+# The jar's five-metal dust branch, carried now that its items exist:
+#   ore/{iron,copper,gold}   #minecraft:*_ores -> vanilla raw ores (+ raw nickel)
+#   raw/{iron,...,platinum} #c:raw_materials/* -> 1 dust + 3 small dust
+#   dust/{iron,copper,gold,nickel}  #c:ingots/* -> 1 dust
+#   smalldust/{iron,...,platinum}  #c:nuggets/* -> 1 small dust
+#   smelting: dust -> ingot, small dust -> nugget
+#   crafting: 9 small dust -> 1 dust
+# Every `c:raw_materials/*` and `c:nuggets/*` tag is declared by this package
+# (26.3 ships no `c:` namespace). Each machine is primed with exactly
+# time x 32 FE: a slower machine starves with the recipe unfinished, a faster
+# one leaves FE in the buffer, so "out0 correct + buffer 0" pins the cost.
+DUST_RATE=32
+
+# Empty one machine slot and read it back. `/oritech slot`'s reply carries no
+# game time, so two identical clears ("slot 1 = empty (asked 0)") cannot be
+# told apart by the retrying helper; the read-back is the assertion instead.
+clear_out() { # clear_out X Y Z SLOT
+    ctl chat "/oritech slot $1 $2 $3 $4 0 minecraft:air" >/dev/null
+    ctl wait 8
+    line=$(info "$1" "$2" "$3")
+    read_info "$line"
+    expect OUT0 empty
+}
+
+echo "== OD1: an iron ore pulverizes into two raw iron, exact FE =="
+setblock_checked 0 100 30 "$PULVERIZER"
+ctl wait 6
+feed 0 100 30 minecraft:iron_ore
+line=$(info 0 100 30)
+read_info "$line"
+expect INPUT "minecraft:iron_ore x1"
+say "oritech energy 0 100 30 $((DUST_RATE * 100))"
+ctl wait 140
+line=$(info 0 100 30)
+read_info "$line"
+expect PROGRESS 0
+expect INPUT empty
+expect ENERGY 0
+expect OUT0 "minecraft:raw_iron x2"
+expect OUT1 empty
+echo "  oritech:pulverizer/ore/iron: iron ore -> $OUT0 for exactly $((DUST_RATE * 100)) FE"
+
+echo "== OD2: a raw iron pulverizes into one iron dust and three small, exact FE =="
+setblock_checked 2 100 30 "$PULVERIZER"
+ctl wait 6
+feed 2 100 30 minecraft:raw_iron
+line=$(info 2 100 30)
+read_info "$line"
+expect INPUT "minecraft:raw_iron x1"
+say "oritech energy 2 100 30 $((DUST_RATE * 100))"
+ctl wait 140
+line=$(info 2 100 30)
+read_info "$line"
+expect PROGRESS 0
+expect INPUT empty
+if [ "${SELFTEST_DUST:-0}" = 1 ] || [ "$SELFTEST" = dust ]; then
+    echo "  SELFTEST_DUST: expecting one more tick's FE than the craft spends (selftest: must fail)"
+    expect ENERGY "$DUST_RATE"
+else
+    expect ENERGY 0
+fi
+expect OUT0 "oritech:iron_dust x1"
+expect OUT1 "oritech:small_iron_dust x3"
+echo "  oritech:pulverizer/raw/iron: raw iron -> $OUT0 + $OUT1 for exactly $((DUST_RATE * 100)) FE"
+
+echo "== OD3: the iron dust smelts back into an iron ingot for exactly 3,200 FE =="
+setblock_checked 4 100 30 "$FURNACE"
+ctl wait 6
+[ "$(block_name 4 100 30)" = "$FURNACE" ] || fail "the dust furnace did not place"
+ctl command "clear @s" >/dev/null
+ctl give "oritech:machine_core_$FURNACE_CORE_TIER" 1 >/dev/null
+ctl wait 3
+ctl select "oritech:machine_core_$FURNACE_CORE_TIER" >/dev/null
+ctl wait 3
+ctl command "execute in minecraft:overworld run tp @s 4.5 100 28.5" >/dev/null
+ctl wait 6
+wait_stance "4.5" "28.5"
+ctl look-at-block 4 100 30 north >/dev/null
+ctl wait 2
+echo "  core click: $(ctl interact 4 100 30 | jq -c '{ok, block: .block.block}')"
+ctl wait 8
+CORE_BLOCK=$(block_name 4 101 30)
+[ "$CORE_BLOCK" = "oritech:machine_core_$FURNACE_CORE_TIER" ] \
+    || fail "the core click left $CORE_BLOCK above the dust furnace"
+echo "  block(4,101,30) = $CORE_BLOCK"
+ctl command "clear @s" >/dev/null
+ctl wait 6
+ctl look-at-block 4 100 30 north >/dev/null
+ctl wait 2
+ctl interact 4 100 30 >/dev/null 2>&1 || true
+ctl wait 10
+line=$(info 4 100 30)
+read_info "$line"
+expect ASSEMBLED yes
+feed 4 100 30 oritech:iron_dust
+line=$(info 4 100 30)
+read_info "$line"
+expect INPUT "oritech:iron_dust x1"
+say "oritech energy 4 100 30 $((DUST_RATE * FURNACE_TICKS))"
+ctl wait 140
+line=$(info 4 100 30)
+read_info "$line"
+expect PROGRESS 0
+expect INPUT empty
+expect ENERGY 0
+expect OUT0 "minecraft:iron_ingot x1"
+echo "  the 200-tick smelting recipe at the 0.5 speed: 100 ticks, $OUT0 for exactly $((DUST_RATE * FURNACE_TICKS)) FE"
+# Empty the one output slot before the smelting loop: a slot holding the iron
+# ingot would take no other recipe's result.
+clear_out 4 100 30 1
+
+echo "== OD4: every other carried pulverizer dust recipe crafts its declared output =="
+DUST_INPUTS=(minecraft:copper_ore minecraft:gold_ore minecraft:raw_copper minecraft:raw_gold \
+    oritech:raw_nickel oritech:raw_platinum minecraft:iron_ingot minecraft:copper_ingot \
+    minecraft:gold_ingot oritech:nickel_ingot minecraft:iron_nugget oritech:copper_nugget \
+    minecraft:gold_nugget oritech:nickel_nugget oritech:platinum_nugget oritech:platinum_ingot)
+DUST_OUT0=("minecraft:raw_copper x2" "minecraft:raw_gold x2" "oritech:copper_dust x1" \
+    "oritech:gold_dust x1" "oritech:nickel_dust x1" "oritech:platinum_dust x1" \
+    "oritech:iron_dust x1" "oritech:copper_dust x1" "oritech:gold_dust x1" \
+    "oritech:nickel_dust x1" "oritech:small_iron_dust x1" "oritech:small_copper_dust x1" \
+    "oritech:small_gold_dust x1" "oritech:small_nickel_dust x1" "oritech:small_platinum_dust x1" \
+    "oritech:platinum_dust x1")
+DUST_OUT1=(empty empty "oritech:small_copper_dust x3" \
+    "oritech:small_gold_dust x3" "oritech:small_nickel_dust x3" "oritech:small_platinum_dust x3" \
+    empty empty empty empty empty empty empty empty empty empty)
+DUST_TIME=(100 100 100 100 100 150 100 100 100 100 100 100 100 100 100 100)
+for i in "${!DUST_INPUTS[@]}"; do
+    setblock_checked $((6 + i * 2)) 100 30 "$PULVERIZER"
+done
+ctl wait 8
+for i in "${!DUST_INPUTS[@]}"; do
+    X=$((6 + i * 2))
+    feed "$X" 100 30 "${DUST_INPUTS[$i]}"
+    say "oritech energy $X 100 30 $((DUST_RATE * DUST_TIME[i]))"
+done
+ctl wait 200
+for i in "${!DUST_INPUTS[@]}"; do
+    X=$((6 + i * 2))
+    line=$(info "$X" 100 30)
+    read_info "$line"
+    expect PROGRESS 0
+    expect INPUT empty
+    expect ENERGY 0
+    [ "$OUT0" = "${DUST_OUT0[$i]}" ] \
+        || fail "${DUST_INPUTS[$i]}: out0 is '$OUT0', expected '${DUST_OUT0[$i]}'"
+    [ "$OUT1" = "${DUST_OUT1[$i]}" ] \
+        || fail "${DUST_INPUTS[$i]}: out1 is '$OUT1', expected '${DUST_OUT1[$i]}'"
+    echo "  ${DUST_INPUTS[$i]} -> $OUT0 (out1 $OUT1) for exactly $((DUST_RATE * DUST_TIME[i])) FE"
+done
+
+echo "== OD5: every other carried smelting recipe runs in the same furnace =="
+SMELT_INPUTS=(oritech:copper_dust oritech:gold_dust oritech:nickel_dust \
+    oritech:small_iron_dust oritech:small_copper_dust oritech:small_gold_dust \
+    oritech:small_nickel_dust oritech:small_platinum_dust \
+    oritech:platinum_dust oritech:raw_platinum)
+SMELT_OUT=("minecraft:copper_ingot x1" "minecraft:gold_ingot x1" "oritech:nickel_ingot x1" \
+    "minecraft:iron_nugget x1" "oritech:copper_nugget x1" "minecraft:gold_nugget x1" \
+    "oritech:nickel_nugget x1" "oritech:platinum_nugget x1" \
+    "oritech:platinum_ingot x1" "oritech:platinum_ingot x1")
+# 200 cooking ticks at 0.5 speed = 100 ticks x 32 FE; 50 ticks = 25 x 32.
+SMELT_COST=(3200 3200 3200 800 800 800 800 800 3200 3200)
+for i in "${!SMELT_INPUTS[@]}"; do
+    feed 4 100 30 "${SMELT_INPUTS[$i]}"
+    say "oritech energy 4 100 30 ${SMELT_COST[$i]}"
+    ctl wait 140
+    line=$(info 4 100 30)
+    read_info "$line"
+    expect PROGRESS 0
+    expect INPUT empty
+    expect ENERGY 0
+    [ "$OUT0" = "${SMELT_OUT[$i]}" ] \
+        || fail "smelting ${SMELT_INPUTS[$i]}: out0 is '$OUT0', expected '${SMELT_OUT[$i]}'"
+    echo "  ${SMELT_INPUTS[$i]} -> $OUT0 for exactly ${SMELT_COST[$i]} FE"
+    clear_out 4 100 30 1
+done
+
+echo "PASS: an unfuelled generator made no FE, a pulverizer with no power kept its bone, one coal click started the burn at 32 FE a tick, bone became exactly 6 bone meal in exactly 100 ticks for exactly 3,200 FE, the adjacent pulverizer ran on the generator's FE, stone was refused by both machines, the machines survived a relaunch, a powered furnace with no core smelted nothing even with ore and 5,000 FE in it, its core arrived by a right click and assembly gated it, 320 FE advanced a smelt exactly ten ticks, iron ore became an iron ingot for exactly 3,200 FE, breaking the core disassembled the machine mid-smelt and kept its progress and reassembly resumed it, every new block placed and read back, every one of the seven carried pulverizer recipes crafted with its input consumed, an industrial chiller with no core froze nothing even with a bucket of water and 5,000 FE, its core assembled it one block to the north, a bucket of water entered the tank through the block's own declared fluid handler, 320 FE advanced the freeze exactly ten ticks, water became exactly 3 ice for exactly 6,400 FE with the tank emptied, lava became exactly 2 obsidian, 1000 mB of declared still_steam froze exactly 3 snow blocks for exactly 6,400 FE while water against the snow recipe stayed at progress 0, only the chiller had a tank, a lava generator with an empty tank made no FE and one with no core burned the lava in its tank for nothing, its core assembled it one block above, 100 mB of lava entered its tank through the block's own declared fluid handler and left it when the burn loaded, a 120-tick burn made exactly 7,680 FE at exactly 64 a tick, its ten-target push handed that whole 7,680 FE to an adjacent pulverizer which spent it on a bone, an unassembled one pushed nothing until its core came back, a tank of water made no FE, 100 mB of declared still_sheol_fire burned exactly 800 ticks for exactly 51,200 FE, all seven default addon blocks placed and read back and an undeclared one was refused, a speed addon made the pulverizer finish a bone in exactly 67 ticks for exactly 3,886 FE while the same machine without it took 100 ticks and 3,200, an efficiency addon made the same craft cost exactly 2,700 FE, a capacitor addon raised the buffer to 2,025,000 FE and held both a 25,000 and a 1,000,000 write before clamping back, a charged burst addon crafted in exactly 13 ticks for 416 FE, a processing addon turned two bones into twelve bone meal in one completion for 4,800 FE, the furnace, chiller and lava generator each ran their own addon slot for exactly 3,886, 7,772 and 7,590 FE, all seven addon blocks placed and read back, a Control Unit Addon beside a redstone block held a pulverizer's whole tick for 40 ticks and left its bone, its recipe and exactly 10,000 FE untouched, removing the signal let the same machine finish the bone for exactly 3,200 FE, all nineteen carried crafting recipes crafted in a real table with their ingredients consumed and the generator's grid one nickel short crafting nothing, raw silicon smelted into silicon in exactly 30 ticks for exactly 960 FE, an assembler with a full motor grid and 1,280 FE but no core crafted nothing, its three cores assembled it and exactly 6,144 FE made two motors in 48 ticks with every input slot emptied, a second craft spent exactly 6,144 and left the extra 1,280 in its buffer, one coil short it made and spent nothing, a slot holding two steel paid for one ingredient and kept the spare, and all five carried assembler recipes crafted their declared output for their own exact cost, and every carried loot table rolled its own block, an unassembled centrifuge with coal dust and 5,000 FE made no carbon fibre and spent nothing, its core above assembled it and 50 ticks turned one coal dust into exactly one carbon fibre strand for exactly 3,200 FE with the input emptied, a Fluid Addon and a tank of only 100 mB of water made no clay and spent no FE (the recipe needs 250), the same machine with 250 mB made exactly one clay in 100 ticks for exactly 6,400 FE and emptied its tank, and the same water and dirt without the Fluid Addon made nothing, a foundry with a valid pair and 5,000 FE but no core made nothing, its three cores assembled it with their average quality, two iron ingots made no alloy and spent no FE, one coal dust and one iron in the slots opposite the file's order became exactly one steel ingot in exactly 26 ticks for exactly 3,328 FE with both inputs emptied, and its adamant, electrum and netherite alloys each crafted their declared output for exactly 10,240 FE, a centrifuge whose output slot was already full of the result neither took its coal dust nor spent a single FE in 60 ticks and the same machine with the slot emptied again made one carbon fibre for exactly 3,200 FE, a full 8,000 mB tank and a full clay slot took neither the dirt nor a millibucket and the same machine with the slot emptied made one clay and drained exactly 250 mB, an unassembled Fragment Forge with iron ore and 5,000 FE made nothing, seven cores assembled it with their average quality, one iron ore became exactly two raw iron and one raw nickel in 40 ticks for exactly 10,240 FE with the buffer at 0, the raw nickel smelted into one ingot in the powered furnace in exactly 100 ticks for 3,200 FE, a cobblestone no grinder recipe names made nothing and spent nothing, a full byproduct slot took neither the ore nor a single FE until it was emptied, every other carried grinder recipe crafted its declared output for its own exact cost, an unassembled Atomic Forge with all three wafer inputs and a full 5,120 FE made nothing, eight core positions in a ring assembled it with average quality 3, a full charge made exactly one silicon wafer and emptied the buffer, one FE less left the inputs and all 5,119 FE untouched for 60 ticks, a deepslate input whose jar recipe's result has no consumer here made nothing, an unassembled refinery with 10,000 FE made nothing, its nine cores and two chamber modules assembled it and an empty tank still made nothing, 1000 mB of lava became exactly 4000 still_steam + 100 still_sulfuric_acid + 200 still_sheol_fire mB in 80 ticks for exactly 5,120 FE, a second craft filled the tanks to 8000/200/400 and a third was refused whole with the lava kept, and every carried loot table rolled its own block, ore_nickel placed in stone wrote nickel ore and in deepslate wrote deepslate nickel ore while the same feature in air wrote nothing, ore_platinum wrote deepslate platinum ore in deepslate and endstone platinum ore in end stone, and the nickel and platinum ore loot tables gave raw nickel and raw platinum, all eleven resource-node blocks were given and read back with the nickel node's loot roll giving nothing, an unassembled Deep Drill over a placed nickel node made nothing, its twenty-six cores assembled it, an unpowered drill targeted the node and spent nothing, air below targeted nothing and kept its 5,000 FE, a stone-covered node targeted nothing, and a powered drill made exactly one raw nickel in exactly twenty steps for exactly 20,480 FE (a 20,000 FE prime to nineteen steps, then the last step's 1,024 FE) with the buffer at 0 and the node block unconsumed, an unfuelled generator beside an aimed assembled laser arm moved nothing, the arm aimed at air fired nothing and kept the generator's FE, an unassembled drill's buffer rose through the arm while it made nothing, and an assembled drill fed only by a generator through the arm made exactly one raw nickel for exactly 20,480 FE with one coal accounting for every FE at the frozen snapshot and the node block unconsumed, and the target designator aimed that arm by clicks alone (air storing nothing, the drill click storing its position on the held stack, the arm click aiming it there, with no /oritech target command in the laser leg), and a generator-fed designator-aimed arm mined a lone stone for exactly 1280 FE (ten firings for 1254 needed progress) into one cobblestone in slot 0 with the target cell air and 26 progress carried, while an aimed unfuelled arm, a fuelled unaimed arm and bedrock all stayed inert, a speed addon in its slot made the arm mine a lone stone for exactly 1536 FE (eight firings at 192 FE for 1504 needed progress, 32 carried) against the unfitted rig's 1280 FE, a redstone block beside the arm itself and a powered Control Unit Addon in its slot each held it inert with buffer and progress exact for 60 ticks, and removing either signal let it resume — at the addon cost with the speed addon, at the baseline 1280 FE with the neutral control unit, a Hunter Addon in the arm's slot made it hunt a summoned hostile in range for exactly 20.0 health over exactly 100 firings at 128 FE while an out-of-range hostile stayed at full health, and an aimed budding amethyst was energized into budding beside itself by the arm's random ticks (with random_tick_speed 0 and no FE it grew nothing) while the budding block itself stayed standing, a Silk Touch Addon made the arm mine a lone stone back as minecraft:stone x1 for exactly 1280 FE against the unfitted arm's cobblestone, a Yield Addon broke nine diamond ore for more diamonds in its slots than the unfitted arm's exact nine, a Quarry Addon mined all four stones of a floating 2x2 patch around its aim for exactly 5120 FE, and a Crop Filter Addon held immature wheat unpaid and standing while mature wheat mined for exactly 128 FE and the same immature wheat mined unfitted, a Combi Addon carrying a spliced tally mined a lone stone back as minecraft:stone x1 for exactly 1280 FE with its silk bool winning over its yield count, mined all four stones of a floating 2x2 patch around its aim for exactly 5120 FE with silk drops, and held immature wheat unpaid while mature wheat mined, all from the one stored tally, and a generator beside an assembled Addon Splicer primed full held its charge and its connected extender-linked Silk Touch and Yield addons until a redstone rising edge spent the whole 50,000,000 FE, consumed all three blocks to air and left one combi stack whose parsed addon_data carried silk true and yield_count 1, which taken by hand into a fresh laser arm mined a lone stone back as minecraft:stone x1 for exactly 1280 FE, a pulverizer with one spliced Speed combi alone in its slot finished a bone in exactly 67 ticks for exactly 3,886 FE against the plain machine's 100 ticks and 3,200 FE in the same run, and a centrifuge with a fluid-carrying combi alone in its slot ran the 250 mB water clay recipe for exactly 6,400 FE with no Fluid Addon block fitted, and a spliced Speed combi broken by hand dropped a stack whose parsed addon_data carried speed 2/3 and efficiency 1.2, which in a fresh pulverizer finished a bone in exactly 67 ticks for exactly 3,886 FE again, while a plain combi broken the same way dropped component-free, and an assembler whose first-scanned slot held a spliced two-Speed combi beside a plain Speed Addon in a later slot ran at the combi's whole tally (two motors in 24 ticks for 8,616 FE, the plain addon unscanned) while the combi in the later slot gathered with the plain addon before it (32 ticks, 7,392 FE), and a pulverizer whose one slot held an extender beside a plain Speed Addon on the extender's neighbour finished a bone in exactly 67 ticks for exactly 3,886 FE with speed named through the extender, while the extender alone and a speed addon two cells from the extender took the plain 100 ticks and 3,200 FE, and a powered Control Unit Addon on the extender's neighbour held the pulverizer at recipe none, progress 0 and exactly 10,000 FE for 60 ticks until the signal was removed and the same bone finished in exactly 100 ticks for exactly 3,200 FE, while a combi in the slot left a powered Control Unit unscanned and the bone finished at the sole combi's 67 ticks for exactly 3,886 FE, and on the assembler a powered Control Unit queued after the slot0 combi stayed unscanned while two motors ran in exactly 24 ticks for exactly 8,616 FE, against the same control unit in the scanned slot holding the assembler at recipe none and exactly 10,000 FE until its signal was removed and the grid finished in exactly 48 ticks for exactly 6,144 FE, and an Extender in the assembler slot offered its upper neighbour to the scan -- a Speed Addon there gathered through it for exactly 32 ticks and 7,392 FE against the extender-alone 48 ticks and 6,144 FE, while a powered Control Unit on that neighbour gated the assembler until its signal was removed, and on the centrifuge a Speed Addon on the slot extender upper neighbour gathered through it for exactly 34 ticks and 3,944 FE against the extender-alone 50 ticks and 3,200 FE, a Fluid Addon offered through the extender switched the clay recipe for exactly 6,400 FE while the extender alone made no clay, and on the foundry steel ran through its extender for exactly 18 ticks and 4,158 FE against the plain 26 ticks and 3,328 FE, and below the furnace an Extender offered its east neighbour a Speed Addon that smelted through it for exactly 67 ticks and 3,886 FE against the plain 100 ticks and 3,200 FE, while the chiller froze through its extender for exactly 134 ticks and 7,772 FE against the plain 200 ticks and 6,400 FE, and on the lava generator a Speed Addon east of the slot extender burned through it for exactly 66 ticks and 7,590 FE against the plain 120 ticks and 7,680 FE, while the laser arm mined through its slot extender at 192 FE a firing against the plain 128 FE alone, and a powered Control Unit offered through that extender held the arm's progress and exactly 1280 FE for 60 ticks, and released it mined the stone for exactly 1280 FE, and a bio generator with a core above it burned one oak sapling through the carried biomatter tag for exactly $BIO_TICKS ticks at exactly $BIO_RATE FE each (the buffer 19200 after, no recipe left, the sapling consumed at load) while the same block unassembled kept its sapling and made nothing and an assembled unfed one made nothing, and the dust chain: an iron ore pulverized into two raw iron for exactly 3,200 FE, a raw iron into one iron dust and three small dust for exactly 3,200 FE, the iron dust smelted back into one iron ingot for exactly 3,200 FE in the powered furnace, every other carried dust recipe (sixteen pulverizer, ten smelting) crafting its declared output for its own exact cost, and nine small iron dusts crafting one iron dust in a real table while eight craft nothing, and the clump -> gem branch: an iron clump became one iron gem and three small nickel dust in exactly 100 ticks for exactly 6,400 FE (the copper, gold, nickel and platinum clump files too, the platinum one in exactly 150 ticks for exactly 9,600 FE, each with its declared outputs), the iron gem smelted back into an iron ingot in the powered furnace for exactly 3,200 FE, the other four carried gem smelting files each yielding their declared ingot for exactly 3,200 FE, and nine small iron clumps crafting one iron clump in a real table while eight craft nothing, and the foundry's gem alloys: two iron gems became three iron ingots in exactly 80 ticks for exactly 10,240 FE with both inputs emptied and the buffer at 0 (the copper, gold, nickel and platinum files too, each three of its ingot), while a single iron gem and a single platinum gem kept their 5,000 FE and made nothing, and the fluid table's clump branch: with the Fluid Addon and exactly 1,000 mB of water in its tank one iron clump became exactly two iron gems in exactly 150 ticks for exactly 9,600 FE with the tank emptied and the buffer at 0 (the copper, gold and nickel files too, and platinum - its 14,400 FE primed whole through a Capacitor Addon - in exactly 225 ticks), while without the water the same iron clump fell back to the item file's one gem and three small nickel dust in exactly 100 ticks for exactly 6,400 FE and a dirt with no water made nothing and kept its 10,000 FE, and the swept grinder families: ten dye files each ground their plant source into one vanilla dye, the nickel ore became two raw nickel and one raw platinum, and the three recycle files turned their tool tag into diamond, iron dust and netherite scrap, each in exactly its declared time for exactly its own FE, and the alloy dusts: adamant, electrum and steel ingots each ground into one dust in exactly 40 ticks for exactly 10,240 FE, and the Control Unit Addon's comparator modes read on a comparator beside it: power 6 at 10,000/25,000 FE and 15 full, slot 15/7/0 for 64/32/0 items, the frozen progress ratio and active 15 mid-craft then 0, and a powered addon gates only in input mode"

@@ -1,0 +1,13 @@
+{
+  "ingredients": [
+    "oritech:adamant_ingot"
+  ],
+  "results": [
+    {
+      "count": 1,
+      "id": "oritech:adamant_dust"
+    }
+  ],
+  "time": 40,
+  "type": "oritech:grinder"
+}

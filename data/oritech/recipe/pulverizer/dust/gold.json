@@ -1,0 +1,13 @@
+{
+  "ingredients": [
+    "#c:ingots/gold"
+  ],
+  "results": [
+    {
+      "count": 1,
+      "id": "oritech:gold_dust"
+    }
+  ],
+  "time": 100,
+  "type": "oritech:pulverizer"
+}

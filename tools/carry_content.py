@@ -75,6 +75,8 @@ CARRIED = [
     "assets/oritech/textures/block/models/laser_arm_block.png",
     # Slice 23: the Addon Splicer's GeckoLib base texture (same placeholder).
     "assets/oritech/textures/block/models/shrinker_block.png",
+    # Slice 41: the Bio Generator's GeckoLib base texture (same placeholder).
+    "assets/oritech/textures/block/models/bio_generator_block.png",
 ]
 
 # The pulverizer recipes whose input and output both exist in this slice are the
@@ -124,6 +126,14 @@ REWRITTEN_RECIPES = [
     "data/oritech/recipe/foundry/alloy/electrum.json",
     "data/oritech/recipe/foundry/alloy/adamant.json",
     "data/oritech/recipe/foundry/alloy/netherite.json",
+    # Slice 44: the foundry's gem alloys - two gems of one metal -> three
+    # ingots in 80 ticks. Slice 46 carries the platinum file too, now that
+    # `oritech:platinum_ingot` exists.
+    "data/oritech/recipe/foundry/alloy/gem/iron.json",
+    "data/oritech/recipe/foundry/alloy/gem/copper.json",
+    "data/oritech/recipe/foundry/alloy/gem/gold.json",
+    "data/oritech/recipe/foundry/alloy/gem/nickel.json",
+    "data/oritech/recipe/foundry/alloy/gem/platinum.json",
     "data/oritech/recipe/crafting/foundry.json",
     # Slice 11: the Fragment Forge. The seventeen `oritech:grinder` files whose
     # result and every ingredient resolve here (the jar's other 97 name mod
@@ -149,6 +159,32 @@ REWRITTEN_RECIPES = [
     "data/oritech/recipe/grinder/ore/copper.json",
     "data/oritech/recipe/grinder/ore/gold.json",
     "data/oritech/recipe/grinder/ore/iron.json",
+    # Slice 47: the Fragment Forge's dust files - one ingot through its
+    # `c:ingots/<metal>` tag into one dust in 40 ticks. Platinum's tag is slice
+    # 46's; the other four are the dust chain's.
+    "data/oritech/recipe/grinder/dust/iron.json",
+    "data/oritech/recipe/grinder/dust/copper.json",
+    "data/oritech/recipe/grinder/dust/gold.json",
+    "data/oritech/recipe/grinder/dust/nickel.json",
+    "data/oritech/recipe/grinder/dust/platinum.json",
+    # Slice 48: the Fragment Forge's small-dust files - one nugget through its
+    # `c:nuggets/<metal>` tag into one small dust in 40 ticks. The five nugget
+    # tags and the five small dusts are the dust chain's (slice 42).
+    "data/oritech/recipe/grinder/smalldust/iron.json",
+    "data/oritech/recipe/grinder/smalldust/copper.json",
+    "data/oritech/recipe/grinder/smalldust/gold.json",
+    "data/oritech/recipe/grinder/smalldust/nickel.json",
+    "data/oritech/recipe/grinder/smalldust/platinum.json",
+    # Slice 49: the Fragment Forge's raw-ore files - one raw ore through its
+    # `c:raw_materials/<metal>` tag into a clump plus two small clumps of the
+    # next metal in 40 ticks (the first grinder family that fills all three
+    # output slots). Platinum's file is refused: it has no `time` field, and
+    # the parser refuses a time-less grinder recipe (its `oritech:fluxite`
+    # result is carried, but the recipe cannot run without a time).
+    "data/oritech/recipe/grinder/raw/iron.json",
+    "data/oritech/recipe/grinder/raw/copper.json",
+    "data/oritech/recipe/grinder/raw/gold.json",
+    "data/oritech/recipe/grinder/raw/nickel.json",
     "data/oritech/recipe/nickel_ingot_from_smelting_raw_nickel.json",
     # Slice 12: the only one of the jar's 19 `atomicforge/**` files whose result
     # and every ingredient resolve here — `c:carbon_fibre` + 2 x `c:silicon`
@@ -183,6 +219,134 @@ REWRITTEN_RECIPES = [
     "data/oritech/recipe/deepdrill/platinum.json",
     "data/oritech/recipe/deepdrill/redstone.json",
     "data/oritech/recipe/deepdrill/uranium.json",
+    # Slice 41: the bio generator's one fuel whose ingredient resolves in this
+    # package - `#oritech:biomatter`, authored below from the jar's tag with
+    # only the entries 26.3 has (vanilla plant matter). The other six biogen
+    # files name Oritech items this package does not carry.
+    "data/oritech/recipe/biogen/rawbio.json",
+    # Slice 42: the ore-processing dust chain, five metals. Every file below
+    # has all its ingredients and results in this package's items or in 26.3's
+    # own registry (the `c:` tags are declared in CONVENTION_TAGS below).
+    # Pulverizer: an ore into raw ores, a raw ore into dust + 3 small dust (the
+    # first carried two-result recipes), an ingot into dust, a nugget into
+    # small dust.
+    "data/oritech/recipe/pulverizer/ore/iron.json",
+    "data/oritech/recipe/pulverizer/ore/copper.json",
+    "data/oritech/recipe/pulverizer/ore/gold.json",
+    "data/oritech/recipe/pulverizer/raw/iron.json",
+    "data/oritech/recipe/pulverizer/raw/copper.json",
+    "data/oritech/recipe/pulverizer/raw/gold.json",
+    "data/oritech/recipe/pulverizer/raw/nickel.json",
+    "data/oritech/recipe/pulverizer/raw/platinum.json",
+    "data/oritech/recipe/pulverizer/dust/iron.json",
+    "data/oritech/recipe/pulverizer/dust/copper.json",
+    "data/oritech/recipe/pulverizer/dust/gold.json",
+    "data/oritech/recipe/pulverizer/dust/nickel.json",
+    # Slice 46: the fifth dust file, unlocked by the `c:ingots/platinum` tag.
+    "data/oritech/recipe/pulverizer/dust/platinum.json",
+    "data/oritech/recipe/pulverizer/smalldust/iron.json",
+    "data/oritech/recipe/pulverizer/smalldust/copper.json",
+    "data/oritech/recipe/pulverizer/smalldust/gold.json",
+    "data/oritech/recipe/pulverizer/smalldust/nickel.json",
+    "data/oritech/recipe/pulverizer/smalldust/platinum.json",
+    # Smelting: dust back into its ingot (the vanilla ingots for iron, copper
+    # and gold; the port's for nickel) and small dust into its nugget.
+    "data/oritech/recipe/iron_ingot_from_smelting_iron_dust.json",
+    "data/oritech/recipe/copper_ingot_from_smelting_copper_dust.json",
+    "data/oritech/recipe/gold_ingot_from_smelting_gold_dust.json",
+    "data/oritech/recipe/nickel_ingot_from_smelting_nickel_dust.json",
+    "data/oritech/recipe/iron_nugget_from_smelting_small_iron_dust.json",
+    "data/oritech/recipe/copper_nugget_from_smelting_small_copper_dust.json",
+    "data/oritech/recipe/gold_nugget_from_smelting_small_gold_dust.json",
+    "data/oritech/recipe/nickel_nugget_from_smelting_small_nickel_dust.json",
+    "data/oritech/recipe/platinum_nugget_from_smelting_small_platinum_dust.json",
+    # Crafting: the jar's own shapeless 9-small -> 1-dust files.
+    "data/oritech/recipe/iron_dust.json",
+    "data/oritech/recipe/copper_dust.json",
+    "data/oritech/recipe/gold_dust.json",
+    "data/oritech/recipe/nickel_dust.json",
+    "data/oritech/recipe/platinum_dust.json",
+    # Slice 43: the clump -> gem branch. The five item centrifuge files (their
+    # input is the `c:clumps/*` tag declared above, their results the gem plus
+    # a small dust the dust chain already carries - or fluxite), the five
+    # 9-small -> 1-clump crafting files, and the four gem -> ingot smelting
+    # files whose result this package has. Slice 46 adds the platinum gem's
+    # smelting file (its result `oritech:platinum_ingot` is carried now), the
+    # platinum dust's and the raw platinum's.
+    "data/oritech/recipe/centrifuge/clump/iron.json",
+    "data/oritech/recipe/centrifuge/clump/copper.json",
+    "data/oritech/recipe/centrifuge/clump/gold.json",
+    "data/oritech/recipe/centrifuge/clump/nickel.json",
+    "data/oritech/recipe/centrifuge/clump/platinum.json",
+    "data/oritech/recipe/iron_clump.json",
+    "data/oritech/recipe/copper_clump.json",
+    "data/oritech/recipe/gold_clump.json",
+    "data/oritech/recipe/nickel_clump.json",
+    "data/oritech/recipe/platinum_clump.json",
+    # Slice 46: the three platinum smelting files (gem, dust, raw platinum).
+    "data/oritech/recipe/platinum_ingot_from_smelting_platinum_gem.json",
+    "data/oritech/recipe/platinum_ingot_from_smelting_platinum_dust.json",
+    "data/oritech/recipe/platinum_ingot_from_smelting_raw_platinum.json",
+    "data/oritech/recipe/iron_ingot_from_smelting_iron_gem.json",
+    "data/oritech/recipe/copper_ingot_from_smelting_copper_gem.json",
+    "data/oritech/recipe/gold_ingot_from_smelting_gold_gem.json",
+    "data/oritech/recipe/nickel_ingot_from_smelting_nickel_gem.json",
+    # Slice 45: the fluid table's clump branch. Each file names water with no
+    # amount (the `FluidIngredient` bucket default, 1,000 mB), one
+    # `c:clumps/<metal>` tag ingredient and two of that metal's gem, in 150
+    # ticks (platinum 225). All five resolve: the tags and the gems are slice
+    # 43's, the fluid is the engine's own.
+    "data/oritech/recipe/centrifuge/fluid/clump/iron.json",
+    "data/oritech/recipe/centrifuge/fluid/clump/copper.json",
+    "data/oritech/recipe/centrifuge/fluid/clump/gold.json",
+    "data/oritech/recipe/centrifuge/fluid/clump/nickel.json",
+    "data/oritech/recipe/centrifuge/fluid/clump/platinum.json",
+    # Slice 50: the sweep's remaining workable grinder files. Each ingredient is
+    # a tag the jar itself ships (JAR_TAG_FILES below) whose values all exist at
+    # 26.3: the ten dye files (flower/plant tag -> one vanilla dye, 120 ticks),
+    # ore/nickel (the jar's c:ores/nickel names the port's two nickel ores ->
+    # 2 raw nickel + 1 raw platinum, 40 ticks) and the three recycle files
+    # (the jar's tool tags -> diamond / iron dust / netherite scrap, 120 ticks).
+    # ore/platinum and raw/platinum stay refused: no `time` field.
+    "data/oritech/recipe/grinder/ore/nickel.json",
+    "data/oritech/recipe/grinder/dyes/black.json",
+    "data/oritech/recipe/grinder/dyes/blue.json",
+    "data/oritech/recipe/grinder/dyes/cyan.json",
+    "data/oritech/recipe/grinder/dyes/light_gray.json",
+    "data/oritech/recipe/grinder/dyes/magenta.json",
+    "data/oritech/recipe/grinder/dyes/orange.json",
+    "data/oritech/recipe/grinder/dyes/pink.json",
+    "data/oritech/recipe/grinder/dyes/red.json",
+    "data/oritech/recipe/grinder/dyes/white.json",
+    "data/oritech/recipe/grinder/dyes/yellow.json",
+    "data/oritech/recipe/grinder/recycle/diamond.json",
+    "data/oritech/recipe/grinder/recycle/iron_dust.json",
+    "data/oritech/recipe/grinder/recycle/netherite_scrap.json",
+    # Slice 51: the alloy dusts. Adamant's ingredient is the carried item
+    # (`oritech:adamant_ingot`); electrum and steel take their carried
+    # `c:ingots` tags. Each result dust is declared above this slice.
+    "data/oritech/recipe/grinder/adamant.json",
+    "data/oritech/recipe/grinder/electrum.json",
+    "data/oritech/recipe/grinder/steel.json",
+]
+
+# Slice 50: item tags carried from the jar's own files, values filtered to what
+# exists here (a `minecraft:` id, or an id this package declares). The colour
+# dye tags and the recyclable tool tags are all vanilla items; c:ores/nickel
+# names the port's two nickel ore blocks. Carried as the jar writes them, never
+# invented: a tag with no values here would silently match nothing.
+JAR_TAG_FILES = [
+    "data/c/tags/item/ores/nickel.json",
+    *[
+        f"data/c/tags/item/raw_materials/dyes/{colour}.json"
+        for colour in (
+            "black", "blue", "cyan", "light_gray", "magenta",
+            "orange", "pink", "red", "white", "yellow",
+        )
+    ],
+    "data/oritech/tags/item/recyclable/diamond.json",
+    "data/oritech/tags/item/recyclable/iron_dust.json",
+    "data/oritech/tags/item/recyclable/netherite_scrap.json",
 ]
 
 # The seven machine cores are plain vanilla models in the jar (a `cube_all` of
@@ -261,6 +425,15 @@ ADDON_ASSETS = [
 ] + ["assets/oritech/textures/block/machine_particle_texture.png"]
 CARRIED += ADDON_ASSETS
 
+# Slice 57: the Combi Addon's block model samples the jar's animated
+# `fluid_strange_pale_2` texture (16x480, 30 frames of 16x16, frametime 1).
+# The c666da0 package validator checks every model texture reference against
+# the packed files, so the texture and its animation sidecar travel too.
+CARRIED += [
+    "assets/oritech/textures/block/fluid/fluid_strange_pale_2.png",
+    "assets/oritech/textures/block/fluid/fluid_strange_pale_2.png.mcmeta",
+]
+
 # --- slice 7: the material and component chain --------------------------------
 #
 # The seven item components and the three plating blocks. Item models and item
@@ -303,6 +476,62 @@ ITEMS = {
     # Upstream stacks to 1 (`ItemContent.TARGET_DESIGNATOR`); the declaration
     # carries the `max_stack_size: 1` patch in `authored()` below.
     "target_designator": ("Target Designator", "minecraft:iron_ingot"),
+    # Slice 42: the ore-processing dust chain. Every dust the five-metal branch
+    # makes or takes, its small form (the pulverizer's second result), and the
+    # three nuggets the jar's own `c:nuggets/*` tags name (their small dusts
+    # smelt into them; the iron and gold ones smelt into vanilla nuggets).
+    "iron_dust": ("Iron Dust", "minecraft:iron_ingot"),
+    "copper_dust": ("Copper Dust", "minecraft:iron_ingot"),
+    "gold_dust": ("Gold Dust", "minecraft:iron_ingot"),
+    "nickel_dust": ("Nickel Dust", "minecraft:iron_ingot"),
+    "platinum_dust": ("Platinum Dust", "minecraft:iron_ingot"),
+    "small_iron_dust": ("Small Iron Dust", "minecraft:iron_ingot"),
+    "small_copper_dust": ("Small Copper Dust", "minecraft:iron_ingot"),
+    "small_gold_dust": ("Small Gold Dust", "minecraft:iron_ingot"),
+    "small_nickel_dust": ("Small Nickel Dust", "minecraft:iron_ingot"),
+    "small_platinum_dust": ("Small Platinum Dust", "minecraft:iron_ingot"),
+    "copper_nugget": ("Copper Nugget", "minecraft:iron_ingot"),
+    "nickel_nugget": ("Nickel Nugget", "minecraft:iron_ingot"),
+    "platinum_nugget": ("Platinum Nugget", "minecraft:iron_ingot"),
+    # Slice 43: the clump -> gem branch. Each clump is a centrifuge input
+    # (through its `c:clumps/*` tag), each small clump is the 9-to-1 clump
+    # crafting ingredient, each gem is the centrifuge's result, and fluxite is
+    # the platinum clump's second result.
+    "iron_clump": ("Iron Clump", "minecraft:iron_ingot"),
+    "copper_clump": ("Copper Clump", "minecraft:iron_ingot"),
+    "gold_clump": ("Gold Clump", "minecraft:iron_ingot"),
+    "nickel_clump": ("Nickel Clump", "minecraft:iron_ingot"),
+    "platinum_clump": ("Platinum Clump", "minecraft:iron_ingot"),
+    "small_iron_clump": ("Small Iron Clump", "minecraft:iron_ingot"),
+    "small_copper_clump": ("Small Copper Clump", "minecraft:iron_ingot"),
+    "small_gold_clump": ("Small Gold Clump", "minecraft:iron_ingot"),
+    "small_nickel_clump": ("Small Nickel Clump", "minecraft:iron_ingot"),
+    "small_platinum_clump": ("Small Platinum Clump", "minecraft:iron_ingot"),
+    "iron_gem": ("Iron Gem", "minecraft:iron_ingot"),
+    "copper_gem": ("Copper Gem", "minecraft:iron_ingot"),
+    "gold_gem": ("Gold Gem", "minecraft:iron_ingot"),
+    "nickel_gem": ("Nickel Gem", "minecraft:iron_ingot"),
+    "platinum_gem": ("Platinum Gem", "minecraft:iron_ingot"),
+    "fluxite": ("Fluxite", "minecraft:iron_ingot"),
+    # Slice 46: the platinum ingot - the missing result of the gem's, the dust's
+    # and the raw platinum's smelting files and of the foundry's platinum gem
+    # alloy.
+    "platinum_ingot": ("Platinum Ingot", "minecraft:iron_ingot"),
+    # Slice 51: the alloy dusts - the results of `grinder/{adamant,electrum,
+    # steel}.json`. The jar ships each dust's item model and texture; their
+    # ingredient ingots (the adamant item, the electrum and steel `c:ingots`
+    # tags) are already carried.
+    "adamant_dust": ("Adamant Dust", "minecraft:iron_ingot"),
+    "electrum_dust": ("Electrum Dust", "minecraft:iron_ingot"),
+    "steel_dust": ("Steel Dust", "minecraft:iron_ingot"),
+    # Slice 56: the chest-slot energy item the hunter arm charges
+    # (`transferPowerBehavior`). `ToolsContent.EXO_CHESTPLATE` is a
+    # `BackstorageExoArmorItem` with `OritechStartupConfig.exoChestplate`'s
+    # 5,000,000 FE capacity and 10,000 in/out; the iron chestplate template
+    # gives the equippable and armour components (the jar's exo renderer is
+    # not ported, so the worn look is the template's). Slice 59 adds the
+    # `minecraft:unbreakable` component patch its declaration carries.
+    "exo_chestplate": ("Exo Chestplate", "minecraft:iron_chestplate"),
 }
 PLATING = {
     # The jar's lang names them "… Reinforced Plating"; upstream copies
@@ -515,7 +744,82 @@ CONVENTION_TAGS = {
     # the carbon fibre strands its `core3` recipe takes.
     "c:dusts/coal": ["oritech:coal_dust"],
     "c:carbon_fibre": ["oritech:carbon_fibre_strands"],
+    # Slice 42: the conventional names the dust chain's recipes take. 26.3 ships
+    # no `c:` namespace, so these restore the NeoForge convention over vanilla
+    # items (iron/copper/gold raw materials and nuggets) and name the port's own
+    # (raw nickel/platinum, the three nuggets the jar's tags hold).
+    "c:raw_materials/iron": ["minecraft:raw_iron"],
+    "c:raw_materials/copper": ["minecraft:raw_copper"],
+    "c:raw_materials/gold": ["minecraft:raw_gold"],
+    "c:raw_materials/nickel": ["oritech:raw_nickel"],
+    "c:raw_materials/platinum": ["oritech:raw_platinum"],
+    "c:nuggets/iron": ["minecraft:iron_nugget"],
+    "c:nuggets/copper": ["oritech:copper_nugget"],
+    "c:nuggets/gold": ["minecraft:gold_nugget"],
+    "c:nuggets/nickel": ["oritech:nickel_nugget"],
+    "c:nuggets/platinum": ["oritech:platinum_nugget"],
+    # Slice 43: the clump tags the five item centrifuge files take. The jar's
+    # own files also list `create:crushed_raw_*` entries with
+    # `required: false`; create is not in this package, so each tag carries the
+    # one Oritech member (the same rule as the biomatter tag).
+    "c:clumps/iron": ["oritech:iron_clump"],
+    "c:clumps/copper": ["oritech:copper_clump"],
+    "c:clumps/gold": ["oritech:gold_clump"],
+    "c:clumps/nickel": ["oritech:nickel_clump"],
+    "c:clumps/platinum": ["oritech:platinum_clump"],
+    # Slice 46: the ingot's conventional name, which the pulverizer's fifth
+    # dust file names. The jar's own tag file lists `oritech:platinum_ingot`
+    # twice; authored once from the declaration, like steel's.
+    "c:ingots/platinum": ["oritech:platinum_ingot"],
 }
+
+# Slice 41: the jar's `oritech:biomatter` tag values that resolve here, in the
+# jar's own order - every `minecraft:` tag reference and item it lists (all
+# present in 26.3; checked against the prepared resources' item registry).
+# Left out: the `c:` and other-mod tags (no `c:` namespace exists at 26.3 and
+# the mods are not in the package) and the uncarried Oritech items
+# (`wither_crop_block`, `banana`). The tag feeds the bio generator's `rawbio`
+# recipe: an oak sapling enters through `#minecraft:saplings`, wheat seeds
+# through `#minecraft:villager_plantable_seeds`.
+BIOMATTER = [
+    "#minecraft:villager_plantable_seeds",
+    "#minecraft:saplings",
+    "minecraft:wheat",
+    "minecraft:dried_kelp",
+    "minecraft:short_grass",
+    "minecraft:kelp",
+    "minecraft:seagrass",
+    "minecraft:moss_carpet",
+    "minecraft:small_dripleaf",
+    "minecraft:hanging_roots",
+    "minecraft:mangrove_roots",
+    "minecraft:pitcher_pod",
+    "minecraft:tall_grass",
+    "minecraft:vine",
+    "minecraft:nether_sprouts",
+    "minecraft:weeping_vines",
+    "minecraft:twisting_vines",
+    "minecraft:glow_lichen",
+    "minecraft:sea_pickle",
+    "minecraft:lily_pad",
+    "minecraft:brown_mushroom",
+    "minecraft:red_mushroom",
+    "minecraft:mushroom_stem",
+    "minecraft:crimson_fungus",
+    "minecraft:warped_fungus",
+    "minecraft:nether_wart",
+    "minecraft:crimson_roots",
+    "minecraft:warped_roots",
+    "minecraft:shroomlight",
+    "minecraft:fern",
+    "minecraft:large_fern",
+    "minecraft:moss_block",
+    "minecraft:big_dripleaf",
+    "minecraft:brown_mushroom_block",
+    "minecraft:red_mushroom_block",
+    "minecraft:nether_wart_block",
+    "minecraft:warped_wart_block",
+]
 
 
 # --- authored files ----------------------------------------------------------
@@ -620,6 +924,15 @@ BLOCKS = {
         "name": "Addon Splicer",
         "texture": "oritech:block/models/shrinker_block",
     },
+    # Slice 41: the Bio Generator (`block.oritech.bio_generator_block` is
+    # "Bio Generator" in the jar's lang). Same GeckoLib placeholder blockstate
+    # as the other machines; one core assembles it above the controller. Its
+    # own crafting recipe takes a flux gate and biosteel ingot this package
+    # does not carry.
+    "bio_generator_block": {
+        "name": "Bio Generator",
+        "texture": "oritech:block/models/bio_generator_block",
+    },
 }
 CORE_NAMES = [
     "Primitive Machine Core",
@@ -661,6 +974,9 @@ def authored() -> dict[str, str]:
     lang["itemgroup.oritech.machines"] = "Oritech Machines"
     # Slice 7: `ItemGroups.COMPONENT_GROUP`.
     lang["itemgroup.oritech.components"] = "Oritech Components"
+    # Slice 56: `ItemGroups.EQUIPMENT_GROUP`, the tab the exo chestplate's own
+    # equipment family lives in upstream.
+    lang["itemgroup.oritech.equipment"] = "Oritech Equipment"
     put(f"assets/{NS}/lang/en_us.json", lang)
 
     for block, data in BLOCKS.items():
@@ -916,13 +1232,25 @@ def authored() -> dict[str, str]:
             "title": "itemgroup.oritech.machines",
         },
     )
-    # Slice 7: the components tab (`ItemGroups.COMPONENT_GROUP`).
+    # Slice 7: the components tab (`ItemGroups.COMPONENT_GROUP`). Slice 56
+    # keeps the exo chestplate out of it: it is equipment, in the tab below.
     put(
         f"data/{NS}/horizon/creative_tab/components.json",
         {
             "icon": f"{NS}:motor",
-            "items": [f"{NS}:{item}" for item in ITEMS],
+            "items": [f"{NS}:{item}" for item in ITEMS if item != "exo_chestplate"],
             "title": "itemgroup.oritech.components",
+        },
+    )
+    # Slice 56: the equipment tab (`ItemGroups.EQUIPMENT_GROUP`), carrying the
+    # one equipment item this package declares (the rest of the exo suit and
+    # the jetpacks are not carried).
+    put(
+        f"data/{NS}/horizon/creative_tab/equipment.json",
+        {
+            "icon": f"{NS}:exo_chestplate",
+            "items": [f"{NS}:exo_chestplate"],
+            "title": "itemgroup.oritech.equipment",
         },
     )
     # Slice 7: the items themselves — 26.3's item definition plus the
@@ -938,6 +1266,15 @@ def authored() -> dict[str, str]:
             # declaration changes the stack limit with its own key; the
             # loader refuses it inside a components patch.
             declaration["max_stack_size"] = 1
+        if item == "exo_chestplate":
+            # Slice 59: upstream `ToolsContent.UNBREAKING_SETTINGS` gives the
+            # exo items `DataComponents.UNBREAKABLE` (`StacksTo(1)`,
+            # `durability(0)`, `Unbreakable(true)`), and the chestplate is
+            # built with `ELECTRIC_SETTINGS`, those same properties. The pin's
+            # component is a unit object normalized to `{}`; the armour wear
+            # path projects it from the item's default components, so a worn
+            # exo chestplate keeps its damage under a hit.
+            declaration["components"] = {"minecraft:unbreakable": {}}
         put(f"data/{NS}/horizon/item/{item}.json", declaration)
     # Slice 7: the tags the carried recipes name. `minecraft:` tags are the
     # engine's own; `c:` has no namespace at 26.3, so every conventional name a
@@ -945,6 +1282,8 @@ def authored() -> dict[str, str]:
     for tag, values in CONVENTION_TAGS.items():
         namespace, name = tag.split(":", 1)
         put(f"data/{namespace}/tags/item/{name}.json", {"values": values})
+    # Slice 41: the bio generator's fuel tag (see BIOMATTER above).
+    put(f"data/{NS}/tags/item/biomatter.json", {"values": BIOMATTER})
     # `BlockContent`'s iron-block copy: a pickaxe and a stone tier, as the
     # template requires; a mod block is not in vanilla's tags by itself.
     for tag in ("mineable/pickaxe", "needs_stone_tool"):
@@ -962,9 +1301,40 @@ def expected() -> dict[str, bytes]:
             out[name] = jar.read(name)
         for name in REWRITTEN_RECIPES:
             out[name] = bare_ingredients(jar.read(name))
+        for name in JAR_TAG_FILES:
+            out[name] = carried_tag(jar.read(name))
     for path, text in authored().items():
         out[path] = text.encode()
     return out
+
+
+def declared_items() -> set[str]:
+    """Every item id this package declares (the jar-tag filter's keep-list)."""
+    return {
+        f"{NS}:{name}"
+        for table in (ITEMS, BLOCKS, ORES, NODES, PLATING)
+        for name in table
+    }
+
+
+def carried_tag(raw: bytes) -> bytes:
+    """The jar's tag file with only the values that exist here.
+
+    A value is kept when it is a `minecraft:` id (the engine ships vanilla) or an
+    id this package declares; a nested tag reference is kept as written, and a
+    dict value is filtered by its `id`. Slice 50 carries the jar's own dye,
+    ore and recyclable tags this way - the values are the artefact's, never
+    invented.
+    """
+    tag = json.loads(raw)
+    declared = declared_items()
+
+    def keep(value) -> bool:
+        name = value.get("id", "") if isinstance(value, dict) else value
+        return name.startswith("minecraft:") or name.startswith("#") or name in declared
+
+    tag["values"] = [value for value in tag.get("values", []) if keep(value)]
+    return (json.dumps(tag, indent=2, sort_keys=True) + "\n").encode()
 
 
 def bare_ingredients(raw: bytes) -> bytes:

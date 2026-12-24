@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "oritech:block/bio_generator_block"
+    }
+  }
+}

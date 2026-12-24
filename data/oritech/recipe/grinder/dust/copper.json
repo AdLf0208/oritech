@@ -1,0 +1,13 @@
+{
+  "ingredients": [
+    "#c:ingots/copper"
+  ],
+  "results": [
+    {
+      "count": 1,
+      "id": "oritech:copper_dust"
+    }
+  ],
+  "time": 40,
+  "type": "oritech:grinder"
+}

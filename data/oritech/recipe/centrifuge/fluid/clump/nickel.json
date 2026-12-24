@@ -1,0 +1,16 @@
+{
+  "fluidInput": {
+    "fluid": "minecraft:water"
+  },
+  "ingredients": [
+    "#c:clumps/nickel"
+  ],
+  "results": [
+    {
+      "count": 2,
+      "id": "oritech:nickel_gem"
+    }
+  ],
+  "time": 150,
+  "type": "oritech:centrifuge_fluid"
+}

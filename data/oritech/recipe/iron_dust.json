@@ -1,0 +1,19 @@
+{
+  "category": "misc",
+  "ingredients": [
+    "oritech:small_iron_dust",
+    "oritech:small_iron_dust",
+    "oritech:small_iron_dust",
+    "oritech:small_iron_dust",
+    "oritech:small_iron_dust",
+    "oritech:small_iron_dust",
+    "oritech:small_iron_dust",
+    "oritech:small_iron_dust",
+    "oritech:small_iron_dust"
+  ],
+  "result": {
+    "count": 1,
+    "id": "oritech:iron_dust"
+  },
+  "type": "minecraft:crafting_shapeless"
+}

@@ -1,0 +1,14 @@
+{
+  "ingredients": [
+    "oritech:nickel_gem",
+    "oritech:nickel_gem"
+  ],
+  "results": [
+    {
+      "count": 3,
+      "id": "oritech:nickel_ingot"
+    }
+  ],
+  "time": 80,
+  "type": "oritech:foundry"
+}
