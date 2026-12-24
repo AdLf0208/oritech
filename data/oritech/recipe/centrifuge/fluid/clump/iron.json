@@ -1,0 +1,16 @@
+{
+  "fluidInput": {
+    "fluid": "minecraft:water"
+  },
+  "ingredients": [
+    "#c:clumps/iron"
+  ],
+  "results": [
+    {
+      "count": 2,
+      "id": "oritech:iron_gem"
+    }
+  ],
+  "time": 150,
+  "type": "oritech:centrifuge_fluid"
+}

@@ -4,12 +4,12 @@
 [`tools/carry_content.py`](tools/carry_content.py) from the ATM10 jar
 `oritech-neoforge-1.21.1-1.2.13.jar`
 (SHA-256 `32600bf5b08fcf6d4a49e557f90ee45b238098170777872c8919d9fdb0a1b828`).
-The script is deterministic (`--check` exits 1 on any drift) and writes **288
+The script is deterministic (`--check` exits 1 on any drift) and writes **811
 files** at the root; since 0.2.0 they travel in the same SDK package as `src/`,
 so there is no separate content `.hmod` and no manifest here (the root
 `horizon-mod.toml` is the only one).
 
-## Carried byte for byte from the jar (55 files)
+## Carried byte for byte from the jar (57 files)
 
 | File | Why |
 |---|---|
@@ -347,3 +347,246 @@ not carried (it takes items of the unported chain, as for the other special
 addons).
 
 `carry_content.py --check` writes **543 files**, 0 differ.
+
+## Slice 41 (the Bio Generator; 552 total)
+
+Slice 41 adds the Bio Generator block (`bio_generator_block`, lang
+`Bio Generator`): the jar's GeckoLib base texture
+`textures/block/models/bio_generator_block.png` carried, the placeholder
+blockstate replaced by an authored cube model and item model as for the
+other machines, the 26.3 item definition, the iron-block declaration with
+`occludes: false`, the plain self-drop loot table, lang, machines-tab and
+tool-tag membership. Its jar crafting recipe (basic generator, flux gate,
+biosteel ingot, magnetic coil) names items this package does not declare,
+so it is not carried; none is invented. The fuel side adds the jar's
+`oritech:biomatter` item tag in the jar's order with only the entries 26.3
+resolves (the two vanilla tags `#minecraft:villager_plantable_seeds` and
+`#minecraft:saplings` plus the 35 vanilla items; the `c:`/other-mod tags
+and the uncarried Oritech items are left out) and the jar's
+`data/oritech/recipe/biogen/rawbio.json` (one `#oritech:biomatter` item,
+300 ticks) in 26.3's bare-ingredient form. The other six biogen recipes
+name uncarried Oritech items and are not carried.
+
+`carry_content.py --check` writes **552 files**, 0 differ.
+
+## Slice 42 (the ore-processing dust chain; 645 total)
+
+Slice 42 adds the five-metal dust family and the recipes of that branch that
+resolve. **Items (13)** from `ITEMS`: `{iron,copper,gold,nickel,platinum}_dust`,
+`small_{...}_dust` and `copper_nugget`/`nickel_nugget`/`platinum_nugget` - each
+one's item model and texture carried byte for byte from the jar, its 26.3 item
+definition and iron-ingot declaration authored, its lang name the jar's
+(`item.oritech.<id>`), and every one listed in the components creative tab.
+**Tags (10)** in `CONVENTION_TAGS`: `c:raw_materials/{iron,copper,gold,nickel,platinum}`
+(vanilla raw items for the first three, the port's raw nickel/platinum for the
+last two) and `c:nuggets/{iron,copper,gold,nickel,platinum}` (vanilla nuggets for
+iron/gold, the jar's own for the rest) - 26.3 ships no `c:` namespace.
+**Recipes (31)** from `REWRITTEN_RECIPES` in the bare-ingredient form 26.3
+loads: 17 `oritech:pulverizer` files (`ore/{iron,copper,gold}`,
+`raw/{iron,copper,gold,nickel,platinum}`, `dust/{iron,copper,gold,nickel}`,
+`smalldust/{iron,copper,gold,nickel,platinum}`), 9 `minecraft:smelting` files
+(dust into ingot, small dust into nugget) and 5 shapeless `9 small -> 1 dust`
+files. The clump-to-gem centrifuge branch, `dust/steel`, `dust/electrum`,
+`dust/platinum` (no platinum ingot) and the uranium/plutonium dusts are not
+carried; `notes.md` (slice 42) has one reason each.
+
+`carry_content.py --check` writes **645 files**, 0 differ.
+
+## Slice 43 (the clump -> gem branch; 728 total)
+
+Slice 43 adds the clump -> gem centrifuge family. **Items (16)** from `ITEMS`:
+`{iron,copper,gold,nickel,platinum}_clump`, `small_{...}_clump`,
+`{...}_gem` and `fluxite` (the platinum clump's second result) - each one's
+item model and texture carried byte for byte from the jar, its 26.3 item
+definition and iron-ingot declaration authored, its lang name the jar's
+(`item.oritech.<id>`), and every one listed in the components creative tab.
+**Tags (5)** in `CONVENTION_TAGS`: `c:clumps/{iron,copper,gold,nickel,platinum}`,
+each with the one Oritech member the jar's own file names (its
+`create:crushed_raw_*` entries are `required: false` and create is not in this
+package). **Recipes (14)** from `REWRITTEN_RECIPES` in the bare-ingredient
+form 26.3 loads: 5 `oritech:centrifuge` files (`clump/{iron,copper,gold,nickel,platinum}`),
+5 shapeless `9 small clump -> 1 clump` files and 4 `minecraft:smelting`
+files (`{iron,copper,gold,nickel}_ingot_from_smelting_<metal>_gem`). Not
+carried: the platinum gem's smelting file (its result `oritech:platinum_ingot`
+is absent), the four `foundry/alloy/gem/*` files whose result exists and
+the five `atomicforge/dust/*` files (they need two fluxite each);
+`notes.md` (slice 43) has one reason each. The five
+`centrifuge/fluid/clump/*` files were carried by slice 45.
+
+`carry_content.py --check` writes **728 files**, 0 differ.
+
+## Slice 44 (the foundry's gem alloys; 732 total)
+
+Slice 44 closes slice 43's foundry gem row. **Recipes (4)** from
+`REWRITTEN_RECIPES` in the bare-ingredient form 26.3 loads:
+`oritech:foundry` files `foundry/alloy/gem/{iron,copper,gold,nickel}` - two
+gems of one metal -> three ingots in 80 ticks (exactly 10,240 FE at the
+foundry's 128 FE a tick). Not carried: `foundry/alloy/gem/platinum.json` (its
+result `oritech:platinum_ingot` is absent from this package, slice 43
+deviation 1); the platinum gem itself is carried.
+
+`carry_content.py --check` writes **732 files**, 0 differ.
+
+## Slice 45 (the fluid table's clump branch; 737 total)
+
+Slice 45 closes slice 44's `centrifuge/fluid/clump/* (5) | not ported` row.
+**Recipes (5)** from `REWRITTEN_RECIPES` in the bare-ingredient form 26.3
+loads: `oritech:centrifuge_fluid` files
+`centrifuge/fluid/clump/{iron,copper,gold,nickel,platinum}` - the file's
+`fluidInput` names `minecraft:water` with no amount (the `FluidIngredient`
+bucket default, 1,000 mB), one `c:clumps/<metal>` tag ingredient and two of
+that metal's gem, in 150 ticks (platinum 225). The clumps, the gems and the
+`c:clumps/*` tags are slice 43's; `oritech:iron_gem` and its four siblings are
+declared items, and `minecraft:water` is the engine's own fluid. No new item,
+block or tag.
+
+`carry_content.py --check` writes **737 files**, 0 differ.
+
+## Slice 46 (the platinum ingot; 747 total)
+
+Slice 46 closes the three rows that named `oritech:platinum_ingot`: slice 43's
+`platinum gem smelting`, slice 44's `foundry/alloy/gem/platinum` and the dust
+chain's platinum smelting. **Item (1)** `oritech:platinum_ingot` with the jar's
+own item model and texture, its 26.3 item definition and its declaration
+(`template: minecraft:iron_ingot`, the jar's lang "Platinum Ingot"). **Tag
+(1)** `c:ingots/platinum` (authored once from the declaration; the jar's file
+lists the ingot twice). **Recipes (5)** from `REWRITTEN_RECIPES` in the
+bare-ingredient form 26.3 loads: three `minecraft:smelting` files
+(`platinum_ingot_from_smelting_{platinum_gem,platinum_dust,raw_platinum}`,
+cookingtime 200 = 100 powered-furnace ticks at 32 FE = exactly 3,200 FE), one
+`oritech:pulverizer` file (`dust/platinum`: `#c:ingots/platinum` → platinum
+dust, 100 ticks) and one `oritech:foundry` file (`alloy/gem/platinum`: two
+platinum gems → three platinum ingots, 80 ticks = exactly 10,240 FE). Not
+carried, with the reason recorded in `notes.md` (slice 46): the blasting
+variants (no blasting file is carried for any metal), the nugget/ingot
+storage pair, the platinum block recipes, the atomicforge/grinder dust files,
+`crafting/addon/processing`, `crafting/electricfurnacealt`, and the duratium/
+energite alloys whose results are still absent.
+
+`carry_content.py --check` writes **747 files**, 0 differ.
+
+## Slice 47 (the Fragment Forge's dust files; 752 total)
+
+Slice 47 carries the five `oritech:grinder` `dust/*` files the notes' gap
+line named: each takes a metal's `c:ingots/<metal>` tag and makes one dust in
+40 ticks. **Recipes (5)** from `REWRITTEN_RECIPES` in the bare-ingredient form
+26.3 loads: `grinder/dust/{iron,copper,gold,nickel,platinum}.json`,
+`#c:ingots/<metal>` → one `<metal>_dust`, time 40 = exactly 10,240 FE at the
+Fragment Forge's 256 FE a tick. No new item, block or tag: the five dusts and
+the five ingot tags are already carried (slices 42 and 46). The Fragment
+Forge's remaining jar files stay uncarried with the slice-11 reasons
+(`notes.md`).
+
+`carry_content.py --check` writes **752 files**, 0 differ.
+
+## Slice 48 (the Fragment Forge's small-dust files; 757 total)
+
+Slice 48 carries the five `oritech:grinder` `smalldust/*` files: each takes a
+metal's `c:nuggets/<metal>` tag and makes one small dust in 40 ticks.
+**Recipes (5)** from `REWRITTEN_RECIPES` in the bare-ingredient form 26.3
+loads: `grinder/smalldust/{iron,copper,gold,nickel,platinum}.json`,
+`#c:nuggets/<metal>` → one `small_<metal>_dust`, time 40 = exactly 10,240 FE at
+the Fragment Forge's 256 FE a tick. No new item, block or tag: the five
+small dusts and the five nugget tags are already carried (slice 42).
+
+`carry_content.py --check` writes **757 files**, 0 differ.
+
+## Slice 49 (the Fragment Forge's raw-ore files; 761 total)
+
+Slice 49 carries the four `oritech:grinder` `raw/*` files that resolve here:
+each takes a metal's `c:raw_materials/<metal>` tag and fills **all three**
+output slots with its clump and two small clumps in 40 ticks. **Recipes (4)**
+from `REWRITTEN_RECIPES` in the bare-ingredient form 26.3 loads:
+`grinder/raw/{iron,copper,gold,nickel}.json` - iron: `iron_clump` x1 +
+`small_iron_clump` x3 + `small_nickel_clump` x3; copper: `copper_clump` x1 +
+`small_copper_clump` x3 + `small_gold_clump` x3; gold: `gold_clump` x1 +
+`small_gold_clump` x3 + `small_copper_clump` x3; nickel: `nickel_clump` x1 +
+`small_nickel_clump` x3 + `small_platinum_clump` x2 - time 40 = exactly
+10,240 FE at the Fragment Forge's 256 FE a tick. No new item, block or tag:
+the clumps are slice 43's and the raw tags are slice 42's. `raw/platinum.json`
+is **not** carried: it has no `time` field, and the parser refuses a time-less
+grinder recipe (its `oritech:fluxite` result is a carried item, but the recipe
+cannot run without a time).
+
+`carry_content.py --check` writes **761 files**, 0 differ.
+
+## Slice 50 (the Fragment Forge's remaining family sweep; 789 total)
+
+Slice 50 re-derived all 114 jar `grinder/**` files against the carried ids: 45
+resolve (the 31 carried before plus 14 new), 69 keep their one-reason verdicts.
+**Recipes (14)** from `REWRITTEN_RECIPES`, in the bare-ingredient form 26.3
+loads: the ten `grinder/dyes/*.json` (colour tag → one vanilla dye, time 120 =
+exactly 30,720 FE), `grinder/ore/nickel.json` (`c:ores/nickel` → 2 raw nickel +
+1 raw platinum, time 40 = exactly 10,240 FE) and `grinder/recycle/{diamond,
+iron_dust,netherite_scrap}.json` (the tool tag → diamond / iron dust /
+netherite scrap, time 120 = exactly 30,720 FE). **Tags (14)** from
+`JAR_TAG_FILES`, carried from the jar's own files with each value kept only when
+it is a `minecraft:` id or an id this package declares: `c:ores/nickel` (the two
+nickel ores), the ten `c:raw_materials/dyes/*` tags and `oritech:recyclable/
+{diamond,iron_dust,netherite_scrap}`.
+
+Still refused, one reason per family: `ore/platinum` and `raw/platinum` have no
+`time` field; `adamant`, `biobasic`, `biosteel`, `duratium`, `electrum`,
+`energite`, `hay_block`, `packagedwheatbio`, `pearl_enderic`, `quartz`, `steel`,
+`stone_enderic` and the three `uranium*` files need a result or ingredient this
+package does not declare; `gravel`, `red_sand` and `sand_from_sandstone` name
+NeoForge convention tags the jar does not ship (no membership to carry);
+`compat/*` (53) names another mod's items.
+
+`carry_content.py --check` writes **789 files**, 0 differ.
+
+## Slice 51 (the Fragment Forge's alloy dusts; 804 total)
+
+Slice 51 carries three of the fifteen grinder files that waited on a missing
+Oritech result: `grinder/adamant.json`, `grinder/electrum.json` and
+`grinder/steel.json`. Adamant's ingredient is the carried item
+`oritech:adamant_ingot`; electrum and steel take the carried `c:ingots/{electrum,
+steel}` tags. **Items (3)** from `ITEMS`: `adamant_dust`, `electrum_dust` and
+`steel_dust` - each the jar's own item model and texture, its 26.3 item
+definition and its `horizon/item` declaration on the `minecraft:iron_ingot`
+template, plus its lang name. **Recipes (3)** from `REWRITTEN_RECIPES`, in the
+bare-ingredient form 26.3 loads, each one dust in 40 ticks = exactly 10,240 FE at
+the Fragment Forge's 256 FE a tick.
+
+The other twelve files of the family keep their reasons: their result or
+ingredient (`biosteel`, `duratium`, `energite`, `uranium`, `quartz`,
+`plutonium` dusts, `oritech:biomass`, `oritech:enderic_compound`,
+`packed_wheat`, `uranium_crystal`, `deepslate_uranium_ore`) is still not
+declared here.
+
+`carry_content.py --check` writes **804 files**, 0 differ.
+
+## Slice 56 (the exo chestplate; 809 total)
+
+The chest-slot energy item the hunter arm charges (`transferPowerBehavior`):
+`exo_chestplate` from `ITEMS` - the jar's own item model and texture, its 26.3
+item definition and its `horizon/item` declaration on the
+`minecraft:iron_chestplate` template (the equippable and armour components; the
+jar's exo renderer is not ported), its lang name, and a new `equipment`
+creative tab (`itemgroup.oritech.equipment`) that holds it. Its FE buffer is
+the int `oritech:energy` component, declared in code (`component_types`) and
+written through the `ITEM_ENERGY` capability. No recipe: its ingredients
+(machine plating, an advanced battery) are not carried.
+
+`carry_content.py --check` writes **809 files**, 0 differ.
+
+## Slice 57 (the Combi Addon's sampled texture; 811 total)
+
+The c666da0 package validator checks every model texture reference against the
+packed files, and the Combi Addon's block model samples the jar's animated
+`fluid_strange_pale_2` texture for its "mysto" element (16x480, 30 frames of
+16x16, `frametime` 1). The texture and its `.png.mcmeta` animation sidecar now
+travel with the model; nothing else changed.
+
+`carry_content.py --check` writes **811 files**, 0 differ.
+
+## Slice 59 (the exo chestplate's unbreakable flag; 811 total)
+
+The chestplate's carried `horizon/item` declaration now patches
+`minecraft:unbreakable` (the empty object the pin normalizes to `{}`) over the
+`minecraft:iron_chestplate` template, as upstream's `ToolsContent` gives its
+exo items `DataComponents.UNBREAKABLE` (`UNBREAKING_SETTINGS` and
+`ELECTRIC_SETTINGS`). The file list is unchanged; only
+`data/oritech/horizon/item/exo_chestplate.json` differs.
+
+`carry_content.py --check` writes **811 files**, 0 differ.

@@ -1,0 +1,13 @@
+{
+  "ingredients": [
+    "#c:ingots/platinum"
+  ],
+  "results": [
+    {
+      "count": 1,
+      "id": "oritech:platinum_dust"
+    }
+  ],
+  "time": 40,
+  "type": "oritech:grinder"
+}

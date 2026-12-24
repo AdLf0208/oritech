@@ -1,0 +1,19 @@
+{
+  "category": "misc",
+  "ingredients": [
+    "oritech:small_gold_dust",
+    "oritech:small_gold_dust",
+    "oritech:small_gold_dust",
+    "oritech:small_gold_dust",
+    "oritech:small_gold_dust",
+    "oritech:small_gold_dust",
+    "oritech:small_gold_dust",
+    "oritech:small_gold_dust",
+    "oritech:small_gold_dust"
+  ],
+  "result": {
+    "count": 1,
+    "id": "oritech:gold_dust"
+  },
+  "type": "minecraft:crafting_shapeless"
+}

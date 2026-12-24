@@ -1,0 +1,13 @@
+{
+  "ingredients": [
+    "#oritech:recyclable/iron_dust"
+  ],
+  "results": [
+    {
+      "count": 1,
+      "id": "oritech:iron_dust"
+    }
+  ],
+  "time": 120,
+  "type": "oritech:grinder"
+}

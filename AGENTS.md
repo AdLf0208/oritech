@@ -1,13 +1,8 @@
 # Working on Oritech (native Horizon mod, SDK format)
 
-> **Build slots (v2):** every build/test step goes through the campaign runner
-> (`ports/tools/build-slot.sh` from the campaign root). It **blocks in the kernel** until a slot
-> is free — never poll, never background a build, never end a turn holding a lease. Compile steps
-> forward automatically to the second box (`AdLf-PC`): call
-> `build-slot.sh run --job <j> --port ports/oritech --step test -- bash -c '<cmd>'` from the campaign
-> root; the remote runner already `cd`s into the port, so **do not** repeat `cd ports/oritech` in the
-> command and **do not** set `BUILD_LOCAL=1`. Never pass `--target-dir`. A timeout exits **75**.
-> Read `../_shared/build-slots-usage.md` before running anything.
+> **Build/test is hosted only:** use `ports/tools/gh-slice.sh` (`test/github-actions-<mod>`);
+> the workflow runs fmt/clippy/test, package x2 + check/fits + e2e and uploads `hmod-package-<runid>`;
+> `mirror` deploys the `.hmod`. Do not run local cargo/build/test/e2e; see `../_shared/github-actions-pipeline.md`.
 
 This repository is the port, not Horizon and not horizon-mixins. Never modify the original
 checkout or player resources; do not commit `target/`, `.horizon/`, exported sources or Minecraft
@@ -40,41 +35,3 @@ Centrifuge's (`CENTRIFUGE_*`, `centrifuge_energy_usage`, `centrifuge_ticks`, `ce
 `centrifuge_output_fits`, `CentrifugeRecipe`, `Centrifuge`, `FLUID_ADDON`) and slice 10 the
 Foundry's (`FOUNDRY_*`, `foundry_energy_usage`, `foundry_ticks`, `FoundryRecipe`, `Foundry`). A declaration or
 readout test belongs next to its code in `src/support.rs`.
-
-Validate, in this order, each inside a lease:
-
-```sh
-BUILD_LOCAL=1 ../tools/build-slot.sh run --job oritech-sdk --port ports/oritech --step test \
-    -- bash -c 'cd ports/oritech && rm -f Cargo.lock && CARGO_INCREMENTAL=0 cargo test --offline'
-BUILD_LOCAL=1 ../tools/build-slot.sh run --job oritech-sdk --port ports/oritech --step lint \
-    -- bash -c 'cd ports/oritech && cargo fmt --check && CARGO_INCREMENTAL=0 cargo clippy --all-targets --offline -- -D warnings'
-BUILD_LOCAL=1 ../tools/build-slot.sh run --job oritech-sdk --port ports/oritech --step build \
-    -- bash -c 'cd ports/oritech && rm -f Cargo.lock && CARGO_INCREMENTAL=0 cargo horizon-mod build'
-cp target/horizon-mod/oritech.hmod ./oritech.hmod
-cargo horizon-mod check oritech.hmod && cargo horizon-mod fits oritech.hmod --build 0a875da
-cargo horizon-mod fits oritech.hmod --build 0b14f8a        # a *different* build: the pin run is a tautology
-```
-
-The in-game leg (launcher 0.2.92, nightly `0a875da`) needs a tree `Cargo.lock` for `native-build`
-while the package must not pack one, so:
-
-```sh
-cd ports/oritech
-CARGO_HOME=$HOME/.cache/horizon-e2e/root/data/horizon-launcher/cargo cargo generate-lockfile --offline
-../tools/launcher-game.sh build oritech     # game + control game, one global launcher lock
-rm -f Cargo.lock
-eval "$(../tools/launcher-game.sh env oritech)"
-BUILD_LOCAL=1 ../tools/build-slot.sh run --job oritech-e2e --port ports/oritech --step e2e \
-    -- bash ports/oritech/tools/e2e.sh      # PASS + EXIT:0; CONTROL=1, SELFTEST=1, SELFTEST_FURNACE=1
-```
-
-`cargo horizon-mod build` packs; it does not compile against the game. The native compile is
-`horizon-launcher native-build . --instance <i> --trust-native-code`. The in-game leg needs the
-launcher-built game carrying this package: do not claim an in-game result without one. The game is
-reused when `horizon-mod.toml` is byte-identical, so **bump the version in the manifest before any e2e
-meant to exercise new code**, then check the build really recompiled (`strings
-~/.cache/horizon-e2e/<pin>/<mod>/lib<mod>.so | grep <a new string>`).
-
-The package declares **no registry dependency**, so **no `Cargo.lock` is packed**: `rm -f Cargo.lock`
-before every build/test, and `verify-sdk-package.py` fails a package that packs one. `cargo fmt
---check`, never `--all`: that formats the fetched SDK.

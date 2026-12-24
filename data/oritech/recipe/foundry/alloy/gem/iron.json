@@ -1,0 +1,14 @@
+{
+  "ingredients": [
+    "oritech:iron_gem",
+    "oritech:iron_gem"
+  ],
+  "results": [
+    {
+      "count": 3,
+      "id": "minecraft:iron_ingot"
+    }
+  ],
+  "time": 80,
+  "type": "oritech:foundry"
+}

@@ -1,0 +1,13 @@
+{
+  "ingredients": [
+    "#oritech:recyclable/diamond"
+  ],
+  "results": [
+    {
+      "count": 1,
+      "id": "minecraft:diamond"
+    }
+  ],
+  "time": 120,
+  "type": "oritech:grinder"
+}

@@ -1,0 +1,17 @@
+{
+  "ingredients": [
+    "#c:ores/nickel"
+  ],
+  "results": [
+    {
+      "count": 2,
+      "id": "oritech:raw_nickel"
+    },
+    {
+      "count": 1,
+      "id": "oritech:raw_platinum"
+    }
+  ],
+  "time": 40,
+  "type": "oritech:grinder"
+}

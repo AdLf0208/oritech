@@ -1,0 +1,14 @@
+{
+  "ingredients": [
+    "oritech:gold_gem",
+    "oritech:gold_gem"
+  ],
+  "results": [
+    {
+      "count": 3,
+      "id": "minecraft:gold_ingot"
+    }
+  ],
+  "time": 80,
+  "type": "oritech:foundry"
+}

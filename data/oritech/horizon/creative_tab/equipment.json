@@ -1,0 +1,7 @@
+{
+  "icon": "oritech:exo_chestplate",
+  "items": [
+    "oritech:exo_chestplate"
+  ],
+  "title": "itemgroup.oritech.equipment"
+}

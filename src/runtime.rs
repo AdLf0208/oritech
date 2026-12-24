@@ -1048,6 +1048,203 @@ impl LavaGenRecipe {
 }
 
 // ---------------------------------------------------------------------------
+// The Bio Generator (slice 41)
+// ---------------------------------------------------------------------------
+
+/// `OritechConfig.Generators.bioGeneratorData`'s `energyCapacity`: the buffer.
+pub const BIO_CAPACITY: i32 = 100_000;
+/// ...`.maxEnergyExtraction` (`64 * 8`): the most one extraction moves.
+pub const BIO_MAX_EXTRACT: i32 = 512;
+/// ...`.energyPerTick`: FE one burning tick produces.
+pub const BIO_ENERGY_PER_TICK: i32 = 64;
+/// `BioGeneratorEntity.getCorePositions`: the one core, one block above the
+/// controller (the furnace's offset, not the chiller's).
+pub const BIO_CORE_OFFSET: [i32; 3] = [0, 1, 0];
+
+/// `BioGeneratorEntity.getOutputTargets` walks the same ten targets as
+/// `LavaGeneratorEntity.getOutputTargets`: above(2)/below and the four
+/// horizontal positions one block up.
+pub const BIO_OUTPUT_TARGETS: [EnergyTarget; 10] = LAVA_OUTPUT_TARGETS;
+
+/// The targets `BioGeneratorEntity.outputEnergy` walks, for the glue.
+#[must_use]
+pub fn bio_output_targets() -> &'static [EnergyTarget] {
+    &BIO_OUTPUT_TARGETS
+}
+
+/// `UpgradableGeneratorBlockEntity.calculateEnergyUsage` for the bio
+/// generator: `energyPerTick * (1 / speedMultiplier)`. With no addon the speed
+/// is 1, so a burning tick makes the config's own 64 FE.
+#[must_use]
+pub fn bio_energy_usage() -> i32 {
+    BIO_ENERGY_PER_TICK
+}
+
+/// The ticks one biogen burn of `time` takes here: `progress = recipeTime`,
+/// never below one tick.
+#[must_use]
+pub fn biogen_ticks(time: u32) -> u32 {
+    time.max(1)
+}
+
+/// The Bio Generator's saved state: the buffer, the burning ticks left
+/// (upstream's `progress`), the ticks the loaded recipe gave
+/// (`currentMaxBurnTime`, saved as `storedBurn`) and the recipe being burned.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BioGenerator {
+    /// Stored FE.
+    pub energy: i32,
+    /// Burning ticks left (`progress`).
+    pub progress: i32,
+    /// Ticks the loaded recipe gave (`currentMaxBurnTime`).
+    pub max_burn: i32,
+    /// The recipe being burned; empty when none.
+    pub recipe: String,
+}
+
+impl BioGenerator {
+    /// An empty, unlit bio generator.
+    #[must_use]
+    #[allow(
+        dead_code,
+        reason = "pure API: the glue builds the state from NBT, the tests use the empty one"
+    )]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The FE the buffer can still take.
+    #[must_use]
+    pub fn room(&self) -> i32 {
+        BIO_CAPACITY.saturating_sub(self.energy).max(0)
+    }
+
+    /// `UpgradableGeneratorBlockEntity.canFitEnergy`: room for one whole
+    /// production tick.
+    #[must_use]
+    pub fn can_fit(&self) -> bool {
+        self.can_fit_amount(BIO_ENERGY_PER_TICK)
+    }
+
+    /// `canFitEnergy` with an addon's own per-tick production.
+    #[must_use]
+    pub fn can_fit_amount(&self, amount: i32) -> bool {
+        self.room() >= amount
+    }
+
+    /// Upstream's gate for `tryConsumeInput`: no burn left and room to make FE.
+    /// Only then does the input's recipe load (and its item leave the slot).
+    #[must_use]
+    pub fn wants_recipe(&self) -> bool {
+        self.wants_recipe_for(BIO_ENERGY_PER_TICK)
+    }
+
+    /// `wants_recipe` with an addon's own per-tick production.
+    #[must_use]
+    pub fn wants_recipe_for(&self, amount: i32) -> bool {
+        self.progress <= 0 && self.can_fit_amount(amount)
+    }
+
+    /// `UpgradableGeneratorBlockEntity.tryConsumeInput`: the recipe's time
+    /// becomes the burn left. False when no burn is wanted.
+    pub fn load_recipe(&mut self, ticks: u32, recipe: &str) -> bool {
+        self.load_recipe_for(ticks, recipe, BIO_ENERGY_PER_TICK)
+    }
+
+    /// `load_recipe` with an addon's own per-tick production.
+    pub fn load_recipe_for(&mut self, ticks: u32, recipe: &str, amount: i32) -> bool {
+        if !self.wants_recipe_for(amount) || ticks == 0 {
+            return false;
+        }
+        self.progress = i32::try_from(ticks).unwrap_or(i32::MAX);
+        self.max_burn = self.progress;
+        self.recipe.clear();
+        self.recipe.push_str(recipe);
+        true
+    }
+
+    /// One burning tick: the FE added (`0` when not burning or the buffer is
+    /// full).
+    pub fn tick(&mut self) -> i32 {
+        self.tick_with(BIO_ENERGY_PER_TICK)
+    }
+
+    /// One burning tick at an addon's own per-tick production.
+    pub fn tick_with(&mut self, amount: i32) -> i32 {
+        if self.progress <= 0 || !self.can_fit_amount(amount) {
+            return 0;
+        }
+        self.progress -= 1;
+        self.energy += amount;
+        amount
+    }
+}
+
+/// Why a `oritech:bio_generator` file was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BioGenError {
+    /// The JSON did not parse or has no `type`.
+    Unreadable,
+    /// No `ingredients`, or not exactly one (the generator has one input slot).
+    WrongInputCount,
+    /// No positive `time`.
+    BadTime,
+}
+
+impl std::fmt::Display for BioGenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Unreadable => "unreadable JSON",
+            Self::WrongInputCount => "not exactly one ingredient",
+            Self::BadTime => "no positive time",
+        })
+    }
+}
+
+impl std::error::Error for BioGenError {}
+
+/// One `oritech:bio_generator` recipe: one item ingredient burnt for `time`
+/// ticks with no item result (the jar's `biogen/*.json`, `OritechRecipe`'s
+/// `ingredients`/`results`/`time` shape with an empty result list).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BioGenRecipe {
+    /// The recipe id.
+    pub id: String,
+    /// Its ingredient, as the pin's `native_recipe_ingredient` reads it.
+    pub ingredient: Value,
+    /// `time`, in ticks.
+    pub time: u32,
+}
+
+impl BioGenRecipe {
+    /// Parse one `oritech:bio_generator` file.
+    pub fn parse(id: &str, json: &str) -> Result<Self, BioGenError> {
+        let value = Value::parse(json).ok_or(BioGenError::Unreadable)?;
+        if value.get("type").and_then(Value::as_str).is_none() {
+            return Err(BioGenError::Unreadable);
+        }
+        let ingredients = value
+            .get("ingredients")
+            .and_then(Value::as_array)
+            .ok_or(BioGenError::WrongInputCount)?;
+        if ingredients.len() != 1 {
+            return Err(BioGenError::WrongInputCount);
+        }
+        let ingredient = ingredient_json(&ingredients[0]);
+        let time = value
+            .get("time")
+            .and_then(Value::as_u64)
+            .filter(|time| *time > 0)
+            .ok_or(BioGenError::BadTime)?;
+        Ok(Self {
+            id: id.to_owned(),
+            ingredient,
+            time: u32::try_from(time).unwrap_or(u32::MAX),
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
 // The machine addon system (slice 5)
 // ---------------------------------------------------------------------------
 
@@ -1337,6 +1534,8 @@ pub fn addon_slots(block: &str) -> &'static [[i32; 3]] {
         "oritech:powered_furnace_block" => &[[0, -1, 0]],
         "oritech:cooler_block" => &[[0, 0, -2]],
         "oritech:lava_generator_block" => &[[1, 0, 0], [1, 1, 0]],
+        // `BioGeneratorEntity.getAddonSlots`: [(1, 0, 0), (1, 1, 0)].
+        "oritech:bio_generator_block" => &[[1, 0, 0], [1, 1, 0]],
         "oritech:assembler_block" => &[[0, 0, -1], [0, 0, 2], [1, 0, 0]],
         "oritech:centrifuge_block" => &[[0, 0, -1], [0, 0, 1]],
         "oritech:foundry_block" => &[[0, 0, -1], [0, 0, 2]],
@@ -1388,12 +1587,159 @@ pub fn addon_names(blocks: &[&str]) -> String {
 /// pushes the answer to its controller, which sets `disabledViaRedstone`. A fresh
 /// addon's mode is `RedstoneMode.INPUT_CONTROL` — the shipped default — so a
 /// *connected* addon that is powered disables its machine and an unpowered one
-/// does not. The four comparator modes (`OUTPUT_POWER`, `OUTPUT_SLOT`,
-/// `OUTPUT_PROGRESS`, `OUTPUT_ACTIVE`) need a control to pick them and are
-/// `blocked(no-addon-mode-control)`.
+/// does not. In the four comparator modes the push returns early upstream
+/// (`RedstoneAddonBlockEntity.setRedstonePowered`), so only the input mode gates.
 #[must_use]
 pub fn redstone_disables(connected: bool, powered: bool) -> bool {
     connected && powered
+}
+
+/// `RedstoneAddonBlockEntity.RedstoneMode`, in the jar's ordinal order (the
+/// saved `mode` int is the ordinal). The four comparator outputs come first and
+/// the input gate last, and a fresh addon is `INPUT_CONTROL`, which is the
+/// [`Default`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RedstoneMode {
+    /// The buffer's fill, as a comparator strength.
+    OutputPower,
+    /// The monitored slot's fullness, as a comparator strength.
+    OutputSlot,
+    /// The progress toward the current recipe, scaled by the machine's speed.
+    OutputProgress,
+    /// 15 while the machine is actively working, 0 otherwise.
+    OutputActive,
+    /// The shipped default: a powered signal beside the addon holds the machine.
+    #[default]
+    InputControl,
+}
+
+impl RedstoneMode {
+    /// The mode a saved ordinal names. An unknown ordinal is the default, as a
+    /// corrupt file loads what a fresh addon has (upstream indexes the array
+    /// and would throw instead).
+    #[must_use]
+    pub fn from_ordinal(ordinal: i32) -> Self {
+        match ordinal {
+            0 => Self::OutputPower,
+            1 => Self::OutputSlot,
+            2 => Self::OutputProgress,
+            3 => Self::OutputActive,
+            _ => Self::InputControl,
+        }
+    }
+
+    /// The ordinal the jar saves as `mode`.
+    #[must_use]
+    pub fn ordinal(self) -> i32 {
+        match self {
+            Self::OutputPower => 0,
+            Self::OutputSlot => 1,
+            Self::OutputProgress => 2,
+            Self::OutputActive => 3,
+            Self::InputControl => 4,
+        }
+    }
+
+    /// The name the readout and the command use.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::OutputPower => "power",
+            Self::OutputSlot => "slot",
+            Self::OutputProgress => "progress",
+            Self::OutputActive => "active",
+            Self::InputControl => "input",
+        }
+    }
+
+    /// Parse the command's word (`power`, `slot`, `progress`, `active`, `input`).
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        let all = [
+            Self::OutputPower,
+            Self::OutputSlot,
+            Self::OutputProgress,
+            Self::OutputActive,
+            Self::InputControl,
+        ];
+        all.into_iter().find(|mode| mode.name() == text)
+    }
+}
+
+/// The values the four comparator modes read, gathered from a machine's saved
+/// state: `MachineBlockEntity`'s energy storage, inventory, progress,
+/// `currentRecipe.getTime()` and `isActivelyWorking()`.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ComparatorValues {
+    /// Stored FE.
+    pub energy: i32,
+    /// The buffer's capacity (`energyStorage.capacity`).
+    pub capacity: i32,
+    /// Ticks done toward the current recipe.
+    pub progress: u32,
+    /// The current recipe's `time`, in ticks (0 when none is loaded).
+    pub time: u32,
+    /// The machine's speed multiplier.
+    pub speed: f32,
+    /// `isActivelyWorking`.
+    pub active: bool,
+    /// The monitored slot's stack count.
+    pub slot_count: i32,
+    /// The monitored slot's max stack size.
+    pub slot_max: i32,
+}
+
+/// `MachineBlockEntity.getComparatorEnergyAmount`:
+/// `(int) ((energy / (float) capacity) * 15)`. A zero capacity has no ratio
+/// (Java's float division gives NaN, whose cast is 0).
+#[must_use]
+pub fn comparator_energy(energy: i32, capacity: i32) -> i32 {
+    if capacity <= 0 {
+        return 0;
+    }
+    ((energy as f32 / capacity as f32) * 15.0) as i32
+}
+
+/// `MachineBlockEntity.getComparatorSlotAmount`:
+/// `(int) ((count / (float) maxStackSize) * 15)`, 0 for an empty slot.
+#[must_use]
+pub fn comparator_slot(count: i32, max: i32) -> i32 {
+    if count <= 0 || max <= 0 {
+        return 0;
+    }
+    ((count as f32 / max as f32) * 15.0) as i32
+}
+
+/// `MachineBlockEntity.getComparatorProgress`:
+/// `(int) ((progress / (float) time * speed) * 15)`, 0 with no recipe.
+#[must_use]
+pub fn comparator_progress(progress: u32, time: u32, speed: f32) -> i32 {
+    if time == 0 {
+        return 0;
+    }
+    ((progress as f32 / time as f32) * speed * 15.0) as i32
+}
+
+/// `MachineBlockEntity.getComparatorActiveState`: a full 15 while working.
+#[must_use]
+pub fn comparator_active(working: bool) -> i32 {
+    if working { 15 } else { 0 }
+}
+
+/// The strength one mode reads at a machine: the jar's switch, with
+/// `INPUT_CONTROL` answering 0 (the addon's block is not a comparator source in
+/// the input mode; its `currentOutput` stays 0 there).
+#[must_use]
+pub fn comparator_value(mode: RedstoneMode, values: &ComparatorValues) -> i32 {
+    match mode {
+        RedstoneMode::OutputPower => comparator_energy(values.energy, values.capacity),
+        RedstoneMode::OutputSlot => comparator_slot(values.slot_count, values.slot_max),
+        RedstoneMode::OutputProgress => {
+            comparator_progress(values.progress, values.time, values.speed)
+        }
+        RedstoneMode::OutputActive => comparator_active(values.active),
+        RedstoneMode::InputControl => 0,
+    }
 }
 
 /// `MachineBlockEntity.calculateEnergyUsage`: `base * efficiency * (1/speed)`,
@@ -3371,24 +3717,32 @@ pub enum DesignatorAction {
     /// (`setTargetFromDesignator`, `:50-56`); the stored value stays on the
     /// stack (only the power-pole branch removes it, `:74`).
     AimAt([i32; 3]),
+    /// Cycle the hunter-fitted arm's saved mode (`:46-49`) and stop: the
+    /// stored position is neither applied nor replaced, and the arm's own
+    /// position is not stored.
+    CycleHunter(HunterMode),
     /// Nothing changes. Air never reaches `useOn` in game (`:78-87` falls to
     /// `super.useOn`); the pure rule answers anyway so the glue stays total.
     Nothing,
 }
 
-/// One designator click on `clicked`: upstream's branch order is the arm
-/// first (apply when a position is stored), then every other non-air block
-/// stores — including the arm itself when nothing is stored yet, which
-/// falls through to the store (`LaserTargetDesignator.java:43-85`).
+/// One designator click on `clicked`: upstream's branch order is the hunter
+/// cycle on a hunter-fitted arm first (`:46-49`), then the arm apply when a
+/// position is stored, then every other non-air block stores — including the
+/// arm itself when nothing is stored yet, which falls through to the store
+/// (`LaserTargetDesignator.java:43-85`).
 #[must_use]
 pub fn designator_click(
     clicked: [i32; 3],
     clicked_is_air: bool,
     clicked_is_laser_arm: bool,
+    arm_hunter_mode: Option<HunterMode>,
     stored: Option<[i32; 3]>,
 ) -> DesignatorAction {
     if clicked_is_air {
         DesignatorAction::Nothing
+    } else if clicked_is_laser_arm && let Some(mode) = arm_hunter_mode {
+        DesignatorAction::CycleHunter(mode.next())
     } else if clicked_is_laser_arm && let Some(target) = stored {
         DesignatorAction::AimAt(target)
     } else {
@@ -3494,6 +3848,114 @@ pub fn laser_energize_due(game_time: i64) -> bool {
     game_time.rem_euclid(40) != 0
 }
 
+/// `HunterTargetMode` (`LaserArmBlockEntity.java:1014-1035`): the arm's saved
+/// hunter filter, cycled by a designator click on a hunter-fitted arm
+/// (`LaserTargetDesignator.java:46-49`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum HunterMode {
+    /// Only `Enemy` mobs (`huntedTarget`, `:353-354`); the shipped default.
+    #[default]
+    HostileOnly,
+    /// `Enemy` plus animals and water animals (`:355-358`).
+    HostileNeutral,
+    /// Every living target (`:359`).
+    All,
+}
+
+impl HunterMode {
+    /// The jar's saved ordinal (`HunterTargetMode.value`, `:1017-1023`).
+    #[must_use]
+    pub const fn value(self) -> i32 {
+        match self {
+            Self::HostileOnly => 1,
+            Self::HostileNeutral => 2,
+            Self::All => 3,
+        }
+    }
+
+    /// `HunterTargetMode.fromValue` (`:1031-1032`): an unknown value reads as
+    /// `HOSTILE_ONLY`.
+    #[must_use]
+    pub fn from_value(value: i32) -> Self {
+        match value {
+            2 => Self::HostileNeutral,
+            3 => Self::All,
+            _ => Self::HostileOnly,
+        }
+    }
+
+    /// `HunterTargetMode.next` (`:1034-1035`): `(ordinal + 1) % 3`.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::HostileOnly => Self::HostileNeutral,
+            Self::HostileNeutral => Self::All,
+            Self::All => Self::HostileOnly,
+        }
+    }
+
+    /// The readout's word for the mode (`/oritech info`).
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::HostileOnly => "hostile",
+            Self::HostileNeutral => "neutral",
+            Self::All => "all",
+        }
+    }
+
+    /// The jar's own message text for the designator's confirmation
+    /// (`message.oritech.target_designator.hunter_*`).
+    #[must_use]
+    pub const fn message(self) -> &'static str {
+        match self {
+            Self::HostileOnly => "hostile mobs only",
+            Self::HostileNeutral => "hostile and neutral mobs (pets excluded)",
+            Self::All => "all non-player mobs",
+        }
+    }
+}
+
+/// The coarse living class the pin can report (`MobCategory` in the glue),
+/// mirrored here so the hunter filter stays a pure rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HunterClass {
+    /// A player: always taken, whatever the mode, because the arm charges the
+    /// chestplate they wear instead of hurting them (`huntedTarget` returns
+    /// true for `Player` before its mode switch, `LaserArmBlockEntity.java:350`).
+    Player,
+    /// `MobCategory::Monster`.
+    Monster,
+    /// `MobCategory::Creature` / `Axolotl`.
+    Animal,
+    /// `MobCategory::WaterCreature` / `UndergroundWaterCreature`.
+    WaterAnimal,
+    /// Every other category (villagers, allays, golems, ambient mobs).
+    Other,
+}
+
+/// `huntedTarget` (`LaserArmBlockEntity.java:348-361`): which living class each
+/// mode takes. A player is taken by every mode (its chestplate is charged); the
+/// rest follow the mode. Upstream distinguishes `Animal` with no love cause and
+/// `WaterAnimal`; the pin reports a category, so the animal classes stand in
+/// (deviation recorded in `notes.md` slice 53).
+#[must_use]
+pub fn hunter_accepts(mode: HunterMode, class: HunterClass) -> bool {
+    if class == HunterClass::Player {
+        // `huntedTarget` returns true for `Player` before its mode switch
+        // (`LaserArmBlockEntity.java:350`): the arm charges, never hurts.
+        return true;
+    }
+    match mode {
+        HunterMode::HostileOnly => class == HunterClass::Monster,
+        HunterMode::HostileNeutral => matches!(
+            class,
+            HunterClass::Monster | HunterClass::Animal | HunterClass::WaterAnimal
+        ),
+        HunterMode::All => true,
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Slice 21: the arm's special addons (quarry, yield, silk touch, crop filter)
 // ---------------------------------------------------------------------------
@@ -3533,6 +3995,104 @@ pub fn laser_drop_enchant(silk_touch: bool, yield_addons: i32) -> Option<(&'stat
     }
 }
 
+/// The looting level a hunter kill lends its victim's loot roll
+/// (`getLaserPlayerEntity`, `LaserArmBlockEntity.java:282-287`): the fake
+/// laser player's sword is enchanted `Math.min(yieldAddons, 3)` looting when
+/// both a hunter and a yield addon are fitted. The pin gives a hurt no weapon
+/// to carry it (`EntityRef::hurt` takes direct/causing entities only), so the
+/// level is supplied where the loot table reads it (`enchanted_entity_loot`).
+#[must_use]
+pub fn laser_hunter_looting(yield_addons: i32) -> u32 {
+    laser_yield_level(yield_addons)
+}
+
+/// The enchantment id every entity loot table names for looting.
+pub const LOOTING_ENCHANTMENT: &str = "minecraft:looting";
+
+/// The level an entity's loot table reads for `enchantment` while a hunter
+/// kill's `pending` looting level is in force: only looting is raised, to the
+/// larger of the two, so a real attacker's level is never lowered.
+#[must_use]
+pub fn hunter_loot_level(pending: u32, enchantment: &str, level: u32) -> u32 {
+    if enchantment == LOOTING_ENCHANTMENT {
+        level.max(pending)
+    } else {
+        level
+    }
+}
+
+/// The saved creeper flag a hunter firing sets
+/// (`LaserArmEntityBehavior.chargeEntityBehavior`:
+/// `entity.getEntityData().set(Creeper.DATA_IS_POWERED, true)`, `:53-63`), as
+/// `Creeper` reads and saves it: the `powered` byte, 1 when charged.
+pub const CREEPER_POWERED_NBT: (&str, i8) = ("powered", 1);
+
+/// The NBT patch a hunter firing merges into its target: a creeper is charged,
+/// anything else is left alone. Upstream registers the charge behaviour for
+/// `EntityType.CREEPER` only and sets it on every firing at one, before the
+/// damage rule (so before the tenth-tick gate).
+#[must_use]
+pub fn hunter_charge(kind: &str) -> Option<(&'static str, i8)> {
+    (kind == "minecraft:creeper").then_some(CREEPER_POWERED_NBT)
+}
+
+// ---------------------------------------------------------------------------
+// Slice 56: player chestplate charging (transferPowerBehavior)
+// ---------------------------------------------------------------------------
+
+/// The exo chestplate's FE buffer, from upstream's startup config
+/// (`OritechStartupConfig.exoChestplate`, a `ToolConfig`): capacity, the most
+/// one insert moves and the most one extract moves.
+pub const EXO_CHESTPLATE_CAPACITY: u32 = 5_000_000;
+/// The most one insert moves into the chestplate (`chargeSpeed`).
+pub const EXO_CHESTPLATE_MAX_INSERT: u32 = 10_000;
+/// The most one extract takes out of the chestplate (`energyUsage`).
+pub const EXO_CHESTPLATE_MAX_EXTRACT: u32 = 10_000;
+
+/// What one insert puts into the chestplate: the offer, up to the item's input
+/// limit and the room it has left (an `EnergyHandler`'s insert, as the arm's
+/// firing uses it).
+#[must_use]
+pub fn chestplate_charge(held: u32, offered: u32) -> u32 {
+    offered
+        .min(EXO_CHESTPLATE_MAX_INSERT)
+        .min(EXO_CHESTPLATE_CAPACITY.saturating_sub(held))
+}
+
+/// What one extract takes out of the chestplate: the ask, up to the item's
+/// output limit and what it holds.
+#[must_use]
+pub fn chestplate_discharge(held: u32, asked: u32) -> u32 {
+    asked.min(EXO_CHESTPLATE_MAX_EXTRACT).min(held)
+}
+
+/// How often the worn chestplate hands energy out (`tickPeriod = 10` in
+/// `BackstorageExoArmorItem.inventoryTick`).
+pub const EXO_DISTRIBUTE_PERIOD: i64 = 10;
+/// The least the pack must hold to hand any out (`packStorage.getAmount() < 10`
+/// returns in `distributePower`).
+pub const EXO_DISTRIBUTE_MINIMUM: u32 = 10;
+
+/// Whether the worn chestplate hands energy out at `game_time`
+/// (`world.getGameTime() % tickPeriod == 0`).
+#[must_use]
+pub fn exo_distribute_due(game_time: i64) -> bool {
+    game_time.rem_euclid(EXO_DISTRIBUTE_PERIOD) == 0
+}
+
+/// What the worn chestplate hands one target in one pass: nothing under the
+/// minimum it keeps, else its own FE up to its output limit and the target's
+/// room (`EnergyApi.transfer(pack, target, Long.MAX_VALUE, false)`).
+#[must_use]
+pub fn exo_distribute(pack_held: u32, target_held: u32, target_capacity: u32) -> u32 {
+    if pack_held < EXO_DISTRIBUTE_MINIMUM {
+        return 0;
+    }
+    pack_held
+        .min(EXO_CHESTPLATE_MAX_EXTRACT)
+        .min(target_capacity.saturating_sub(target_held))
+}
+
 /// The quarry scan distance for an aim (`findNextBlockBreakTarget`,
 /// `LaserArmBlockEntity.java:302-314`): the ray starts 1.5 blocks out of the
 /// head, so the room past the first block is `(int)(dist - 1.5) - 1`, and the
@@ -3570,19 +4130,24 @@ pub fn laser_area_offsets(scan_distance: i32) -> Vec<[i32; 3]> {
     cells
 }
 
-/// Whether a crop block at `age` is immature
+/// Whether a crop block is immature
 /// (`DestroyerBlockEntity.isImmatureCrop`, `:163-168`, the predicate
 /// `LaserArmBlockBehavior.java:31` refuses): the age-bearing vanilla crops
-/// below their maximum age. Age-less bonemealable blocks are not judged here
-/// (deviation in notes.md slice 21).
+/// below their maximum age, and any other block `BlockStates::is_bonemealable`
+/// reports as `instanceof BonemealableBlock` (the pin's closest query to
+/// `isValidBonemealTarget`: an age-less bonemealable such as a sapling, grass
+/// block or sugar cane may still grow, so it is held).
 #[must_use]
-pub fn laser_immature_crop(block_id: &str, age: Option<i32>) -> bool {
+pub fn laser_immature_crop(block_id: &str, age: Option<i32>, bonemealable: bool) -> bool {
     let maximum = match block_id {
         "minecraft:wheat" | "minecraft:carrots" | "minecraft:potatoes" => 7,
         "minecraft:beetroots" | "minecraft:nether_wart" | "minecraft:sweet_berry_bush" => 3,
         "minecraft:pitcher_plant" | "minecraft:cocoa" => 2,
         "minecraft:torchflower_crop" => 1,
-        _ => return false,
+        // Outside the age table the pin can only say whether the block is
+        // `instanceof BonemealableBlock`, not whether it is valid at this
+        // position: hold it (it may still grow) rather than destroy it.
+        _ => return bonemealable,
     };
     matches!(age, Some(age) if age < maximum)
 }
@@ -3591,8 +4156,13 @@ pub fn laser_immature_crop(block_id: &str, age: Option<i32>) -> bool {
 /// aimed block is an immature crop (`LaserArmBlockBehavior.java:31-32` returns
 /// false before any transfer, energize or mining branch runs).
 #[must_use]
-pub fn laser_crop_skips(has_crop_filter: bool, block_id: &str, age: Option<i32>) -> bool {
-    has_crop_filter && laser_immature_crop(block_id, age)
+pub fn laser_crop_skips(
+    has_crop_filter: bool,
+    block_id: &str,
+    age: Option<i32>,
+    bonemealable: bool,
+) -> bool {
+    has_crop_filter && laser_immature_crop(block_id, age, bonemealable)
 }
 
 // ---------------------------------------------------------------------------
@@ -4012,6 +4582,31 @@ pub fn furnace_scan(
 /// chiller's base.
 #[must_use]
 pub fn chiller_scan(
+    base: &[[i32; 3]],
+    block_at: &dyn Fn([i32; 3]) -> Option<&'static str>,
+    quality: f32,
+) -> Vec<&'static str> {
+    extended_scan(base, block_at, quality)
+}
+
+/// Slice 33: the lava generator's scan ids over its two base slots at
+/// its assembly quality (the single core average) —
+/// [`extended_scan`] at the lava generator's bases.
+#[must_use]
+pub fn lava_scan(
+    base: &[[i32; 3]],
+    block_at: &dyn Fn([i32; 3]) -> Option<&'static str>,
+    quality: f32,
+) -> Vec<&'static str> {
+    extended_scan(base, block_at, quality)
+}
+
+/// Slice 33: the laser arm's scan ids over its one base slot at its
+/// assembly quality (the single core average) —
+/// [`extended_scan`] at the arm's base. The arm's counters read the
+/// same result per entry (`LaserArmBlockEntity.java:483-502`).
+#[must_use]
+pub fn laser_scan(
     base: &[[i32; 3]],
     block_at: &dyn Fn([i32; 3]) -> Option<&'static str>,
     quality: f32,
@@ -5168,6 +5763,148 @@ mod tests {
     }
 
     #[test]
+    fn the_bio_generators_numbers_are_the_jars() {
+        // OritechConfig.generators.bioGeneratorData:
+        // `new BasicMachineConfig(b, "bioGeneratorData", 100_000, 0, 64 * 8, 64)`.
+        assert_eq!(BIO_CAPACITY, 100_000, "energyCapacity");
+        assert_eq!(BIO_MAX_EXTRACT, 512, "maxEnergyExtraction = 64 * 8");
+        assert_eq!(BIO_ENERGY_PER_TICK, 64, "energyPerTick");
+        assert_eq!(
+            BIO_CORE_OFFSET, CORE_OFFSET,
+            "BioGeneratorEntity.getCorePositions is the furnace's (0, 1, 0)"
+        );
+        assert_eq!(bio_energy_usage(), 64, "energyPerTick * (1 / speed 1)");
+        assert_eq!(biogen_ticks(300), 300, "progress = recipeTime");
+        assert_eq!(biogen_ticks(0), 1, "a recipe is never zero ticks");
+        assert_eq!(
+            BIO_OUTPUT_TARGETS, LAVA_OUTPUT_TARGETS,
+            "BioGeneratorEntity.getOutputTargets is the lava generator's ten"
+        );
+    }
+
+    #[test]
+    fn a_bio_burn_tick_makes_64_fe_and_spends_one_tick() {
+        let mut generator = BioGenerator {
+            energy: 0,
+            progress: 300,
+            max_burn: 300,
+            recipe: "oritech:biogen/rawbio".to_owned(),
+        };
+        assert_eq!(generator.tick(), 64);
+        assert_eq!(generator.energy, 64);
+        assert_eq!(generator.progress, 299);
+        assert_eq!(
+            generator.max_burn, 300,
+            "the recipe's length is not consumed"
+        );
+    }
+
+    #[test]
+    fn a_whole_bio_burn_is_300_ticks_and_19200_fe() {
+        let mut generator = BioGenerator::default();
+        assert!(generator.load_recipe(300, "oritech:biogen/rawbio"));
+        let mut made = 0;
+        for _ in 0..300 {
+            made += generator.tick();
+        }
+        assert_eq!(made, 19_200, "300 ticks x 64 FE");
+        assert_eq!(generator.energy, 19_200);
+        assert_eq!(generator.progress, 0, "the burn ended");
+        assert_eq!(generator.tick(), 0, "an ended burn makes nothing");
+        assert!(
+            generator.wants_recipe(),
+            "an ended burn wants the next recipe while the buffer has room"
+        );
+    }
+
+    #[test]
+    fn a_full_bio_buffer_pauses_the_burn_and_keeps_the_rest() {
+        // canFitEnergy: capacity >= amount + produced, so a buffer with 32 FE of
+        // room cannot take a 64 FE tick and the burn waits for a drain.
+        let mut generator = BioGenerator {
+            energy: BIO_CAPACITY - 32,
+            progress: 7,
+            max_burn: 300,
+            recipe: "oritech:biogen/rawbio".to_owned(),
+        };
+        assert!(!generator.can_fit());
+        assert_eq!(generator.tick(), 0);
+        assert_eq!(generator.progress, 7, "the rest of the burn is kept");
+        generator.energy = BIO_CAPACITY - 64;
+        assert!(generator.can_fit(), "exactly one tick's room fits");
+        assert_eq!(generator.tick(), 64);
+        assert_eq!(generator.progress, 6);
+    }
+
+    #[test]
+    fn a_bio_recipe_only_loads_when_no_burn_is_left_and_the_buffer_has_room() {
+        let mut generator = BioGenerator::default();
+        assert!(generator.wants_recipe(), "empty, so a recipe may load");
+        assert!(generator.load_recipe(300, "oritech:biogen/rawbio"));
+        assert_eq!(generator.progress, 300);
+        assert_eq!(generator.max_burn, 300);
+        assert_eq!(generator.recipe, "oritech:biogen/rawbio");
+        assert!(
+            !generator.load_recipe(5_400, "oritech:biogen/biomassblock"),
+            "a burning machine does not load another recipe"
+        );
+        assert_eq!(generator.recipe, "oritech:biogen/rawbio");
+        let mut full = BioGenerator {
+            energy: BIO_CAPACITY,
+            ..BioGenerator::default()
+        };
+        assert!(!full.wants_recipe(), "a full buffer waits for a drain");
+        assert!(!full.load_recipe(300, "oritech:biogen/rawbio"));
+        assert_eq!(full.progress, 0);
+    }
+
+    #[test]
+    fn the_bio_recipe_parser_reads_the_jars_rawbio_file() {
+        // The jar's data/oritech/recipe/biogen/rawbio.json, verbatim: the
+        // ingredient is the mod's own tag (filled with vanilla plant matter),
+        // the result list is empty, and one burn is 300 ticks.
+        let json = r#"{
+  "type": "oritech:bio_generator",
+  "ingredients": [
+    {
+      "tag": "oritech:biomatter"
+    }
+  ],
+  "results": [],
+  "time": 300
+}"#;
+        let recipe =
+            BioGenRecipe::parse("oritech:biogen/rawbio", json).expect("the jar file parses");
+        assert_eq!(
+            recipe.ingredient,
+            Value::String("#oritech:biomatter".to_owned())
+        );
+        assert_eq!(recipe.time, 300);
+        assert_eq!(recipe.id, "oritech:biogen/rawbio");
+        for (json, want) in [
+            (
+                r#"{"type": "oritech:bio_generator", "ingredients": [{"item": "minecraft:wheat"}, {"item": "minecraft:kelp"}], "time": 300}"#,
+                BioGenError::WrongInputCount,
+            ),
+            (
+                r#"{"type": "oritech:bio_generator", "ingredients": [{"item": "minecraft:wheat"}]}"#,
+                BioGenError::BadTime,
+            ),
+            (
+                r#"{"type": "oritech:bio_generator", "ingredients": [{"item": "minecraft:wheat"}], "time": 0}"#,
+                BioGenError::BadTime,
+            ),
+            (
+                r#"{"ingredients": [{"item": "minecraft:wheat"}], "time": 300}"#,
+                BioGenError::Unreadable,
+            ),
+            ("not json", BioGenError::Unreadable),
+        ] {
+            assert_eq!(BioGenRecipe::parse("r", json), Err(want), "{json}");
+        }
+    }
+
+    #[test]
     fn the_tank_must_hold_a_lava_recipes_own_fluid_and_amount() {
         // `FluidMultiblockGeneratorBlockEntity.getRecipe`: the tank's fluid must
         // match and hold at least the recipe's amount. A tank of water is the
@@ -5962,6 +6699,146 @@ mod tests {
     }
 
     #[test]
+    fn the_centrifuge_parses_the_jars_iron_clump_recipe() {
+        // Slice 43: `data/oritech/recipe/centrifuge/clump/iron.json` verbatim.
+        // The tag ingredient is the branch's whole point: it resolves only
+        // once the clump items are declared and `c:clumps/iron` is carried.
+        let json = r#"{"type":"oritech:centrifuge","ingredients":[{"tag":"c:clumps/iron"}],
+            "results":[{"count":1,"id":"oritech:iron_gem"},
+                {"count":3,"id":"oritech:small_nickel_dust"}],"time":100}"#;
+        let recipe = CentrifugeRecipe::parse("oritech:centrifuge/clump/iron", json)
+            .expect("the jar's iron clump file parses");
+        assert_eq!(recipe.ingredient, Value::String("#c:clumps/iron".into()));
+        assert_eq!(recipe.fluid, None, "a plain centrifuge file has no fluid");
+        assert_eq!(
+            recipe.results,
+            vec![
+                RecipeResult {
+                    item: "oritech:iron_gem".into(),
+                    count: 1,
+                },
+                RecipeResult {
+                    item: "oritech:small_nickel_dust".into(),
+                    count: 3,
+                },
+            ]
+        );
+        assert_eq!(recipe.time, 100);
+    }
+
+    #[test]
+    fn a_clump_centrifuge_run_spends_exactly_6400_fe() {
+        // Slice 43: the iron clump file is 100 ticks at the jar's 64 FE a tick,
+        // the figure phase GA primes.
+        let mut centrifuge = Centrifuge {
+            energy: 6_400,
+            ..Centrifuge::default()
+        };
+        let mut steps = Vec::new();
+        for _ in 0..100 {
+            steps.push(centrifuge.tick_with(
+                work("oritech:centrifuge/clump/iron", 100),
+                centrifuge_energy_usage(),
+            ));
+        }
+        assert!(steps[..99].iter().all(|step| *step == Step::Working));
+        assert_eq!(*steps.last().unwrap(), Step::Finished);
+        assert_eq!(centrifuge.energy, 0, "100 x 64 = 6,400 FE");
+    }
+
+    #[test]
+    fn the_platinum_clump_file_is_150_ticks_for_exactly_9600_fe() {
+        // Slice 43: `centrifuge/clump/platinum.json` is the slow one (150 ticks,
+        // the only clump file that is not 100) and makes the gem + fluxite.
+        let json = r#"{"type":"oritech:centrifuge","ingredients":[{"tag":"c:clumps/platinum"}],
+            "results":[{"count":1,"id":"oritech:platinum_gem"},
+                {"count":1,"id":"oritech:fluxite"}],"time":150}"#;
+        let recipe = CentrifugeRecipe::parse("oritech:centrifuge/clump/platinum", json)
+            .expect("the jar's platinum clump file parses");
+        assert_eq!(recipe.time, 150);
+        let mut centrifuge = Centrifuge {
+            energy: 150 * CENTRIFUGE_ENERGY_PER_TICK,
+            ..Centrifuge::default()
+        };
+        for _ in 0..150 {
+            centrifuge.tick_with(
+                work("oritech:centrifuge/clump/platinum", recipe.time),
+                centrifuge_energy_usage(),
+            );
+        }
+        assert_eq!(centrifuge.energy, 0, "150 x 64 = 9,600 FE");
+        assert_eq!(centrifuge.progress, 0);
+    }
+
+    #[test]
+    fn the_centrifuge_parses_the_jars_iron_fluid_clump_recipe() {
+        // Slice 45: `data/oritech/recipe/centrifuge/fluid/clump/iron.json`
+        // verbatim - water with no amount (the bucket default), the clump tag,
+        // two gems in the one result slot, 150 ticks.
+        let json = r#"{"type":"oritech:centrifuge_fluid","fluidInput":{"fluid":"minecraft:water"},
+            "ingredients":[{"tag":"c:clumps/iron"}],
+            "results":[{"count":2,"id":"oritech:iron_gem"}],"time":150}"#;
+        let recipe = CentrifugeRecipe::parse("oritech:centrifuge_fluid/clump/iron", json)
+            .expect("the jar's iron fluid clump file parses");
+        assert_eq!(recipe.ingredient, Value::String("#c:clumps/iron".into()));
+        assert_eq!(
+            recipe.fluid,
+            Some(FluidInput {
+                fluid: "minecraft:water".into(),
+                amount: 1_000,
+            }),
+            "the file names no amount: FluidIngredient.CODEC's bucket default"
+        );
+        assert_eq!(
+            recipe.results,
+            vec![RecipeResult {
+                item: "oritech:iron_gem".into(),
+                count: 2,
+            }]
+        );
+        assert_eq!(recipe.time, 150);
+        assert!(centrifuge_can_run(
+            &recipe,
+            Some(("minecraft:water", 1_000)),
+            true
+        ));
+        assert!(
+            !centrifuge_can_run(&recipe, Some(("minecraft:water", 999)), true),
+            "the tank must hold the whole 1,000 mB"
+        );
+        assert!(
+            !centrifuge_can_run(&recipe, Some(("minecraft:water", 1_000)), false),
+            "without the Fluid Addon the fluid table is not consulted"
+        );
+    }
+
+    #[test]
+    fn a_fluid_clump_run_is_150_ticks_for_exactly_9600_fe_and_platinum_225_for_14400() {
+        // Slice 45: every fluid clump file spends 64 FE a tick; the four metals
+        // are 150 ticks (9,600 FE) and platinum 225 (14,400 FE).
+        for (id, ticks) in [
+            ("oritech:centrifuge_fluid/clump/iron", 150u32),
+            ("oritech:centrifuge_fluid/clump/platinum", 225),
+        ] {
+            let mut centrifuge = Centrifuge {
+                energy: i32::try_from(ticks * 64).expect("the cost fits an i32"),
+                ..Centrifuge::default()
+            };
+            let mut steps = Vec::new();
+            for _ in 0..ticks {
+                steps.push(centrifuge.tick_with(work(id, ticks), centrifuge_energy_usage()));
+            }
+            assert!(
+                steps[..ticks as usize - 1]
+                    .iter()
+                    .all(|step| *step == Step::Working)
+            );
+            assert_eq!(*steps.last().expect("at least one tick"), Step::Finished);
+            assert_eq!(centrifuge.energy, 0, "{id}: {ticks} x 64 FE");
+        }
+    }
+
+    #[test]
     fn a_fluid_centrifuge_recipe_runs_only_with_the_addon_and_the_tanks_fluid() {
         let recipe = clay_recipe();
         assert!(centrifuge_can_run(
@@ -6431,6 +7308,104 @@ mod tests {
         );
     }
 
+    /// The jar's `data/oritech/recipe/foundry/alloy/gem/iron.json`, verbatim.
+    const IRON_GEM_ALLOY: &str = r#"{
+      "type": "oritech:foundry",
+      "ingredients": [
+        {"item": "oritech:iron_gem"},
+        {"item": "oritech:iron_gem"}
+      ],
+      "results": [{"count": 3, "id": "minecraft:iron_ingot"}],
+      "time": 80
+    }"#;
+
+    #[test]
+    fn a_gem_alloy_is_two_gems_for_three_ingots_in_eighty_ticks() {
+        // Slice 44: the foundry's gem files (`foundry/alloy/gem/*`) are the
+        // first carried foundry recipes whose two ingredients are the same
+        // item, so this pins the pair: two gems in, three ingots out, 80 ticks
+        // at 128 FE = exactly 10,240 FE.
+        let recipe = FoundryRecipe::parse("oritech:foundry/alloy/gem/iron", IRON_GEM_ALLOY)
+            .expect("the jar's iron gem alloy parses");
+        assert_eq!(
+            recipe.ingredients,
+            vec![
+                Value::String("oritech:iron_gem".to_owned()),
+                Value::String("oritech:iron_gem".to_owned()),
+            ]
+        );
+        assert_eq!(
+            recipe.result,
+            RecipeResult {
+                item: "minecraft:iron_ingot".to_owned(),
+                count: 3,
+            }
+        );
+        assert_eq!(recipe.time, 80);
+        assert_eq!(foundry_ticks(recipe.time), 80, "no addon: time is ticks");
+        assert_eq!(
+            foundry_ticks(recipe.time) as i32 * FOUNDRY_ENERGY_PER_TICK,
+            10_240,
+            "80 ticks at 128 FE"
+        );
+        // The pair is one gem per slot: two slots of one gem each pay it.
+        let counts = [1, 1];
+        let fits = vec![vec![true, true], vec![true, true]];
+        assert_eq!(craft_plan(&counts, &fits), Some(vec![0, 1]));
+        // One gem is not enough, and two in one slot pay both ingredients.
+        assert_eq!(craft_plan(&[1, 0], &fits), None);
+        assert_eq!(craft_plan(&[2, 0], &fits), Some(vec![0, 0]));
+    }
+
+    /// The carried bare form of the jar's
+    /// `data/oritech/recipe/foundry/alloy/gem/platinum.json`.
+    const PLATINUM_GEM_ALLOY: &str = r#"{
+      "type": "oritech:foundry",
+      "ingredients": [
+        "oritech:platinum_gem",
+        "oritech:platinum_gem"
+      ],
+      "results": [{"count": 3, "id": "oritech:platinum_ingot"}],
+      "time": 80
+    }"#;
+
+    #[test]
+    fn the_platinum_gem_alloy_is_two_gems_for_three_platinum_ingots() {
+        // Slice 46: the fifth gem alloy, the one slice 44 left out because its
+        // result `oritech:platinum_ingot` did not exist. 80 ticks at 128 FE =
+        // exactly 10,240 FE, the same numbers as its four siblings.
+        let recipe = FoundryRecipe::parse("oritech:foundry/alloy/gem/platinum", PLATINUM_GEM_ALLOY)
+            .expect("the carried platinum gem alloy parses");
+        assert_eq!(
+            recipe.ingredients,
+            vec![
+                Value::String("oritech:platinum_gem".to_owned()),
+                Value::String("oritech:platinum_gem".to_owned()),
+            ]
+        );
+        assert_eq!(
+            recipe.result,
+            RecipeResult {
+                item: "oritech:platinum_ingot".to_owned(),
+                count: 3,
+            }
+        );
+        assert_eq!(recipe.time, 80);
+        assert_eq!(foundry_ticks(recipe.time), 80, "no addon: time is ticks");
+        assert_eq!(
+            foundry_ticks(recipe.time) as i32 * FOUNDRY_ENERGY_PER_TICK,
+            10_240,
+            "80 ticks at 128 FE"
+        );
+        let fits = vec![vec![true, true], vec![true, true]];
+        assert_eq!(craft_plan(&[1, 1], &fits), Some(vec![0, 1]));
+        assert_eq!(
+            craft_plan(&[1, 0], &fits),
+            None,
+            "one gem cannot pay a pair"
+        );
+    }
+
     // -------------------------------------------------------------------
     // Slice 11: the Fragment Forge (`oritech:fragment_forge_block`)
     // -------------------------------------------------------------------
@@ -6573,6 +7548,426 @@ mod tests {
         );
         assert_eq!(machine.progress, 0, "a different recipe restarts the count");
         assert_eq!(machine.recipe, "b");
+    }
+
+    #[test]
+    fn a_dust_grinder_file_turns_one_ingot_into_one_dust_in_40_ticks_for_10240_fe() {
+        // The jar's data/oritech/recipe/grinder/dust/platinum.json, in 26.3's bare form:
+        // the `c:ingots/platinum` tag slice 46 declared -> one platinum dust, 40 ticks.
+        let recipe = GrinderRecipe::parse(
+            "oritech:grinder/dust/platinum",
+            r##"{"type":"oritech:grinder","ingredients":["#c:ingots/platinum"],"results":[{"count":1,"id":"oritech:platinum_dust"}],"time":40}"##,
+        )
+        .expect("the platinum dust recipe parses");
+        assert_eq!(
+            recipe.ingredient,
+            Value::String("#c:ingots/platinum".to_owned())
+        );
+        assert_eq!(recipe.time, 40, "the jar's time");
+        assert_eq!(
+            recipe.results,
+            [RecipeResult {
+                item: "oritech:platinum_dust".to_owned(),
+                count: 1
+            }]
+        );
+        assert_eq!(
+            grinder_energy_usage() * grinder_ticks(recipe.time) as i32,
+            10_240,
+            "40 ticks x 256 FE"
+        );
+        let mut machine = Grinder {
+            energy: 10_240,
+            progress: 0,
+            recipe: String::new(),
+        };
+        for tick in 1..=40 {
+            let step = machine.tick_with(
+                Some(Work {
+                    id: &recipe.id,
+                    time: recipe.time,
+                }),
+                GRINDER_ENERGY_PER_TICK,
+            );
+            assert_eq!(
+                step,
+                if tick < 40 {
+                    Step::Working
+                } else {
+                    Step::Finished
+                },
+                "tick {tick}"
+            );
+        }
+        assert_eq!(machine.energy, 0, "exactly 10,240 FE, all spent");
+    }
+
+    #[test]
+    fn a_smalldust_grinder_file_turns_one_nugget_into_one_small_dust_in_40_ticks_for_10240_fe() {
+        // The jar's data/oritech/recipe/grinder/smalldust/iron.json, in 26.3's bare
+        // form: the `c:nuggets/iron` tag the dust chain declared -> one small iron
+        // dust, 40 ticks.
+        let recipe = GrinderRecipe::parse(
+            "oritech:grinder/smalldust/iron",
+            r##"{"type":"oritech:grinder","ingredients":["#c:nuggets/iron"],"results":[{"count":1,"id":"oritech:small_iron_dust"}],"time":40}"##,
+        )
+        .expect("the small iron dust recipe parses");
+        assert_eq!(
+            recipe.ingredient,
+            Value::String("#c:nuggets/iron".to_owned())
+        );
+        assert_eq!(recipe.time, 40, "the jar's time");
+        assert_eq!(
+            recipe.results,
+            [RecipeResult {
+                item: "oritech:small_iron_dust".to_owned(),
+                count: 1
+            }]
+        );
+        assert_eq!(
+            grinder_energy_usage() * grinder_ticks(recipe.time) as i32,
+            10_240,
+            "40 ticks x 256 FE"
+        );
+        let mut machine = Grinder {
+            energy: 10_240,
+            progress: 0,
+            recipe: String::new(),
+        };
+        for tick in 1..=40 {
+            let step = machine.tick_with(
+                Some(Work {
+                    id: &recipe.id,
+                    time: recipe.time,
+                }),
+                GRINDER_ENERGY_PER_TICK,
+            );
+            assert_eq!(
+                step,
+                if tick < 40 {
+                    Step::Working
+                } else {
+                    Step::Finished
+                },
+                "tick {tick}"
+            );
+        }
+        assert_eq!(machine.energy, 0, "exactly 10,240 FE, all spent");
+    }
+
+    #[test]
+    fn a_raw_grinder_file_makes_its_clump_and_two_small_clumps_in_40_ticks_for_10240_fe() {
+        // The jar's data/oritech/recipe/grinder/raw/iron.json, in 26.3's bare form:
+        // the `c:raw_materials/iron` tag -> one iron clump, three small iron clumps
+        // and three small nickel clumps, 40 ticks. The first grinder family that
+        // fills all three output slots in one completion.
+        let recipe = GrinderRecipe::parse(
+            "oritech:grinder/raw/iron",
+            r##"{"type":"oritech:grinder","ingredients":["#c:raw_materials/iron"],"results":[{"count":1,"id":"oritech:iron_clump"},{"count":3,"id":"oritech:small_iron_clump"},{"count":3,"id":"oritech:small_nickel_clump"}],"time":40}"##,
+        )
+        .expect("the raw iron recipe parses");
+        assert_eq!(
+            recipe.ingredient,
+            Value::String("#c:raw_materials/iron".to_owned())
+        );
+        assert_eq!(recipe.time, 40, "the jar's time");
+        assert_eq!(
+            recipe.results,
+            [
+                RecipeResult {
+                    item: "oritech:iron_clump".to_owned(),
+                    count: 1
+                },
+                RecipeResult {
+                    item: "oritech:small_iron_clump".to_owned(),
+                    count: 3
+                },
+                RecipeResult {
+                    item: "oritech:small_nickel_clump".to_owned(),
+                    count: 3
+                },
+            ]
+        );
+        assert_eq!(
+            grinder_energy_usage() * grinder_ticks(recipe.time) as i32,
+            10_240,
+            "40 ticks x 256 FE"
+        );
+        let mut machine = Grinder {
+            energy: 10_240,
+            progress: 0,
+            recipe: String::new(),
+        };
+        for tick in 1..=40 {
+            let step = machine.tick_with(
+                Some(Work {
+                    id: &recipe.id,
+                    time: recipe.time,
+                }),
+                GRINDER_ENERGY_PER_TICK,
+            );
+            assert_eq!(
+                step,
+                if tick < 40 {
+                    Step::Working
+                } else {
+                    Step::Finished
+                },
+                "tick {tick}"
+            );
+        }
+        assert_eq!(machine.energy, 0, "exactly 10,240 FE, all spent");
+        // One completion takes the whole input and grants every result into its
+        // own slot: three empty slots are enough for the whole recipe.
+        assert_eq!(
+            grinder_install(&recipe, 1, [None, None, None], |_| 64),
+            Some(GrinderInstall { input_left: None })
+        );
+    }
+
+    #[test]
+    fn an_ore_nickel_grinder_file_makes_two_raw_nickel_and_one_raw_platinum_for_10240_fe() {
+        // The jar's data/oritech/recipe/grinder/ore/nickel.json, in 26.3's bare
+        // form: the `c:ores/nickel` tag (the jar's own tag file names the port's
+        // two nickel ore blocks) -> two raw nickel and one raw platinum, 40 ticks.
+        let recipe = GrinderRecipe::parse(
+            "oritech:grinder/ore/nickel",
+            r##"{"type":"oritech:grinder","ingredients":["#c:ores/nickel"],"results":[{"count":2,"id":"oritech:raw_nickel"},{"count":1,"id":"oritech:raw_platinum"}],"time":40}"##,
+        )
+        .expect("the nickel ore recipe parses");
+        assert_eq!(
+            recipe.ingredient,
+            Value::String("#c:ores/nickel".to_owned())
+        );
+        assert_eq!(recipe.time, 40, "the jar's time");
+        assert_eq!(
+            recipe.results,
+            [
+                RecipeResult {
+                    item: "oritech:raw_nickel".to_owned(),
+                    count: 2
+                },
+                RecipeResult {
+                    item: "oritech:raw_platinum".to_owned(),
+                    count: 1
+                },
+            ]
+        );
+        assert_eq!(
+            grinder_energy_usage() * grinder_ticks(recipe.time) as i32,
+            10_240,
+            "40 ticks x 256 FE"
+        );
+        let mut machine = Grinder {
+            energy: 10_240,
+            progress: 0,
+            recipe: String::new(),
+        };
+        for tick in 1..=40 {
+            let step = machine.tick_with(
+                Some(Work {
+                    id: &recipe.id,
+                    time: recipe.time,
+                }),
+                GRINDER_ENERGY_PER_TICK,
+            );
+            assert_eq!(
+                step,
+                if tick < 40 {
+                    Step::Working
+                } else {
+                    Step::Finished
+                },
+                "tick {tick}"
+            );
+        }
+        assert_eq!(machine.energy, 0, "exactly 10,240 FE, all spent");
+    }
+
+    #[test]
+    fn a_dye_grinder_file_makes_its_one_dye_in_120_ticks_for_30720_fe() {
+        // The jar's data/oritech/recipe/grinder/dyes/red.json, in 26.3's bare
+        // form: the `c:raw_materials/dyes/red` tag (the jar's own file lists
+        // poppy, red tulip and rose bush, all 26.3 items) -> one red dye,
+        // 120 ticks. The first grinder family whose ingredient is a jar-shipped
+        // tag of vanilla items only.
+        let recipe = GrinderRecipe::parse(
+            "oritech:grinder/dyes/red",
+            r##"{"type":"oritech:grinder","ingredients":["#c:raw_materials/dyes/red"],"results":[{"count":1,"id":"minecraft:red_dye"}],"time":120}"##,
+        )
+        .expect("the red dye recipe parses");
+        assert_eq!(
+            recipe.ingredient,
+            Value::String("#c:raw_materials/dyes/red".to_owned())
+        );
+        assert_eq!(recipe.time, 120, "the jar's time");
+        assert_eq!(
+            recipe.results,
+            [RecipeResult {
+                item: "minecraft:red_dye".to_owned(),
+                count: 1
+            }]
+        );
+        assert_eq!(
+            grinder_energy_usage() * grinder_ticks(recipe.time) as i32,
+            30_720,
+            "120 ticks x 256 FE"
+        );
+        let mut machine = Grinder {
+            energy: 30_720,
+            progress: 0,
+            recipe: String::new(),
+        };
+        for tick in 1..=120 {
+            let step = machine.tick_with(
+                Some(Work {
+                    id: &recipe.id,
+                    time: recipe.time,
+                }),
+                GRINDER_ENERGY_PER_TICK,
+            );
+            assert_eq!(
+                step,
+                if tick < 120 {
+                    Step::Working
+                } else {
+                    Step::Finished
+                },
+                "tick {tick}"
+            );
+        }
+        assert_eq!(machine.energy, 0, "exactly 30,720 FE, all spent");
+    }
+
+    #[test]
+    fn a_recycle_grinder_file_makes_its_result_in_120_ticks_for_30720_fe() {
+        // The jar's data/oritech/recipe/grinder/recycle/diamond.json, in 26.3's
+        // bare form: the `oritech:recyclable/diamond` tag (the jar's own file
+        // lists the ten vanilla diamond tools) -> one diamond, 120 ticks.
+        let recipe = GrinderRecipe::parse(
+            "oritech:grinder/recycle/diamond",
+            r##"{"type":"oritech:grinder","ingredients":["#oritech:recyclable/diamond"],"results":[{"count":1,"id":"minecraft:diamond"}],"time":120}"##,
+        )
+        .expect("the diamond recycle recipe parses");
+        assert_eq!(
+            recipe.ingredient,
+            Value::String("#oritech:recyclable/diamond".to_owned())
+        );
+        assert_eq!(recipe.time, 120, "the jar's time");
+        assert_eq!(
+            recipe.results,
+            [RecipeResult {
+                item: "minecraft:diamond".to_owned(),
+                count: 1
+            }]
+        );
+        assert_eq!(
+            grinder_energy_usage() * grinder_ticks(recipe.time) as i32,
+            30_720,
+            "120 ticks x 256 FE"
+        );
+        let mut machine = Grinder {
+            energy: 30_720,
+            progress: 0,
+            recipe: String::new(),
+        };
+        for tick in 1..=120 {
+            let step = machine.tick_with(
+                Some(Work {
+                    id: &recipe.id,
+                    time: recipe.time,
+                }),
+                GRINDER_ENERGY_PER_TICK,
+            );
+            assert_eq!(
+                step,
+                if tick < 120 {
+                    Step::Working
+                } else {
+                    Step::Finished
+                },
+                "tick {tick}"
+            );
+        }
+        assert_eq!(machine.energy, 0, "exactly 30,720 FE, all spent");
+    }
+
+    #[test]
+    fn an_alloy_dust_grinder_file_turns_its_ingot_into_one_dust_in_40_ticks_for_10240_fe() {
+        // The jar's three alloy dust files, in 26.3's bare form. Adamant's
+        // ingredient is the item (`grinder/adamant.json` writes
+        // `{"item": "oritech:adamant_ingot"}`); electrum and steel take their
+        // carried `c:ingots` tag. Each result is one dust, 40 ticks.
+        for (metal, ingredient, ingredient_json) in [
+            (
+                "adamant",
+                "oritech:adamant_ingot",
+                r#""oritech:adamant_ingot""#,
+            ),
+            (
+                "electrum",
+                "#c:ingots/electrum",
+                r##""#c:ingots/electrum""##,
+            ),
+            ("steel", "#c:ingots/steel", r##""#c:ingots/steel""##),
+        ] {
+            let id = format!("oritech:grinder/{metal}");
+            let text = format!(
+                r#"{{"type":"oritech:grinder","ingredients":[{ingredient_json}],"results":[{{"count":1,"id":"oritech:{metal}_dust"}}],"time":40}}"#
+            );
+            let recipe =
+                GrinderRecipe::parse(&id, &text).unwrap_or_else(|error| panic!("{id}: {error:?}"));
+            assert_eq!(
+                recipe.ingredient,
+                Value::String(ingredient.to_owned()),
+                "{id}: its ingot"
+            );
+            assert_eq!(recipe.time, 40, "{id}: the jar's time");
+            assert_eq!(
+                recipe.results,
+                [RecipeResult {
+                    item: format!("oritech:{metal}_dust"),
+                    count: 1
+                }],
+                "{id}: one dust"
+            );
+            assert_eq!(
+                grinder_energy_usage() * grinder_ticks(recipe.time) as i32,
+                10_240,
+                "{id}: 40 ticks x 256 FE"
+            );
+        }
+        // The steel file through the real tick loop: exactly 10,240 FE primed,
+        // finished on the fortieth tick with the buffer at 0.
+        let recipe = GrinderRecipe::parse(
+            "oritech:grinder/steel",
+            r##"{"type":"oritech:grinder","ingredients":["#c:ingots/steel"],"results":[{"count":1,"id":"oritech:steel_dust"}],"time":40}"##,
+        )
+        .expect("the steel dust recipe parses");
+        let mut machine = Grinder {
+            energy: 10_240,
+            progress: 0,
+            recipe: String::new(),
+        };
+        for tick in 1..=40 {
+            let step = machine.tick_with(
+                Some(Work {
+                    id: &recipe.id,
+                    time: recipe.time,
+                }),
+                GRINDER_ENERGY_PER_TICK,
+            );
+            assert_eq!(
+                step,
+                if tick < 40 {
+                    Step::Working
+                } else {
+                    Step::Finished
+                },
+                "tick {tick}"
+            );
+        }
+        assert_eq!(machine.energy, 0, "exactly 10,240 FE, all spent");
     }
 
     #[test]
@@ -7484,6 +8879,168 @@ mod tests {
     }
 
     #[test]
+    fn the_hunter_modes_keep_the_jars_ordinals_and_cycle_in_order() {
+        // `HunterTargetMode` (`LaserArmBlockEntity.java:1014-1035`): values
+        // 1..3, `next()` is (ordinal + 1) % 3, `fromValue` defaults to
+        // HOSTILE_ONLY, and the fresh field is HOSTILE_ONLY (`:135`).
+        assert_eq!(HunterMode::default(), HunterMode::HostileOnly);
+        assert_eq!(HunterMode::HostileOnly.value(), 1);
+        assert_eq!(HunterMode::HostileNeutral.value(), 2);
+        assert_eq!(HunterMode::All.value(), 3);
+        assert_eq!(HunterMode::from_value(1), HunterMode::HostileOnly);
+        assert_eq!(HunterMode::from_value(2), HunterMode::HostileNeutral);
+        assert_eq!(HunterMode::from_value(3), HunterMode::All);
+        assert_eq!(HunterMode::from_value(0), HunterMode::HostileOnly);
+        assert_eq!(HunterMode::from_value(9), HunterMode::HostileOnly);
+        assert_eq!(HunterMode::HostileOnly.next(), HunterMode::HostileNeutral);
+        assert_eq!(HunterMode::HostileNeutral.next(), HunterMode::All);
+        assert_eq!(HunterMode::All.next(), HunterMode::HostileOnly);
+        assert_eq!(HunterMode::All.name(), "all");
+        assert_eq!(HunterMode::HostileNeutral.name(), "neutral");
+        assert_eq!(HunterMode::HostileOnly.name(), "hostile");
+    }
+
+    #[test]
+    fn each_hunter_mode_accepts_its_own_classes() {
+        // `huntedTarget` (`LaserArmBlockEntity.java:348-361`): HOSTILE_ONLY is
+        // `Enemy`; HOSTILE_NEUTRAL also takes animals and water animals; ALL
+        // takes every living target.
+        assert!(hunter_accepts(
+            HunterMode::HostileOnly,
+            HunterClass::Monster
+        ));
+        assert!(!hunter_accepts(
+            HunterMode::HostileOnly,
+            HunterClass::Animal
+        ));
+        assert!(!hunter_accepts(
+            HunterMode::HostileOnly,
+            HunterClass::WaterAnimal
+        ));
+        assert!(!hunter_accepts(HunterMode::HostileOnly, HunterClass::Other));
+        assert!(hunter_accepts(
+            HunterMode::HostileNeutral,
+            HunterClass::Monster
+        ));
+        assert!(hunter_accepts(
+            HunterMode::HostileNeutral,
+            HunterClass::Animal
+        ));
+        assert!(hunter_accepts(
+            HunterMode::HostileNeutral,
+            HunterClass::WaterAnimal
+        ));
+        assert!(!hunter_accepts(
+            HunterMode::HostileNeutral,
+            HunterClass::Other
+        ));
+        assert!(hunter_accepts(HunterMode::All, HunterClass::Monster));
+        assert!(hunter_accepts(HunterMode::All, HunterClass::Animal));
+        assert!(hunter_accepts(HunterMode::All, HunterClass::WaterAnimal));
+        assert!(hunter_accepts(HunterMode::All, HunterClass::Other));
+    }
+
+    #[test]
+    fn a_player_is_hunted_in_every_mode_to_charge_its_chestplate() {
+        // `huntedTarget` (`LaserArmBlockEntity.java:350`): "Regardless of mode,
+        // laser will always target player to charge energy storing chestplate".
+        for mode in [
+            HunterMode::HostileOnly,
+            HunterMode::HostileNeutral,
+            HunterMode::All,
+        ] {
+            assert!(
+                hunter_accepts(mode, HunterClass::Player),
+                "{mode:?} takes a player"
+            );
+        }
+    }
+
+    #[test]
+    fn a_chestplate_takes_a_firing_up_to_its_room_and_limits() {
+        // `OritechStartupConfig.exoChestplate`: 5,000,000 FE capacity with
+        // 10,000 max input and output.
+        assert_eq!(chestplate_charge(0, 128), 128, "one firing fits");
+        assert_eq!(
+            chestplate_charge(0, 20_000),
+            EXO_CHESTPLATE_MAX_INSERT,
+            "the input limit"
+        );
+        assert_eq!(
+            chestplate_charge(EXO_CHESTPLATE_CAPACITY - 100, 128),
+            100,
+            "the room left"
+        );
+        assert_eq!(
+            chestplate_charge(EXO_CHESTPLATE_CAPACITY, 128),
+            0,
+            "a full plate takes nothing"
+        );
+        assert_eq!(
+            chestplate_discharge(0, 128),
+            0,
+            "an empty plate gives nothing"
+        );
+        assert_eq!(chestplate_discharge(5_000, 128), 128);
+        assert_eq!(
+            chestplate_discharge(50_000, 20_000),
+            EXO_CHESTPLATE_MAX_EXTRACT,
+            "the output limit"
+        );
+        assert_eq!(chestplate_discharge(50, 128), 50, "what it holds");
+    }
+
+    #[test]
+    fn the_chestplate_distributes_every_tenth_tick() {
+        // `BackstorageExoArmorItem.inventoryTick`: `tickPeriod = 10`,
+        // `world.getGameTime() % tickPeriod != 0` returns.
+        assert!(exo_distribute_due(0));
+        assert!(!exo_distribute_due(9));
+        assert!(exo_distribute_due(10));
+        assert!(!exo_distribute_due(19));
+        assert!(exo_distribute_due(20));
+        assert!(!exo_distribute_due(21));
+        assert!(exo_distribute_due(-10));
+    }
+
+    #[test]
+    fn a_chestplate_hands_out_its_charge_up_to_its_limits_and_the_targets_room() {
+        // `distributePower`: under 10 FE it returns; else `EnergyApi.transfer`
+        // capped by the pack's output limit and the target's room.
+        assert_eq!(exo_distribute(0, 0, EXO_CHESTPLATE_CAPACITY), 0);
+        assert_eq!(
+            exo_distribute(9, 0, EXO_CHESTPLATE_CAPACITY),
+            0,
+            "under ten"
+        );
+        assert_eq!(
+            exo_distribute(10, 0, EXO_CHESTPLATE_CAPACITY),
+            10,
+            "exactly ten"
+        );
+        assert_eq!(exo_distribute(1_280, 0, EXO_CHESTPLATE_CAPACITY), 1_280);
+        assert_eq!(
+            exo_distribute(20_000, 0, EXO_CHESTPLATE_CAPACITY),
+            EXO_CHESTPLATE_MAX_EXTRACT,
+            "the pack's output limit"
+        );
+        assert_eq!(
+            exo_distribute(
+                1_280,
+                EXO_CHESTPLATE_CAPACITY - 100,
+                EXO_CHESTPLATE_CAPACITY
+            ),
+            100,
+            "the target's room"
+        );
+        assert_eq!(
+            exo_distribute(1_280, EXO_CHESTPLATE_CAPACITY, EXO_CHESTPLATE_CAPACITY),
+            0,
+            "a full target takes nothing"
+        );
+    }
+
+    #[test]
     fn budding_amethyst_is_the_laser_accelerated_block() {
         // `LaserArmBlockBehavior.java:43-44,127`; the jar's
         // `oritech:laser_accelerated` tag names `#c:budding_blocks`.
@@ -7577,6 +9134,49 @@ mod tests {
     }
 
     #[test]
+    fn hunter_looting_is_the_yield_count_capped_at_three() {
+        // `getLaserPlayerEntity` (`LaserArmBlockEntity.java:282-287`): the
+        // fake player's sword is enchanted `Math.min(yieldAddons, 3)` looting.
+        assert_eq!(laser_hunter_looting(0), 0);
+        assert_eq!(laser_hunter_looting(1), 1);
+        assert_eq!(laser_hunter_looting(3), 3);
+        assert_eq!(laser_hunter_looting(9), 3);
+        assert_eq!(laser_hunter_looting(-2), 0);
+        // The same `min(count, 3)` the fortune tool reads.
+        assert_eq!(laser_hunter_looting(2), laser_yield_level(2));
+    }
+
+    #[test]
+    fn hunter_loot_raises_only_looting_and_never_lowers_it() {
+        // The hook is asked once per enchantment level a table reads: a
+        // hunter kill adds its looting level over any real attacker's, and
+        // leaves every other enchantment alone.
+        assert_eq!(hunter_loot_level(2, "minecraft:looting", 0), 2);
+        assert_eq!(hunter_loot_level(2, "minecraft:looting", 5), 5);
+        assert_eq!(hunter_loot_level(0, "minecraft:looting", 1), 1);
+        assert_eq!(hunter_loot_level(3, "minecraft:fortune", 1), 1);
+        assert_eq!(hunter_loot_level(3, "minecraft:luck_of_the_sea", 0), 0);
+    }
+
+    #[test]
+    fn a_hunter_firing_charges_only_a_creeper() {
+        // `LaserArmEntityBehavior.chargeEntityBehavior` is registered for
+        // `EntityType.CREEPER` and sets `Creeper.DATA_IS_POWERED` before the
+        // damage rule (`:53-63`); `Creeper` saves it as the `powered` byte and
+        // loads it back into `extra.charged`.
+        assert_eq!(hunter_charge("minecraft:creeper"), Some(("powered", 1)));
+        for kind in [
+            "minecraft:zombie",
+            "minecraft:cow",
+            "minecraft:creeper_ignited",
+            "creeper",
+            "",
+        ] {
+            assert_eq!(hunter_charge(kind), None, "{kind} is not a creeper");
+        }
+    }
+
+    #[test]
     fn the_scan_distance_is_the_jars_room_past_the_first_block() {
         // `maxSize = (int) from.distanceTo(nextBlock.getCenter()) - 1` with
         // `from` 1.5 out of the head (`:302-311`), `scanDist = min(areaSize,
@@ -7611,27 +9211,82 @@ mod tests {
         // torchflower carry the same age rule explicitly. Vanilla maxima:
         // wheat/carrot/potato 7, beetroot/nether wart 3, torchflower 1,
         // pitcher plant and cocoa 2, sweet berry bush 3.
-        assert!(laser_immature_crop("minecraft:wheat", Some(6)));
-        assert!(!laser_immature_crop("minecraft:wheat", Some(7)));
-        assert!(laser_immature_crop("minecraft:carrots", Some(0)));
-        assert!(laser_immature_crop("minecraft:potatoes", Some(6)));
-        assert!(!laser_immature_crop("minecraft:potatoes", Some(7)));
-        assert!(laser_immature_crop("minecraft:beetroots", Some(2)));
-        assert!(!laser_immature_crop("minecraft:beetroots", Some(3)));
-        assert!(laser_immature_crop("minecraft:nether_wart", Some(2)));
-        assert!(!laser_immature_crop("minecraft:nether_wart", Some(3)));
-        assert!(laser_immature_crop("minecraft:torchflower_crop", Some(0)));
-        assert!(!laser_immature_crop("minecraft:torchflower_crop", Some(1)));
-        assert!(laser_immature_crop("minecraft:pitcher_plant", Some(1)));
-        assert!(!laser_immature_crop("minecraft:pitcher_plant", Some(2)));
-        assert!(laser_immature_crop("minecraft:cocoa", Some(1)));
-        assert!(laser_immature_crop("minecraft:sweet_berry_bush", Some(2)));
-        assert!(!laser_immature_crop("minecraft:sweet_berry_bush", Some(3)));
-        assert!(!laser_immature_crop("minecraft:stone", Some(0)));
-        assert!(!laser_immature_crop("minecraft:wheat", None));
-        assert!(laser_crop_skips(true, "minecraft:wheat", Some(0)));
-        assert!(!laser_crop_skips(false, "minecraft:wheat", Some(0)));
-        assert!(!laser_crop_skips(true, "minecraft:wheat", Some(7)));
+        assert!(laser_immature_crop("minecraft:wheat", Some(6), true));
+        assert!(!laser_immature_crop("minecraft:wheat", Some(7), true));
+        assert!(laser_immature_crop("minecraft:carrots", Some(0), true));
+        assert!(laser_immature_crop("minecraft:potatoes", Some(6), true));
+        assert!(!laser_immature_crop("minecraft:potatoes", Some(7), true));
+        assert!(laser_immature_crop("minecraft:beetroots", Some(2), true));
+        assert!(!laser_immature_crop("minecraft:beetroots", Some(3), true));
+        assert!(laser_immature_crop("minecraft:nether_wart", Some(2), false));
+        assert!(!laser_immature_crop(
+            "minecraft:nether_wart",
+            Some(3),
+            false
+        ));
+        assert!(laser_immature_crop(
+            "minecraft:torchflower_crop",
+            Some(0),
+            true
+        ));
+        assert!(!laser_immature_crop(
+            "minecraft:torchflower_crop",
+            Some(1),
+            true
+        ));
+        assert!(laser_immature_crop(
+            "minecraft:pitcher_plant",
+            Some(1),
+            true
+        ));
+        assert!(!laser_immature_crop(
+            "minecraft:pitcher_plant",
+            Some(2),
+            true
+        ));
+        assert!(laser_immature_crop("minecraft:cocoa", Some(1), true));
+        assert!(laser_immature_crop(
+            "minecraft:sweet_berry_bush",
+            Some(2),
+            true
+        ));
+        assert!(!laser_immature_crop(
+            "minecraft:sweet_berry_bush",
+            Some(3),
+            true
+        ));
+        assert!(!laser_immature_crop("minecraft:stone", Some(0), false));
+        assert!(!laser_immature_crop("minecraft:wheat", None, true));
+        assert!(laser_crop_skips(true, "minecraft:wheat", Some(0), true));
+        assert!(!laser_crop_skips(false, "minecraft:wheat", Some(0), true));
+        assert!(!laser_crop_skips(true, "minecraft:wheat", Some(7), true));
+    }
+
+    #[test]
+    fn the_crop_filter_holds_bonemealable_blocks_outside_the_age_table() {
+        // `DestroyerBlockEntity.isImmatureCrop` (`:163-168`) refuses any
+        // `BonemealableBlock` whose `isValidBonemealTarget` is true. The pin
+        // exposes only `BlockStates::is_bonemealable` (`instanceof
+        // BonemealableBlock`, block_states.rs:534), not the position-aware
+        // validity, so an age-less bonemealable is held (it may still grow)
+        // and a block the age table knows keeps its exact age rule.
+        assert!(laser_crop_skips(true, "minecraft:sugar_cane", None, true));
+        assert!(laser_crop_skips(true, "minecraft:oak_sapling", None, true));
+        assert!(laser_crop_skips(true, "minecraft:grass_block", None, true));
+        // The same blocks without the filter are never refused: the filter is
+        // what holds them, not the aim.
+        assert!(!laser_crop_skips(false, "minecraft:sugar_cane", None, true));
+        assert!(!laser_crop_skips(
+            false,
+            "minecraft:grass_block",
+            None,
+            true
+        ));
+        // A non-bonemealable block is not a crop: stone is mined as before.
+        assert!(!laser_crop_skips(true, "minecraft:stone", None, false));
+        // The age table still wins for the crops it knows, bonemealable or not.
+        assert!(laser_crop_skips(true, "minecraft:wheat", Some(0), true));
+        assert!(!laser_crop_skips(true, "minecraft:wheat", Some(7), true));
     }
 
     // Slice 17: the target designator (`LaserTargetDesignator.useOn`)
@@ -7641,7 +9296,7 @@ mod tests {
         // The generic store (`:78-85`): any non-air block that is not a
         // laser arm with a stored position stores its own position.
         assert_eq!(
-            designator_click([36, 100, 18], false, false, None),
+            designator_click([36, 100, 18], false, false, None, None),
             DesignatorAction::Store([36, 100, 18])
         );
     }
@@ -7651,7 +9306,7 @@ mod tests {
         // `setTargetFromDesignator` (`:50-56`): the arm takes the stored
         // position; the clicked arm position itself is not stored.
         assert_eq!(
-            designator_click([30, 100, 18], false, true, Some([36, 100, 18])),
+            designator_click([30, 100, 18], false, true, None, Some([36, 100, 18])),
             DesignatorAction::AimAt([36, 100, 18])
         );
     }
@@ -7661,11 +9316,11 @@ mod tests {
         // Air falls through to `super.useOn` (`:87`): nothing is stored,
         // and a stored position is neither cleared nor applied.
         assert_eq!(
-            designator_click([0, 100, 0], true, false, None),
+            designator_click([0, 100, 0], true, false, None, None),
             DesignatorAction::Nothing
         );
         assert_eq!(
-            designator_click([0, 100, 0], true, false, Some([36, 100, 18])),
+            designator_click([0, 100, 0], true, false, None, Some([36, 100, 18])),
             DesignatorAction::Nothing
         );
     }
@@ -7676,7 +9331,7 @@ mod tests {
         // stored position is not an apply attempt; the generic store below
         // stores the arm's own clicked position.
         assert_eq!(
-            designator_click([30, 100, 18], false, true, None),
+            designator_click([30, 100, 18], false, true, None, None),
             DesignatorAction::Store([30, 100, 18])
         );
     }
@@ -7686,8 +9341,37 @@ mod tests {
         // The store is unconditional on every other block (`:81`), so a
         // second store replaces the first instead of keeping it.
         assert_eq!(
-            designator_click([1, 2, 3], false, false, Some([36, 100, 18])),
+            designator_click([1, 2, 3], false, false, None, Some([36, 100, 18])),
             DesignatorAction::Store([1, 2, 3])
+        );
+    }
+
+    #[test]
+    fn a_hunter_fitted_arm_cycles_its_mode_before_storing_or_aiming() {
+        // `LaserTargetDesignator.java:46-49`: the hunter branch runs first and
+        // returns SUCCESS; the stored position is neither applied nor replaced.
+        assert_eq!(
+            designator_click(
+                [30, 100, 18],
+                false,
+                true,
+                Some(HunterMode::HostileOnly),
+                Some([36, 100, 18])
+            ),
+            DesignatorAction::CycleHunter(HunterMode::HostileNeutral)
+        );
+        assert_eq!(
+            designator_click([30, 100, 18], false, true, Some(HunterMode::All), None),
+            DesignatorAction::CycleHunter(HunterMode::HostileOnly)
+        );
+        // Without a hunter addon the old branches are unchanged.
+        assert_eq!(
+            designator_click([30, 100, 18], false, true, None, Some([36, 100, 18])),
+            DesignatorAction::AimAt([36, 100, 18])
+        );
+        assert_eq!(
+            designator_click([30, 100, 18], false, true, None, None),
+            DesignatorAction::Store([30, 100, 18])
         );
     }
 
@@ -7971,6 +9655,48 @@ mod tests {
     }
 
     #[test]
+    fn an_extender_offered_control_unit_gates_the_assembler() {
+        // Slice 34, the MA3 rig at core quality 2 (three tier-2 cores):
+        // extender in slot0 (36,100,19), a Control Unit on its upper
+        // neighbour (36,101,19) — a cell no base slot names. The scan
+        // result names it (`writeAddons` over the extended result,
+        // MachineAddonController.java:273-288), so it is connected;
+        // powered it disables (the disabled tick does no work: the
+        // 10,000 FE prime is held at recipe none), unpowered it does
+        // not. Released, extender+control gather neutral: plain
+        // 48 ticks at 128 FE = 6,144 FE (motor.json time 48,
+        // OritechConfig energyPerTick 128).
+        let bases = [[36, 100, 19], [36, 100, 22], [37, 100, 20]];
+        let at = |pos: [i32; 3]| match pos {
+            [36, 100, 19] => Some(EXTENDER_ADDON),
+            [36, 101, 19] => Some(REDSTONE_ADDON),
+            _ => None,
+        };
+        let scan = assembler_scan(&bases, &at, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON, REDSTONE_ADDON]);
+        let connected = gate_connected(&scan);
+        assert!(connected, "offered through the extender: connected");
+        assert!(redstone_disables(connected, true), "powered: held");
+        assert!(
+            !redstone_disables(connected, false),
+            "unpowered-released edge: runs"
+        );
+        let gathered = Addons::gather(scan_stop(&scan), ADDON_MODE);
+        assert_eq!(gathered, Addons::default(), "extender+control neutral");
+        let bonus = Burst::default().bonus();
+        let speed = speed_multiplier(&gathered, 1.0, bonus);
+        let cost = energy_usage(
+            ASSEMBLER_ENERGY_PER_TICK,
+            1.0,
+            speed,
+            efficiency_multiplier(&gathered, bonus),
+        );
+        assert_eq!(processing_ticks(48, speed), 48);
+        assert_eq!(cost, 128);
+        assert_eq!(cost * 48, 6_144);
+    }
+
+    #[test]
     fn an_extender_in_the_centrifuge_slot_offers_its_upper_neighbour() {
         // Slice 31, the NB1 rig: bases (16,100,9) slot0, (16,100,11)
         // slot1 at quality 2 (the tier-2 core above); extender in
@@ -8004,6 +9730,52 @@ mod tests {
         let scan = centrifuge_scan(&bases, &alone, 2.0);
         assert_eq!(scan, vec![EXTENDER_ADDON]);
         let gathered = Addons::gather(scan_stop(&scan), ADDON_MODE);
+        let speed = speed_multiplier(&gathered, 1.0, bonus);
+        let cost = energy_usage(
+            CENTRIFUGE_ENERGY_PER_TICK,
+            1.0,
+            speed,
+            efficiency_multiplier(&gathered, bonus),
+        );
+        assert_eq!(processing_ticks(50, speed), 50);
+        assert_eq!(cost, 64);
+        assert_eq!(cost * 50, 3_200);
+    }
+
+    #[test]
+    fn an_extender_offered_control_unit_gates_the_centrifuge() {
+        // Slice 35, the NB7 rig at core quality 2 (the tier-2 core
+        // above): extender in slot0 (16,100,9), a Control Unit on its
+        // upper neighbour (16,101,9) - a cell no base slot names. The
+        // scan result names it (`writeAddons` over the extended result,
+        // MachineAddonController.java:273-288), so it is connected;
+        // powered it disables (the disabled tick does no work: the
+        // 10,000 FE prime is held at recipe none), unpowered it does
+        // not. The control unit does not switch the fluid table. Released,
+        // extender+control gather neutral: plain 50 ticks at 64 FE =
+        // 3,200 FE (carbon recipe time 50, CENTRIFUGE_ENERGY_PER_TICK 64).
+        let bases = [[16, 100, 9], [16, 100, 11]];
+        let at = |pos: [i32; 3]| match pos {
+            [16, 100, 9] => Some(EXTENDER_ADDON),
+            [16, 101, 9] => Some(REDSTONE_ADDON),
+            _ => None,
+        };
+        let scan = centrifuge_scan(&bases, &at, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON, REDSTONE_ADDON]);
+        let connected = gate_connected(&scan);
+        assert!(connected, "offered through the extender: connected");
+        assert!(redstone_disables(connected, true), "powered: held");
+        assert!(
+            !redstone_disables(connected, false),
+            "unpowered-released edge: runs"
+        );
+        assert!(
+            !centrifuge_fluid_switch(&scan, None),
+            "a control unit is not the fluid switch"
+        );
+        let gathered = Addons::gather(scan_stop(&scan), ADDON_MODE);
+        assert_eq!(gathered, Addons::default(), "extender+control neutral");
+        let bonus = Burst::default().bonus();
         let speed = speed_multiplier(&gathered, 1.0, bonus);
         let cost = energy_usage(
             CENTRIFUGE_ENERGY_PER_TICK,
@@ -8087,6 +9859,48 @@ mod tests {
     }
 
     #[test]
+    fn an_extender_offered_control_unit_gates_the_foundry() {
+        // Slice 36, the NB8 rig at core quality 2 (three tier-2 cores):
+        // extender in slot0 (4,100,13), a Control Unit on its upper
+        // neighbour (4,101,13) - a cell no base slot names. The scan
+        // result names it (`writeAddons` over the extended result,
+        // MachineAddonController.java:273-288), so it is connected;
+        // powered it disables (the disabled tick does no work: the
+        // 10,000 FE prime is held at recipe none), unpowered it does
+        // not. Released, extender+control gather neutral: plain
+        // 26 ticks at 128 FE = 3,328 FE (steel.json time 26,
+        // FOUNDRY_ENERGY_PER_TICK 128).
+        let bases = [[4, 100, 13], [4, 100, 16]];
+        let at = |pos: [i32; 3]| match pos {
+            [4, 100, 13] => Some(EXTENDER_ADDON),
+            [4, 101, 13] => Some(REDSTONE_ADDON),
+            _ => None,
+        };
+        let scan = foundry_scan(&bases, &at, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON, REDSTONE_ADDON]);
+        let connected = gate_connected(&scan);
+        assert!(connected, "offered through the extender: connected");
+        assert!(redstone_disables(connected, true), "powered: held");
+        assert!(
+            !redstone_disables(connected, false),
+            "unpowered-released edge: runs"
+        );
+        let gathered = Addons::gather(scan_stop(&scan), ADDON_MODE);
+        assert_eq!(gathered, Addons::default(), "extender+control neutral");
+        let bonus = Burst::default().bonus();
+        let speed = speed_multiplier(&gathered, 1.0, bonus);
+        let cost = energy_usage(
+            FOUNDRY_ENERGY_PER_TICK,
+            1.0,
+            speed,
+            efficiency_multiplier(&gathered, bonus),
+        );
+        assert_eq!(processing_ticks(26, speed), 26);
+        assert_eq!(cost, 128);
+        assert_eq!(cost * 26, 3_328);
+    }
+
+    #[test]
     fn an_extender_in_the_furnace_slot_offers_its_east_neighbour() {
         // Slice 32, the OC1 rig: base (8,99,0) below the furnace,
         // extender there, Speed on its east floor neighbour (9,99,0)
@@ -8119,6 +9933,45 @@ mod tests {
         let scan = furnace_scan(&[[8, 99, 0]], &alone, 2.0);
         assert_eq!(scan, vec![EXTENDER_ADDON]);
         let gathered = Addons::gather(scan_stop(&scan), ADDON_MODE);
+        let speed = speed_multiplier(&gathered, FURNACE_SPEED as f32, 1.0);
+        let cost = energy_usage(
+            FURNACE_ENERGY_PER_TICK,
+            2.0,
+            speed,
+            efficiency_multiplier(&gathered, 1.0),
+        );
+        assert_eq!(processing_ticks(200, speed), 100);
+        assert_eq!(cost * 100, 3_200);
+    }
+
+    #[test]
+    fn an_extender_offered_control_unit_gates_the_furnace() {
+        // Slice 37, the OC2b rig at core quality 2: extender in the
+        // below-controller slot (8,99,0), a Control Unit on its east
+        // floor neighbour (9,99,0) - a cell no base slot names. The
+        // scan result names it (`writeAddons` over the extended result,
+        // MachineAddonController.java:273-288), so it is connected;
+        // powered it disables (the disabled tick does no work: the
+        // 10,000 FE prime is held at progress 0), unpowered it does
+        // not. Released, extender+control gather neutral on the
+        // furnace's own 0.5 base speed: the 200-tick smelting recipe
+        // takes 100 ticks at 32 FE = 3,200 FE (J/OC2 figures).
+        let at = |pos: [i32; 3]| match pos {
+            [8, 99, 0] => Some(EXTENDER_ADDON),
+            [9, 99, 0] => Some(REDSTONE_ADDON),
+            _ => None,
+        };
+        let scan = furnace_scan(&[[8, 99, 0]], &at, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON, REDSTONE_ADDON]);
+        let connected = gate_connected(&scan);
+        assert!(connected, "offered through the extender: connected");
+        assert!(redstone_disables(connected, true), "powered: held");
+        assert!(
+            !redstone_disables(connected, false),
+            "unpowered-released edge: runs"
+        );
+        let gathered = Addons::gather(scan_stop(&scan), ADDON_MODE);
+        assert_eq!(gathered, Addons::default(), "extender+control neutral");
         let speed = speed_multiplier(&gathered, FURNACE_SPEED as f32, 1.0);
         let cost = energy_usage(
             FURNACE_ENERGY_PER_TICK,
@@ -8171,6 +10024,188 @@ mod tests {
         );
         assert_eq!(processing_ticks(200, speed), 200);
         assert_eq!(cost * 200, 6_400);
+    }
+
+    #[test]
+    fn an_extender_offered_control_unit_gates_the_chiller() {
+        // Slice 38, the OC4b rig at core quality 3 (the OC3/OC4 chiller,
+        // core 3): extender in the slot above the controller's north
+        // side (12,100,-2), a Control Unit on its east neighbour
+        // (13,100,-2) - a cell no base slot names. The scan result
+        // names it (`writeAddons` over the extended result,
+        // MachineAddonController.java:273-288), so it is connected;
+        // powered it disables (the disabled tick does no work: the
+        // 10,000 FE prime is held at progress 0 and the tank keeps its
+        // water), unpowered it does not. Released, extender+control
+        // gather neutral: the 200-tick ice recipe takes 200 ticks at
+        // 32 FE = 6,400 FE (S/OC4 figures).
+        let at = |pos: [i32; 3]| match pos {
+            [12, 100, -2] => Some(EXTENDER_ADDON),
+            [13, 100, -2] => Some(REDSTONE_ADDON),
+            _ => None,
+        };
+        let scan = chiller_scan(&[[12, 100, -2]], &at, 3.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON, REDSTONE_ADDON]);
+        let connected = gate_connected(&scan);
+        assert!(connected, "offered through the extender: connected");
+        assert!(redstone_disables(connected, true), "powered: held");
+        assert!(
+            !redstone_disables(connected, false),
+            "unpowered-released edge: runs"
+        );
+        let gathered = Addons::gather(scan_stop(&scan), ADDON_MODE);
+        assert_eq!(gathered, Addons::default(), "extender+control neutral");
+        let speed = speed_multiplier(&gathered, 1.0, 1.0);
+        let cost = energy_usage(
+            COOLER_ENERGY_PER_TICK,
+            1.0,
+            speed,
+            efficiency_multiplier(&gathered, 1.0),
+        );
+        assert_eq!(processing_ticks(200, speed), 200);
+        assert_eq!(cost * 200, 6_400);
+    }
+
+    #[test]
+    fn an_extender_in_the_lava_slot_offers_its_east_neighbour() {
+        // Slice 33, the PD1 rig: bases (21,100,8) slot0, (21,101,8)
+        // slot1 at quality 2; extender in slot0, Speed on its east
+        // neighbour (22,100,8) - a floor cell no base slot names.
+        // The scan gathers AJ's tally through the extender.
+        let bases = [[21, 100, 8], [21, 101, 8]];
+        let at = |pos: [i32; 3]| match pos {
+            [21, 100, 8] => Some(EXTENDER_ADDON),
+            [22, 100, 8] => Some(SPEED_ADDON),
+            _ => None,
+        };
+        let scan = lava_scan(&bases, &at, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON, SPEED_ADDON]);
+        let gathered = Addons::gather(scan_stop(&scan), ADDON_MODE);
+        let speed = speed_multiplier(&gathered, 1.0, 1.0);
+        let efficiency = efficiency_multiplier(&gathered, 1.0);
+        let ticks = generator_burn_ticks(120, speed, efficiency);
+        assert_eq!(ticks, 66, "(int)(120 x 0.6667 / 1.2)");
+        let output = generator_output(LAVA_ENERGY_PER_TICK, speed, efficiency);
+        assert_eq!(output, 115, "64 x 1.2 / 0.6667 = 115.2, truncated");
+        assert_eq!(i32::try_from(ticks).unwrap() * output, 7_590);
+        // Extender alone: neutral, Y's plain figures.
+        let alone = |pos: [i32; 3]| match pos {
+            [21, 100, 8] => Some(EXTENDER_ADDON),
+            _ => None,
+        };
+        let scan = lava_scan(&bases, &alone, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON]);
+        let gathered = Addons::gather(scan_stop(&scan), ADDON_MODE);
+        let speed = speed_multiplier(&gathered, 1.0, 1.0);
+        let efficiency = efficiency_multiplier(&gathered, 1.0);
+        assert_eq!(generator_burn_ticks(120, speed, efficiency), 120);
+        assert_eq!(
+            generator_output(LAVA_ENERGY_PER_TICK, speed, efficiency),
+            64
+        );
+        assert_eq!(120 * 64, 7_680);
+    }
+
+    #[test]
+    fn an_extender_offered_control_unit_gates_the_lava_generator() {
+        // Slice 39, the PD2b rig (the lava generator at 20,100,8, core 2):
+        // extender in slot0 (21,100,8), a Control Unit on its east
+        // neighbour (22,100,8) - a cell no base slot names. The scan
+        // result names it (`writeAddons` over the extended result,
+        // MachineAddonController.java:273-288), so it is connected;
+        // powered it disables (the disabled tick does no work: the tank
+        // keeps its lava and no FE is made), unpowered it does not.
+        // Released, extender+control gather neutral: the 120-tick lava
+        // recipe takes 120 ticks at 64 FE = 7,680 FE (Y/PD2 figures).
+        let bases = [[21, 100, 8], [21, 101, 8]];
+        let at = |pos: [i32; 3]| match pos {
+            [21, 100, 8] => Some(EXTENDER_ADDON),
+            [22, 100, 8] => Some(REDSTONE_ADDON),
+            _ => None,
+        };
+        let scan = lava_scan(&bases, &at, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON, REDSTONE_ADDON]);
+        let connected = gate_connected(&scan);
+        assert!(connected, "offered through the extender: connected");
+        assert!(redstone_disables(connected, true), "powered: held");
+        assert!(
+            !redstone_disables(connected, false),
+            "unpowered-released edge: runs"
+        );
+        let gathered = Addons::gather(scan_stop(&scan), ADDON_MODE);
+        assert_eq!(gathered, Addons::default(), "extender+control neutral");
+        let speed = speed_multiplier(&gathered, 1.0, 1.0);
+        let efficiency = efficiency_multiplier(&gathered, 1.0);
+        assert_eq!(generator_burn_ticks(120, speed, efficiency), 120);
+        assert_eq!(
+            generator_output(LAVA_ENERGY_PER_TICK, speed, efficiency),
+            64
+        );
+        assert_eq!(120 * 64, 7_680);
+    }
+
+    #[test]
+    fn an_extender_in_the_laser_slot_offers_its_north_neighbour() {
+        // Slice 33, the PD3 rig: base (45,100,20) west of the arm,
+        // extender there, Speed on its north neighbour (45,100,19)
+        // at quality 2. The tally gathers LI's figures through the
+        // extender, and the counters read the same entries.
+        let at = |pos: [i32; 3]| match pos {
+            [45, 100, 20] => Some(EXTENDER_ADDON),
+            [45, 100, 19] => Some(SPEED_ADDON),
+            _ => None,
+        };
+        let scan = laser_scan(&[[45, 100, 20]], &at, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON, SPEED_ADDON]);
+        let gathered = Addons::gather(scan_stop(&scan), ADDON_MODE);
+        assert_eq!(laser_firing_energy(gathered.speed), 192);
+        assert_eq!(laser_block_break_energy(1.5, gathered.efficiency), 1504);
+        // Counters over the entries: a Silk Touch offered through the
+        // extender counts exactly like a fitted one.
+        let silk = |pos: [i32; 3]| match pos {
+            [45, 100, 20] => Some(EXTENDER_ADDON),
+            [45, 100, 19] => Some(SILK_ADDON),
+            _ => None,
+        };
+        let scan = laser_scan(&[[45, 100, 20]], &silk, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON, SILK_ADDON]);
+        let counters = laser_counters(
+            scan.iter().filter(|id| **id == QUARRY_ADDON).count() as i32,
+            scan.iter().filter(|id| **id == YIELD_ADDON).count() as i32,
+            scan.contains(&CROP_FILTER_ADDON),
+            scan.contains(&SILK_ADDON),
+            None,
+        );
+        assert!(counters.silk_touch, "silk counts through the extender");
+    }
+
+    #[test]
+    fn an_extender_offered_control_unit_gates_the_laser_arm() {
+        // Slice 40, the PD4b rig (the laser arm at 46,100,20, core 2):
+        // extender in slot0 (45,100,20), a Control Unit on its north
+        // neighbour (45,100,19) - a cell no base slot names. The scan
+        // result names it (`writeAddons` over the extended result,
+        // MachineAddonController.java:273-288), so it is connected;
+        // powered it disables (the held arm fires nothing: progress and
+        // buffer keep), unpowered it does not. Released,
+        // extender+control gather neutral: 128 FE a firing.
+        let at = |pos: [i32; 3]| match pos {
+            [45, 100, 20] => Some(EXTENDER_ADDON),
+            [45, 100, 19] => Some(REDSTONE_ADDON),
+            _ => None,
+        };
+        let scan = laser_scan(&[[45, 100, 20]], &at, 2.0);
+        assert_eq!(scan, vec![EXTENDER_ADDON, REDSTONE_ADDON]);
+        let connected = gate_connected(&scan);
+        assert!(connected, "offered through the extender: connected");
+        assert!(redstone_disables(connected, true), "powered: held");
+        assert!(
+            !redstone_disables(connected, false),
+            "unpowered-released edge: runs"
+        );
+        let gathered = Addons::gather(scan_stop(&scan), ADDON_MODE);
+        assert_eq!(gathered, Addons::default(), "extender+control neutral");
+        assert_eq!(laser_firing_energy(gathered.speed), 128);
     }
 
     #[test]
@@ -8589,5 +10624,258 @@ mod tests {
         assert!(redstone_rising_edge(false, true));
         assert!(!redstone_rising_edge(true, true));
         assert!(!redstone_rising_edge(true, false));
+    }
+
+    #[test]
+    fn the_pulverizer_parser_reads_the_jars_raw_iron_file_as_two_results() {
+        // The jar's data/oritech/recipe/pulverizer/raw/iron.json, verbatim:
+        // one ingredient and TWO results - the ore-processing chain's
+        // two-output recipe - in 100 ticks. The in-game phase primes exactly
+        // 100 x 32 FE and asserts both slots and an empty buffer, so this pin
+        // is the file's numbers without a game.
+        let json = r#"{
+  "type": "oritech:pulverizer",
+  "ingredients": [
+    {
+      "tag": "c:raw_materials/iron"
+    }
+  ],
+  "results": [
+    {
+      "count": 1,
+      "id": "oritech:iron_dust"
+    },
+    {
+      "count": 3,
+      "id": "oritech:small_iron_dust"
+    }
+  ],
+  "time": 100
+}"#;
+        let recipe = PulverizerRecipe::parse("oritech:pulverizer/raw/iron", json)
+            .expect("the jar file parses");
+        assert_eq!(
+            recipe.ingredient,
+            Value::String("#c:raw_materials/iron".to_owned())
+        );
+        assert_eq!(
+            recipe.results,
+            vec![
+                RecipeResult {
+                    item: "oritech:iron_dust".to_owned(),
+                    count: 1,
+                },
+                RecipeResult {
+                    item: "oritech:small_iron_dust".to_owned(),
+                    count: 3,
+                },
+            ]
+        );
+        assert_eq!(recipe.time, 100);
+        assert_eq!(i32::try_from(recipe.time).unwrap() * 32, 3_200);
+    }
+
+    #[test]
+    fn the_platinum_ingot_pulverizes_into_platinum_dust() {
+        // Slice 46: the carried bare form of the jar's
+        // data/oritech/recipe/pulverizer/dust/platinum.json - the one file of
+        // its family the `c:ingots/platinum` tag unlocks. One ingredient, one
+        // result, 100 ticks at 32 FE = exactly 3,200 FE.
+        let json = r##"{
+  "type": "oritech:pulverizer",
+  "ingredients": [
+    "#c:ingots/platinum"
+  ],
+  "results": [
+    {
+      "count": 1,
+      "id": "oritech:platinum_dust"
+    }
+  ],
+  "time": 100
+}"##;
+        let recipe = PulverizerRecipe::parse("oritech:pulverizer/dust/platinum", json)
+            .expect("the carried platinum dust file parses");
+        assert_eq!(
+            recipe.ingredient,
+            Value::String("#c:ingots/platinum".to_owned())
+        );
+        assert_eq!(
+            recipe.results,
+            vec![RecipeResult {
+                item: "oritech:platinum_dust".to_owned(),
+                count: 1,
+            }]
+        );
+        assert_eq!(recipe.time, 100);
+        assert_eq!(i32::try_from(recipe.time).unwrap() * 32, 3_200);
+    }
+
+    #[test]
+    fn the_dust_smelting_file_is_one_ingot_at_the_fast_furnaces_rate() {
+        // The jar's data/oritech/recipe/iron_ingot_from_smelting_iron_dust.json,
+        // verbatim: vanilla's smelting type with cookingtime 200, which the
+        // powered furnace's 0.5 speed turns into 100 ticks at 32 FE - exactly
+        // 3,200 FE, the figure the in-game leg asserts from the buffer.
+        let json = r#"{
+  "type": "minecraft:smelting",
+  "category": "misc",
+  "cookingtime": 200,
+  "experience": 1.0,
+  "group": "oritech",
+  "ingredient": {
+    "item": "oritech:iron_dust"
+  },
+  "result": {
+    "count": 1,
+    "id": "minecraft:iron_ingot"
+  }
+}"#;
+        let recipe = SmeltingRecipe::parse("oritech:iron_ingot_from_smelting_iron_dust", json)
+            .expect("the jar file parses");
+        assert_eq!(
+            recipe.ingredient,
+            Value::String("oritech:iron_dust".to_owned())
+        );
+        assert_eq!(recipe.result.item, "minecraft:iron_ingot");
+        assert_eq!(recipe.result.count, 1);
+        assert_eq!(recipe.cooking_time, 200);
+        assert_eq!(furnace_ticks(recipe.cooking_time), 100);
+        assert_eq!(
+            furnace_energy_usage() * i32::try_from(furnace_ticks(recipe.cooking_time)).unwrap(),
+            3_200
+        );
+    }
+
+    #[test]
+    fn the_platinum_smelting_files_are_one_ingot_at_the_fast_furnaces_rate() {
+        // Slice 46: the carried bare forms of the jar's
+        // platinum_ingot_from_smelting_{platinum_gem,platinum_dust,raw_platinum}
+        // .json - the three files whose result is `oritech:platinum_ingot`.
+        // Vanilla smelting with cookingtime 200, which the powered furnace's
+        // 0.5 speed turns into 100 ticks at 32 FE = exactly 3,200 FE each.
+        let files = [
+            (
+                "oritech:platinum_ingot_from_smelting_platinum_gem",
+                "oritech:platinum_gem",
+            ),
+            (
+                "oritech:platinum_ingot_from_smelting_platinum_dust",
+                "oritech:platinum_dust",
+            ),
+            (
+                "oritech:platinum_ingot_from_smelting_raw_platinum",
+                "oritech:raw_platinum",
+            ),
+        ];
+        for (id, input) in files {
+            let json = format!(
+                r#"{{
+  "type": "minecraft:smelting",
+  "category": "misc",
+  "cookingtime": 200,
+  "experience": 1.0,
+  "group": "oritech",
+  "ingredient": "{input}",
+  "result": {{
+    "count": 1,
+    "id": "oritech:platinum_ingot"
+  }}
+}}"#
+            );
+            let recipe = SmeltingRecipe::parse(id, &json).expect("the carried file parses");
+            assert_eq!(recipe.ingredient, Value::String(input.to_owned()));
+            assert_eq!(recipe.result.item, "oritech:platinum_ingot");
+            assert_eq!(recipe.result.count, 1);
+            assert_eq!(recipe.cooking_time, 200);
+            assert_eq!(furnace_ticks(recipe.cooking_time), 100);
+            assert_eq!(
+                furnace_energy_usage() * i32::try_from(furnace_ticks(recipe.cooking_time)).unwrap(),
+                3_200,
+                "{id}: 100 ticks at 32 FE"
+            );
+        }
+    }
+
+    #[test]
+    fn the_redstone_modes_keep_the_jars_ordinals_and_the_default_is_the_input_gate() {
+        // The saved int is the ordinal, and a fresh addon is INPUT_CONTROL.
+        assert_eq!(RedstoneMode::default(), RedstoneMode::InputControl);
+        let all = [
+            RedstoneMode::OutputPower,
+            RedstoneMode::OutputSlot,
+            RedstoneMode::OutputProgress,
+            RedstoneMode::OutputActive,
+            RedstoneMode::InputControl,
+        ];
+        for (ordinal, mode) in all.iter().enumerate() {
+            assert_eq!(mode.ordinal(), i32::try_from(ordinal).unwrap());
+            assert_eq!(RedstoneMode::from_ordinal(mode.ordinal()), *mode);
+        }
+        // A corrupt saved ordinal loads what a fresh addon has.
+        assert_eq!(RedstoneMode::from_ordinal(-1), RedstoneMode::InputControl);
+        assert_eq!(RedstoneMode::from_ordinal(99), RedstoneMode::InputControl);
+        // The command words round-trip, and an unknown word is refused.
+        for mode in all {
+            assert_eq!(RedstoneMode::parse(mode.name()), Some(mode));
+        }
+        assert_eq!(RedstoneMode::parse("off"), None);
+        assert_eq!(RedstoneMode::OutputPower.name(), "power");
+        assert_eq!(RedstoneMode::InputControl.name(), "input");
+    }
+
+    #[test]
+    fn the_comparator_strengths_are_the_jars_four_ratios() {
+        // getComparatorEnergyAmount: (int)(energy / capacity * 15).
+        assert_eq!(comparator_energy(0, 25_000), 0);
+        assert_eq!(comparator_energy(10_000, 25_000), 6, "0.4 * 15");
+        assert_eq!(comparator_energy(25_000, 25_000), 15);
+        assert_eq!(comparator_energy(24_999, 25_000), 14, "14.9994 truncates");
+        assert_eq!(comparator_energy(1, 25_000), 0);
+        assert_eq!(comparator_energy(1_000, 0), 0, "no capacity, no ratio");
+        // getComparatorSlotAmount: (int)(count / maxStack * 15).
+        assert_eq!(comparator_slot(0, 64), 0);
+        assert_eq!(comparator_slot(1, 64), 0, "0.234 truncates");
+        assert_eq!(comparator_slot(32, 64), 7, "7.5 truncates");
+        assert_eq!(comparator_slot(64, 64), 15);
+        assert_eq!(comparator_slot(8, 16), 7);
+        assert_eq!(comparator_slot(16, 16), 15);
+        // getComparatorProgress: (int)(progress / time * speed * 15).
+        assert_eq!(comparator_progress(0, 100, 1.0), 0);
+        assert_eq!(comparator_progress(50, 100, 1.0), 7, "7.5 truncates");
+        assert_eq!(comparator_progress(100, 100, 1.0), 15);
+        assert_eq!(comparator_progress(50, 100, 0.5), 3, "3.75 truncates");
+        assert_eq!(comparator_progress(50, 0, 1.0), 0, "no recipe, no progress");
+        // getComparatorActiveState.
+        assert_eq!(comparator_active(true), 15);
+        assert_eq!(comparator_active(false), 0);
+    }
+
+    #[test]
+    fn each_mode_reads_its_own_value_and_the_input_mode_reads_none() {
+        let values = ComparatorValues {
+            energy: 10_000,
+            capacity: 25_000,
+            progress: 50,
+            time: 100,
+            speed: 1.0,
+            active: true,
+            slot_count: 32,
+            slot_max: 64,
+        };
+        assert_eq!(comparator_value(RedstoneMode::OutputPower, &values), 6);
+        assert_eq!(comparator_value(RedstoneMode::OutputSlot, &values), 7);
+        assert_eq!(comparator_value(RedstoneMode::OutputProgress, &values), 7);
+        assert_eq!(comparator_value(RedstoneMode::OutputActive, &values), 15);
+        assert_eq!(
+            comparator_value(RedstoneMode::InputControl, &values),
+            0,
+            "the input mode is a gate, not a source"
+        );
+        let idle = ComparatorValues {
+            active: false,
+            ..values
+        };
+        assert_eq!(comparator_value(RedstoneMode::OutputActive, &idle), 0);
     }
 }

@@ -1,0 +1,13 @@
+{
+  "ingredients": [
+    "#c:ingots/steel"
+  ],
+  "results": [
+    {
+      "count": 1,
+      "id": "oritech:steel_dust"
+    }
+  ],
+  "time": 40,
+  "type": "oritech:grinder"
+}

@@ -1,0 +1,6 @@
+{
+  "components": {
+    "minecraft:unbreakable": {}
+  },
+  "template": "minecraft:iron_chestplate"
+}

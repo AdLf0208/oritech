@@ -138,6 +138,32 @@ CONTROL_UNIT = {
     "oritech:machine_plating_block": [107],
 }
 
+
+def nine(item):
+    """The jar's shapeless `9 x item -> 1` grids (slice 42)."""
+    return {item: list(range(100, 109))}
+
+
+# Slice 42: the ore-processing dust chain's combine files
+# (`data/oritech/recipe/<metal>_dust.json`, shapeless 9 small -> 1 dust).
+SMALL_DUSTS = [
+    ("iron", nine("oritech:small_iron_dust")),
+    ("copper", nine("oritech:small_copper_dust")),
+    ("gold", nine("oritech:small_gold_dust")),
+    ("nickel", nine("oritech:small_nickel_dust")),
+    ("platinum", nine("oritech:small_platinum_dust")),
+]
+
+# Slice 43: the clump -> gem branch's clump files
+# (`data/oritech/recipe/<metal>_clump.json`, shapeless 9 small -> 1 clump).
+SMALL_CLUMPS = [
+    ("iron", nine("oritech:small_iron_clump")),
+    ("copper", nine("oritech:small_copper_clump")),
+    ("gold", nine("oritech:small_gold_clump")),
+    ("nickel", nine("oritech:small_nickel_clump")),
+    ("platinum", nine("oritech:small_platinum_clump")),
+]
+
 CASES = [
     {"label": "steel ingot: 2 iron + 2 coal", "place": STEEL,
      "want": ("oritech:steel_ingot", 1)},
@@ -181,6 +207,14 @@ CASES = [
      "place": ASSEMBLER, "want": ("oritech:assembler_block", 1)},
     {"label": "the Foundry: 5 copper + 1 motor + 2 electrum + 1 cauldron",
      "place": FOUNDRY, "want": ("oritech:foundry_block", 1)},
+] + [
+    {"label": f"{metal} dust: 9 small {metal} dust", "place": place,
+     "want": (f"oritech:{metal}_dust", 1)}
+    for metal, place in SMALL_DUSTS
+] + [
+    {"label": f"{metal} clump: 9 small {metal} clumps", "place": place,
+     "want": (f"oritech:{metal}_clump", 1)}
+    for metal, place in SMALL_CLUMPS
 ]
 
 # The generator's grid one nickel short: a stick where the fifth nickel belongs.
@@ -342,6 +376,24 @@ def main():
     print(f"the generator's grid one nickel short -> {json.dumps(result)}")
     if result and result.get("item"):
         fail(f"the incomplete generator grid crafted {result['item']} x{result.get('count')}")
+    run("close")
+    wait(2)
+    # Slice 42: eight small iron dusts are not nine - the combine must not fire.
+    setup([("oritech:small_iron_dust", 8)])
+    place("oritech:small_iron_dust", list(range(100, 108)))
+    result = slot_of(RESULT)
+    print(f"eight small iron dusts -> {json.dumps(result)}")
+    if result and result.get("item"):
+        fail(f"eight small iron dusts crafted {result['item']} x{result.get('count')}")
+    run("close")
+    wait(2)
+    # Slice 43: eight small iron clumps are not nine - the clump must not form.
+    setup([("oritech:small_iron_clump", 8)])
+    place("oritech:small_iron_clump", list(range(100, 108)))
+    result = slot_of(RESULT)
+    print(f"eight small iron clumps -> {json.dumps(result)}")
+    if result and result.get("item"):
+        fail(f"eight small iron clumps crafted {result['item']} x{result.get('count')}")
     run("close")
     wait(2)
     run("command", "gamemode creative @s")

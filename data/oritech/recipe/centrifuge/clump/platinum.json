@@ -1,0 +1,17 @@
+{
+  "ingredients": [
+    "#c:clumps/platinum"
+  ],
+  "results": [
+    {
+      "count": 1,
+      "id": "oritech:platinum_gem"
+    },
+    {
+      "count": 1,
+      "id": "oritech:fluxite"
+    }
+  ],
+  "time": 150,
+  "type": "oritech:centrifuge"
+}

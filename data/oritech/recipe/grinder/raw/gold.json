@@ -1,0 +1,21 @@
+{
+  "ingredients": [
+    "#c:raw_materials/gold"
+  ],
+  "results": [
+    {
+      "count": 1,
+      "id": "oritech:gold_clump"
+    },
+    {
+      "count": 3,
+      "id": "oritech:small_gold_clump"
+    },
+    {
+      "count": 3,
+      "id": "oritech:small_copper_clump"
+    }
+  ],
+  "time": 40,
+  "type": "oritech:grinder"
+}

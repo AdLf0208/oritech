@@ -1,0 +1,12 @@
+{
+  "category": "misc",
+  "cookingtime": 200,
+  "experience": 1.0,
+  "group": "oritech",
+  "ingredient": "oritech:nickel_dust",
+  "result": {
+    "count": 1,
+    "id": "oritech:nickel_ingot"
+  },
+  "type": "minecraft:smelting"
+}

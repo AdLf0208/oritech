@@ -1,0 +1,13 @@
+{
+  "ingredients": [
+    "#c:raw_materials/dyes/orange"
+  ],
+  "results": [
+    {
+      "count": 1,
+      "id": "minecraft:orange_dye"
+    }
+  ],
+  "time": 120,
+  "type": "oritech:grinder"
+}

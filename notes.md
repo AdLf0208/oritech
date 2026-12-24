@@ -7841,3 +7841,4378 @@ on the remaining machines (deviation 2), the hunter-mode cycle
 (`blocked(no-bonemeal-validity-query)`), the splicer GUI button
 (slice 23 deviation 1) and the bio/fuel generator fallback stand
 unchanged.
+
+## Slice 33 — extender traversal on the lava generator and laser arm (0.2.41, SDK 7ec3f5b)
+
+**The family:** slice 32 deviation 1's remainder — the last two
+base-slot scans, laser arm last. Both machines land in this slice:
+the gate finds the laser counters reachable over the extended scan
+(no `blocked(<symbol>)` for either machine). Pin
+`7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins `e59da909…`, class
+`content`, tier `deep`, delivered in the **machines** shape. Version
+0.2.40 → **0.2.41**. No new content blocks; `carry_content.py --check`
+→ 543 files, 0 differ. Gate evidence:
+`ports/_shared/evidence/oritech/lavalaser-gate.log` (per-machine
+verdicts LANDABLE both, constants re-derived).
+
+### Constants derivation (re-derived per machine at the gate)
+
+- Lava generator (100 mB lava, recipe time 120): through-extender
+  Speed on the slot0 extender's east neighbour (22,100,8) gathers
+  AJ's tally → `generator_burn_ticks(120, 2/3, 1.2)` = 66,
+  `generator_output(64, 2/3, 1.2)` = 115 → **7,590 FE**; alone
+  neutral → **120 × 64 = 7,680 FE** (Y). Tank 100 → 0 mB at load.
+- Laser arm (stone, hardness 1.5): through-extender Speed on the
+  slot extender's north neighbour (45,100,19) gathers LI's tally →
+  firing `laser_firing_energy` = 192 FE, stone needs
+  `laser_block_break_energy(1.5, 1.2)` = 1504 progress; prime is
+  computed from the parsed carried progress
+  (`ceil((1504-p)/192) × 192` — 8 firings / 1,536 FE for every carry
+  the rig can hold). Alone: 128 FE a firing, need 1254, prime
+  likewise computed (LF figures at p=0: 10 firings / 1,280 FE).
+  Spend-to-zero + stone mined + slot0 +1 is the exact assertion.
+
+### Upstream semantics (clone v1.2.13 `4069b6d`, gate log cited)
+
+| Fact | Upstream file | This port |
+|---|---|---|
+| lava extends FluidMultiblockGeneratorBlockEntity; slots (1,0,0), (1,1,0); core (0,1,0); no quality/addon-stat override | `LavaGeneratorEntity.java:22,67-80` | `lava_scan` at saved quality |
+| laser implements MachineAddonController; counters per result entry, combi replaces all four | `LaserArmBlockEntity.java:82-83,470-502` | `laser_gathered` + entry counts in `fire_lasers` |
+| laser slot (-1,0,0); quality = assembly field (core average) | `LaserArmBlockEntity.java:636-638,702-706` | `laser_scan` at saved quality |
+| shared scan: budget, neighbour queue, combi stop | `MachineAddonController.java:108-212,344-351` | shared `extended_scan` BFS |
+
+### What was added
+
+- `src/runtime.rs`: `lava_scan`, `laser_scan` (the shared BFS at
+  each machine's bases) + derivation tests (lava 66/7,590 vs
+  120/7,680; laser LI figures 192/1504 through the extender +
+  silk counter over entries).
+- `src/support.rs`: `lava_entries`/`lava_gathered` in
+  `tick_lava_generator` and the lava readout;
+  `laser_entries`/`laser_gathered` in `tick_laser_arm`,
+  `fire_lasers` (tally, hunter count, counters, combi tally read at
+  the combi ENTRY position via `combi_data_at_pos`) and the laser
+  readout (names from entries; redstone field keeps the
+  disabled-or-fitted-control rule over the fitted slot, the gate
+  itself unchanged). `addon_count`/`hunter_addons` now read entry-id
+  slices; `AddonView::of_laser` retired into `of_connected` (same
+  field semantics, tests migrated).
+- `tools/e2e.sh`: phases **PD1** (lava Speed east of slot0 extender
+  → exactly 66 ticks / 7,590 FE, tank emptied), **PD2** (lava
+  extender-alone → exactly 120 / 7,680; tank primed 40 + 60 mB
+  against the identical-reply poll), **PD3** (laser Speed north of
+  slot extender → mined at 192 FE/firing, prime computed from
+  parsed carried progress, spent exactly), **PD4** (laser
+  extender-alone → mined at plain 128 FE/firing, prime likewise
+  computed).
+
+### Deviations (slice 33)
+
+1. **Slice 27 deviation 1 is closed.** Traversal now covers every
+   machine with a base-slot scan (pulverizer, assembler, centrifuge,
+   foundry, furnace, chiller, lava generator, laser arm); the
+   splicer's one-level link (slice 23 deviation 2) still stands on
+   its own tick.
+2. **Redstone gates stay fitted-slot everywhere they were**
+   (slices 28–29 deviations stand for assembler-extended,
+   centrifuge, foundry, furnace, chiller, lava and laser): an
+   extender-offered Control Unit gates only on the pulverizer
+   (slice 28) and assembler base slots (slice 29) — on the laser
+   arm the readout field still follows the fitted slot + direct
+   signal, never the extended entries.
+3. Standing: `ADDON_USED` skip (slice 27 dev 3), pull-vs-push stale
+   controller (slice 28 dev 3), `layeredExtenders` unmodelled,
+   fluid combi tally through an extender unread (slice 31 dev 2 —
+   the laser combi entry tally IS read at its entry position here,
+   by the `combi_data_at_pos` route), comparator modes
+   `blocked(no-addon-mode-control)`.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (LANDABLE both; laser counters reachable — no blocked part) | cited in gate log | `lavalaser-gate.log` |
+| red: 2 new derivation tests (`todo!()` stubs) | **277 passed; 2 failed** | `lavalaser-test-red.log` |
+| green | **279 passed**, 0 failed | `lavalaser-test-green.log`, `lavalaser-test-green2.log`, `lavalaser-test-green3.log` (after fmt/lint fixes) |
+| fmt + clippy (`-D warnings`) | exit 0 (rewraps applied locally from the diffs; one borrow-deref lint fixed) | `lavalaser-lint.log`, `lavalaser-lint2.log`, `lavalaser-lint3.log` |
+| carry `--check` | 543 files, 0 differ | `lavalaser-carry-check.log` |
+| package ×2 (0.2.40 → 0.2.41) | byte-identical **515,997 B**, sha256 `ab0c2365…`, 553 entries | `lavalaser-package1.log`, `lavalaser-package2.log` |
+| check + fits | **forwarded** pair exit 0, `7ec3f5b made for` (full pin), `PAIR_EXIT:0` | `lavalaser-check-forwarded.log` |
+| verify-sdk-package | exit 0, 553 entries, tree matches | `lavalaser-verify.log` |
+| launcher forwarded attempt | EXIT:0 (remote nightly now ensured far-side) | `lavalaser-launcher-forwarded.log` |
+| launcher build (0.2.41, **released 0.2.110 primary**) | `native-7ec3f5b-92e3cab5f588`, oritech 0.2.41 | `lavalaser-launcher-build.log` |
+| e2e default (**hosted**, run 49619231073 on `test/github-actions-oritech`, released launcher 0.2.110; attempts: run1 timeout at LS, run2 PD3 aim look, run3 PD3 aim look, run4 PD4 SLOT0 assert — PD4 aim since removed in favour of the persisted PD3 target, run5–6 PD4 stone look, all kept) | **PASS + EXIT:0** (whole scenario incl. PD1–PD4; NB/MA/LZ/LY/LX/LW/LT/LU/LS/LR green in the same run) | `e2e-lavalaser-default.log` (hosted attempt records `lavalaser-e2e-forwarded{,2,3,4,5,6}.log` are the LOCAL attempts 1–3 + timeouts; hosted logs mirrored from run 49619231073 artifacts) |
+| e2e `SELFTEST_REDSTONE_ASSEMBLER=1` | **FAIL + EXIT:1** — `ENERGY is '10000', expected '9872'` at LZ4 in the same hosted run (inverted leg in-workflow) | `e2e-lavalaser-selftest.log` |
+
+### In-game verdicts (0.2.41 code, hosted run 49619231073, `e2e-lavalaser-default.log`)
+
+```
+== PD1: an extender in the lava slot offers its east neighbour ==
+  through the extender: 100 mB of lava burned in exactly 66 ticks at 115 FE for exactly 7590 FE, tank emptied at load (readout addons speed+extender), AJ's figures reached by traversal
+== PD2: the extender alone gathers neutral on the lava generator ==
+  extender alone: exactly 120 ticks at 64 FE for exactly 7680 FE (Y's plain figures)
+== PD3: an extender in the laser slot offers its north neighbour ==
+  through the extender: the north-neighbour Speed Addon fired at 192 FE (8 firings from carried progress 0, prime 1536 FE spent exactly, progress 32 carried), stone mined to cobblestone
+== PD4: the extender alone gathers neutral on the laser arm ==
+  extender alone: fired at the plain 128 FE (10 firings from carried progress 32, prime 1280 FE spent exactly, progress 58 carried), stone mined to cobblestone
+PASS: … EXIT:0
+```
+
+Hosted on the released launcher (native-7ec3f5b-92e3cab5f588's
+bytes — the same hash the local released build produced — logs
+mirrored from the run artifacts). No screenshots: the harness
+takes none (parsed assertions only under `--offscreen`), and no
+visual claim is made. Build artefacts deleted after recording
+(owner ruling): local export cache `~/.cache/horizon-e2e/7ec3f5b/
+oritech` (279M), native build `native-7ec3f5b-92e3cab5f588`
+(736M), GH scratch clone (6.2M) and downloaded log intermediates
+(~2.9M); the remote box was unreachable for its forwarded-attempt
+export (recorded in the slice report).
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| extender traversal, lava generator (Speed through extender) | tested | PD1: exactly 66 ticks / 7,590 FE, tank 100 → 0 mB, readout `speed+extender` |
+| extender-alone control (lava generator) | tested | PD2: exactly 120 ticks / 7,680 FE (Y figures) |
+| extender traversal, laser arm (Speed through extender) | tested | PD3: mined at 192 FE/firing, prime computed from parsed progress and spent exactly, stone → cobblestone, readout `speed+extender` |
+| extender-alone control (laser arm) | tested | PD4: mined at plain 128 FE/firing, prime likewise computed and spent exactly |
+| laser counters over extended entries (pure rule) | tested (unit) | `an_extender_in_the_laser_slot_offers_its_north_neighbour` (silk counts through the extender) |
+| traversal derivation rules (pure) | tested (unit) | above + `an_extender_in_the_lava_slot_offers_its_east_neighbour` |
+| extender traversal on remaining machines | — | complete: deviation 1 closed (all base-slot scans extended) |
+| redstone gate over extended scans (lava/laser/centrifuge/foundry/furnace/chiller) | not ported | deviation 2 |
+| splicer GUI button | not ported | slice 23 deviation 1 (stands) |
+| laser arm addons/redstone (19) … extender centrifuge+foundry (31), extender furnace+chiller (32) | tested (unchanged) | LA–LQ + LR + LS + LT + LU + LW + LX + LY + LZ + LZ2 + LZ3 + LZ4 + MA1-3 + NB1-6 + OC1-4 green in the same run |
+| hunter modes `HOSTILE_NEUTRAL`/`ALL`, designator cycle | `blocked(no-hunter-mode-cycle)` | slice 20 deviation 3 stands |
+| crop filter, age-less bonemealables and modded crops | `blocked(no-bonemeal-validity-query)` | slice 21 deviation 6 stands |
+| player chestplate charging, creeper charging, hunter looting | not ported | slice 20 deviation 4 stands |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.41)
+
+> The last two base-slot scans now extend: on the lava generator a
+> Speed Addon east of the slot extender burns through it — 100 mB
+> of lava in exactly 66 ticks for exactly 7,590 FE against the
+> extender-alone plain 120 ticks and 7,680 FE — and on the laser
+> arm a Speed Addon north of the slot extender gathers through it,
+> firing at 192 FE against the plain 128 FE with the extender
+> alone, counters included. Package 515,997 B, sha256
+> `ab0c2365018ca2cd71911012fd35533b9748e41760955f1ae8ddac6bc1e5a335`.
+
+## Next slice
+
+**The redstone gate over the extended scan on the remaining
+machines — assembler extender-offered and multi-slot fitted gates
+first.** Gap lines: slice 33 deviation 2 and slice 29 deviation 1
+(the gate reads fitted slots on centrifuge, foundry, furnace,
+chiller, lava and laser, and base slots only on the assembler
+even with an extender fitted — an extender-offered Control Unit
+gates today only on the pulverizer, slice 28). It fits the tier
+because it is the same membership rule over the extended entries
+these slices now compute everywhere (`gate_connected` over scan
+entries, signal read at entry positions), surface first on the
+assembler (extender slot0 + powered Control Unit on its upper
+neighbour gates; combi-queued behind it does not — LZ3/LZ4's
+rig with the control moved one cell). The in-game assertion
+that would prove it: assembler extender slot0, powered Control
+Unit setblock on the extender's upper neighbour, motor grid
+primed 10,000 FE — held at recipe none / progress 0 for 60 ticks
+(readout `redstone+extender`), released to the plain gathered
+48 / 6,144 — with `SELFTEST_REDSTONE_EXTENDER_ASSEMBLER=1`
+failing EXIT:1. Gate first: whether upstream's `writeAddons`
+membership (cited slices 28–29) covers extender-offered controls
+on every machine shape the same way, and the laser arm's
+direct-signal gate composition over entries. Absent a part →
+`blocked(<symbol>)` per part; the splicer GUI button (slice 23
+deviation 1), the hunter-mode cycle
+(`blocked(no-hunter-mode-cycle)`), the age-less crop query
+(`blocked(no-bonemeal-validity-query)`) and the bio/fuel generator
+fallback stand unchanged.
+
+## Slice 34 — assembler extender-offered redstone gate, pinned (0.2.42, SDK 7ec3f5b)
+
+**Gate verdict (re-derived first, `assembler10-gate.log`):** the
+runtime behaviour this brief names already landed in slice 30 —
+MA3 proved it in game at 0.2.38 (extender slot0 + powered Control
+Unit on its upper neighbour held recipe none / exactly 10,000 FE;
+released plain 48 ticks / 6,144 FE) over the landed sites
+`assembler_entries` (`src/support.rs:760`), `redstone_gate_scanned`
+(`src/support.rs:1258`, `gate_connected` over extended entries +
+`has_neighbor_signal` at the CU entry position) and the
+`assembled && !disabled` tick gate (`src/support.rs:2585`). What
+did not exist: a pure derivation test pinning MA3's figures over
+`assembler_scan`, and a SELFTEST inversion reaching MA3 (the
+existing `SELFTEST_REDSTONE_ASSEMBLER` exits at LZ4). This slice
+adds exactly those two, minimal subset, assembler only. Pin
+`7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins `e59da909…`,
+class `content`, tier `deep`, delivered in the **machines** shape.
+Version 0.2.41 → **0.2.42** (verified unused on registry main at
+gate and bump: main head 0.2.40, PR #2391 0.2.41 still OPEN). No
+new content blocks; `carry_content.py --check` → 543 files, 0
+differ (unchanged tree).
+
+### Constants derivation (re-derived at the gate, by execution)
+
+Motor recipe `time: 48` (`data/oritech/recipe/assembler/motor.json:14`),
+assembler `energyPerTick` 128 (`OritechConfig.java:356,405`). Rig:
+assembler (36,100,20), 3 × machine_core_2 → quality 2 (core average,
+`MultiblockMachineController.java:175-176,232`; budget `(int)quality`+1,
+`MachineAddonController.java:112`). Extender in slot0 (36,100,19) queues
+its six neighbours (`:190-195`, `getNeighbors :344-352`); the powered
+Control Unit on the upper neighbour (36,101,19) is in the scan result
+(`writeAddons :273-288` writes the controller for every result entry),
+and its power is read at its own cell (`RedstoneAddonBlock.java:54-62`
+`hasNeighborSignal(pos)` → `RedstoneAddonBlockEntity.java:96-103`).
+Held: a disabled tick does no work, so the harness prime
+`REDSTONE_PRIMED=10000` (`tools/e2e.sh:261`, a rig choice) stays exactly
+10,000 FE, progress 0, recipe none. Released (signal removed, CU and
+extender neutral as fitted): `processing_ticks(48, 1.0)` = 48,
+`energy_usage(128, 1, 1.0, 1.0)` = 128 → **6,144 FE**, buffer
+10,000 − 6,144 = 3,856. Inversion expectation (one tick spent):
+10,000 − 128 = 9,872.
+
+### What was added
+
+- `src/runtime.rs`: `an_extender_offered_control_unit_gates_the_assembler`
+  — scan `[extender, redstone]` over the assembler's three bases at
+  quality 2, `gate_connected` true, powered disables, unpowered does
+  not (released edge), neutral gather → 48 ticks / 128 FE / 6,144 FE.
+  The behaviour pre-existed (slice 30), so the test passed on first
+  run; no runtime rule changed. 279-test baseline intact, PD legs
+  unchanged: **280 passed**.
+- `tools/e2e.sh`: `SELFTEST_REDSTONE_EXTENDER_ASSEMBLER=1` inversion at
+  MA3 (expects 9,872 FE spent) + header entry. Default leg unchanged.
+- Test-branch-only adaptations (recorded, never on main): hosted
+  `CLONE=${CLONE:-$PWD}` (run 49647724217 died on the script-path
+  `../../..` overshoot in repo-root layout: `parse_info.py` not found);
+  MA3 inversion env in the selftest step; e2e step `timeout 2400` →
+  `6000` (run 49651667414 was killed at exactly 40m01s mid-LT by the
+  inner timeout; job limit 120m stands).
+
+### Deviations (slice 34)
+
+1. **No behaviour change.** The gate over the extended assembler scan
+   landed in slice 30 (MA3, 0.2.38); this slice's product change is
+   the pure pin + the MA3-reaching inversion. Whether that warrants
+   the 0.2.42 publication is the orchestrator's call under the
+   evidence-only ruling; the package bytes are recorded below either
+   way.
+2. **Redstone gates on centrifuge, foundry, furnace, chiller, lava
+   and laser stay fitted-slot** (slice 33 deviation 2 stands there):
+   an extender-offered Control Unit gates only on the pulverizer
+   (slice 28), and on the assembler through its extended scan
+   (slice 30, pinned here).
+3. Standing: `ADDON_USED` skip (slice 27 dev 3), pull-vs-push stale
+   controller (slice 28 dev 3), `layeredExtenders` unmodelled,
+   fluid combi tally through an extender unread (slice 31 dev 2),
+   comparator modes `blocked(no-addon-mode-control)`.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (LANDABLE as pin+inversion; constants re-derived; landed sites cited) | cited in gate log | `assembler10-gate.log` |
+| hosted attempt 1 (run 49647724217) | ladder green (280 passed); e2e **FAIL EXIT:1** — hosted CLONE overshoot, `parse_info.py` not found at first generator read (harness adaptation, not port code) | `assembler10-e2e-attempt1.log` |
+| hosted attempt 2 (run 49651667414) | ladder green; default e2e killed mid-LT at exactly 40m01s by inner `timeout 2400` (hosted timing; through-LT phases incl. MA3-time LZ legs green up to the kill) | `assembler10-e2e-attempt2.txt` |
+| hosted attempt 3 (run 49661266192, **released 0.2.110 primary**, ROUTE_DECISION backend=github kind=full) | ladder green; default **PASS + EXIT:0** (whole scenario incl. MA3, PD, NB, LZ–LR green same run); inverted `SELFTEST_REDSTONE_EXTENDER_ASSEMBLER=1` **FAIL + EXIT:1** in-workflow | `e2e-assembler10-default.log`, `e2e-assembler10-selftest.log` |
+| unit | **280 passed**, 0 failed (279 baseline + 1 new pin) | `assembler10-unit.log` |
+| fmt + clippy (`-D warnings`) | EXIT:0 / EXIT:0 | `assembler10-fmt.log`, `assembler10-clippy.log` |
+| package ×2 (0.2.41 → 0.2.42) | byte-identical **516,311 B**, sha256 `eba2f75f…`, 553 entries, no `Cargo.lock` packed | local build logs in slice report |
+| check + fits | exit 0, `7ec3f5b made for` | slice report |
+
+### In-game verdicts (0.2.42 code, hosted run 49661266192)
+
+```
+== MA3: a powered Control Unit on the extender's neighbour gates the assembler ==
+  through the extender, powered: progress 0 recipe none after 60 ticks, buffer still 10000 FE, in0 oritech:nickel_ingot x1, addons redstone+extender, redstone disabled
+  signal removed: the same grid finished in exactly 48 ticks for exactly 6144 FE, buffer 3856 (extender and control neutral as fitted)
+PASS: … EXIT:0
+```
+```
+SELFTEST_REDSTONE_EXTENDER_ASSEMBLER: expecting the extender-offered gated assembler to have spent one tick (this must fail)
+FAIL: ENERGY is '10000', expected '9872'
+EXIT:1
+```
+
+Hosted on the released launcher (identical-hash precedent, slice
+33). No screenshots: the harness captures no frames hosted (mirror:
+`no e2e-shots artifact … harness captured no frames`) and the run is
+`--offscreen` parsed assertions, as every slice here; no visual
+claim is made. Build artefacts deleted after recording (owner
+ruling): test-branch clone `/tmp/opencode/oritech-testbranch` and
+`/tmp/opencode/oritech-pkg1.hmod`; no local export cache
+(`~/.cache/horizon-e2e/7ec3f5b/oritech` absent) and no native build
+dir existed locally; the gh-slice prepare clone was removed on exit
+by the tool.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| redstone gate over extended scan, assembler (extender-offered CU) | tested + pinned | MA3 green in run 49661266192 (held recipe none / 10,000 FE; released 48 / 6,144 → 3,856); pure pin `an_extender_offered_control_unit_gates_the_assembler`; inversion `SELFTEST_REDSTONE_EXTENDER_ASSEMBLER=1` FAIL `ENERGY is '10000', expected '9872'` EXIT:1 |
+| extender traversal lava/laser (33), furnace/chiller (32), centrifuge/foundry (31), assembler (30), pulverizer (27) | tested (unchanged) | PD1–PD4, OC1–OC4, NB1–NB6, MA1–MA2, LY green in the same run |
+| redstone gate over extended scans (centrifuge/foundry/furnace/chiller/lava/laser) | not ported | deviation 2 |
+| splicer GUI button | not ported | slice 23 deviation 1 (stands) |
+| hunter modes `HOSTILE_NEUTRAL`/`ALL`, designator cycle | `blocked(no-hunter-mode-cycle)` | slice 20 deviation 3 stands |
+| crop filter, age-less bonemealables and modded crops | `blocked(no-bonemeal-validity-query)` | slice 21 deviation 6 stands |
+| player chestplate charging, creeper charging, hunter looting | not ported | slice 20 deviation 4 stands |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.42)
+
+> The assembler's extender-offered redstone gate is pinned end to
+> end: an Extender in slot 0 with a powered Control Unit on its
+> upper neighbour holds the craft at recipe none with exactly
+> 10,000 FE untouched (released: two motors in exactly 48 ticks
+> for exactly 6,144 FE), now covered by a pure derivation test and
+> a dedicated fail-capable inversion (`ENERGY is '10000', expected
+> '9872'`). No behaviour change from 0.2.41 — the gate itself
+> landed with the assembler traversal in 0.2.38. Package 516,311 B,
+> sha256 `eba2f75f6116c5e717e76a18eb79d7e05385299fa9299153d241e161096d77f9`.
+
+## Next slice
+
+**The redstone gate over the extended scan on the centrifuge —
+first of the remaining fitted-slot gates.** Gap line: slice 34
+deviation 2 (extended-scan gates remain fitted-only on centrifuge,
+foundry, furnace, chiller, lava and laser; the centrifuge already
+reads its extended entries for tally and fluid switch since slice
+31, so only its gate membership is fitted). It fits the tier
+because it is the assembler's slice-30/34 composition over two
+bases at saved assembly quality: extender in slot0, powered
+Control Unit on its upper neighbour, signal read at the CU cell.
+The in-game assertion that would prove it: centrifuge carbon rig
+primed exactly 10,000 FE — held at recipe none / progress 0 for 60
+ticks (readout `redstone+extender`), released to the plain 50
+ticks / 3,200 FE — with `SELFTEST_REDSTONE_EXTENDER_CENTRIFUGE=1`
+failing EXIT:1 naming the observed FE. Gate first: whether the
+centrifuge's gate today reads fitted slots only, the fluid-switch
+composition over the extended queue with a CU present, and the
+neighbour cell of slot0 no base slot names. Absent a part →
+`blocked(<symbol>)` per part; the remaining fitted gates (foundry,
+furnace, chiller, lava, laser), the splicer GUI button (slice 23
+deviation 1), the hunter-mode cycle
+(`blocked(no-hunter-mode-cycle)`), the age-less crop query
+(`blocked(no-bonemeal-validity-query)`) and the bio/fuel generator
+fallback stand unchanged.
+
+## Slice 35 — the redstone gate over the extended scan on the centrifuge (0.2.43, SDK 7ec3f5b)
+
+**Gate verdict (re-derived first, `centrifuge10-gate.log`):** the
+centrifuge's gate read fitted slots only — `tick_centrifuge`
+(`src/support.rs:2676` before) called `redstone_gate` over
+`addon_slots` (`src/support.rs:1223`), while its tally and fluid
+switch already read the extended entries (slice 31). Landable as the
+assembler's composition (slices 30/34): gate over the same entries
+the tick already computes, signal read at each redstone entry's own
+cell, membership `gate_connected` over the entry ids. Pin
+`7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins `e59da909…`,
+class `content`, tier `deep`, delivered in the **machines** shape — no recut (manifest already at pin). Version 0.2.42 → **0.2.43**
+(verified unused on registry main at gate and bump: main head
+0.2.42 published 2026-12-16, owners `["AdLf0208"]`, PR #2430 MERGED).
+Licence CC0-1.0 rank 0 (`licence-gate` exit 0; `dispatch-gate` OURS/Update).
+No new content blocks; `carry_content.py` tree unchanged.
+
+### What was added
+
+- `src/support.rs`: `redstone_gate_entries` — the scanned gate over an
+  explicit entries list (`gate_connected` over the ids, signal at each
+  redstone entry's cell); `redstone_gate_scanned` (assembler) now
+  delegates to it. `tick_centrifuge` computes its extended entries
+  before the gate and gates over them; the fluid switch reads the
+  same entries and its work stays inside `assembled && !disabled`, so
+  a powered control unit holds both tables and spends no fluid.
+- `src/support.rs` (readout, found by the first hosted NB7 attempt):
+  the centrifuge line passed fitted-slot membership
+  (`found.contains REDSTONE_ADDON`) as `redstone_connected`, so an
+  extender-offered control unit was named in `addons` but the
+  `redstone disabled` field was suppressed. It now passes
+  `gate_connected(&entry_ids)`, the assembler's rule.
+- `src/runtime.rs`: `an_extender_offered_control_unit_gates_the_centrifuge`
+  — scan `[extender, redstone]` over the centrifuge's two bases at
+  quality 2, `gate_connected` true, powered disables, unpowered does
+  not, the control unit does not switch the fluid table, neutral
+  gather → 50 ticks / 64 FE / 3,200 FE. The pure composition
+  pre-existed; the glue membership is new. **281 passed** (280 baseline + 1).
+- `tools/e2e.sh`: phase **NB7** (after NB2, on the NB1 rig) + header entry.
+- Test-branch-only adaptations (recorded, never on main; the slice-34 set):
+  hosted `CLONE=${CLONE:-$PWD}`; e2e step `timeout 2400` → `6000`;
+  selftest step env `SELFTEST_REDSTONE_EXTENDER_CENTRIFUGE=1`.
+
+### Constants derivation (re-derived at the gate)
+
+Carbon recipe `time: 50`, centrifuge `energyPerTick` 64
+(`CENTRIFUGE_ENERGY_PER_TICK`), rig: centrifuge (16,100,10), tier-2
+core above → quality 2, extender slot0 (16,100,9) `[0,0,-1]`, Control
+Unit on its upper neighbour (16,101,9), signal at (16,102,9). Held:
+the `REDSTONE_PRIMED=10000` prime stays exactly 10,000 FE, progress 0,
+recipe none. Released: plain 50 ticks × 64 = **3,200 FE**, buffer
+6,800. Inversion expectation: 10,000 − 64 = 9,936.
+
+### Deviations (slice 35)
+
+1. **Slice 34 deviation 2 is closed for the centrifuge.** Extended-scan
+   gates now cover pulverizer (28), assembler (30/34) and centrifuge
+   (35). Foundry, furnace, chiller, lava and laser remain fitted-slot.
+2. **The foundry readout carries the same fitted-membership shape**
+   the centrifuge readout had (`src/support.rs` FOUNDRY arm) — left
+   for the foundry slice, whose gate and readout move together.
+3. Route: `gh-slice.sh route` printed `ROUTE_DECISION backend=circle
+   kind=full` (spend-Circle-first); Circle dispatch failed HTTP 403
+   (project unregistered), recorded, and the same prepared branch ran
+   on `--backend github`.
+4. Standing: `ADDON_USED` skip (slice 27 dev 3), pull-vs-push stale
+   controller (slice 28 dev 3), `layeredExtenders` unmodelled,
+   fluid combi tally through an extender unread (slice 31 dev 2),
+   comparator modes `blocked(no-addon-mode-control)`.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (LANDABLE; fitted gate, fluid composition, neighbour cell cited) | cited in gate log | `centrifuge10-gate.log` |
+| hosted attempt 1 (run 49688215689, ROUTE circle→403, GH override) | ladder green (281 passed); e2e **FAIL EXIT:1** at phase A — hosted CLONE overshoot (slice-34 adaptation not in template) | `run-49688215689/e2e-human.log` (probe mirror) |
+| hosted attempt 2 (run 49689034042, adapted head 560cfd7) | e2e reached NB7, **FAIL** `REDSTONE is '', expected 'disabled'` — readout fitted-membership defect above, fixed here | `run-49689034042/e2e-human.log` (probe mirror) |
+| hosted attempt 3 (run 49697239491, head 83bd231, **released 0.2.110 primary**) | ladder green; default **PASS + EXIT:0** (whole scenario incl. NB7, NB1–NB6, MA3, LZ–LR green same run); inverted `SELFTEST_REDSTONE_EXTENDER_CENTRIFUGE=1` **FAIL + EXIT:1** in-workflow | `e2e-centrifuge10-default.log`, `e2e-centrifuge10-selftest.log` |
+| unit | **281 passed**, 0 failed (280 baseline + 1 new pin) | `centrifuge10-unit.log` |
+| fmt + clippy (`-D warnings`) | EXIT:0 / EXIT:0 | `centrifuge10-fmt.log`, `centrifuge10-clippy.log` |
+| package ×2 (0.2.43) | byte-identical **516,777 B**, sha256 `710ccbb9…`, 553 entries, no `Cargo.lock` packed | `package1.log`, `package2.log` (evidence/oritech) |
+| check + fits | exit 0, `7ec3f5b made for` | `check-fits.log` (evidence/oritech) |
+
+### In-game verdicts (0.2.43 code, hosted run 49697239491)
+
+```
+== NB7: a powered Control Unit on the extender's neighbour gates the centrifuge ==
+  through the extender, powered: progress 0 recipe none after 60 ticks, buffer still 10000 FE, input oritech:coal_dust x1, addons redstone+extender, redstone disabled
+  signal removed: the same coal dust finished in exactly 50 ticks for exactly 3200 FE, buffer 6800 (extender and control neutral as fitted)
+PASS: … EXIT:0
+```
+```
+SELFTEST_REDSTONE_EXTENDER_CENTRIFUGE: expecting the extender-offered gated centrifuge to have spent one tick (this must fail)
+FAIL: ENERGY is '10000', expected '9936'
+EXIT:1
+```
+
+Hosted on the released launcher. No screenshots: the harness captured
+no frames hosted (mirror: `no e2e-shots artifact … harness captured
+no frames`) and the run is `--offscreen` parsed assertions, as every
+slice here; no visual claim is made. Build artefacts deleted after
+recording (owner ruling): test-branch clone
+`/tmp/opencode/oritech-testbranch` and `/tmp/opencode/oritech-pkg1.hmod`;
+no local export cache (`~/.cache/horizon-e2e/7ec3f5b/oritech` absent)
+and no native build dir existed locally.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| redstone gate over extended scan, centrifuge (extender-offered CU) | tested + pinned | NB7 green in run 49697239491 (held recipe none / 10,000 FE; released 50 / 3,200 → 6,800); pure pin `an_extender_offered_control_unit_gates_the_centrifuge`; inversion `SELFTEST_REDSTONE_EXTENDER_CENTRIFUGE=1` FAIL `ENERGY is '10000', expected '9936'` EXIT:1 |
+| centrifuge readout redstone field over extended membership | tested | NB7 `redstone disabled`/`enabled` parsed in the same run |
+| extender traversal centrifuge/foundry (31), furnace/chiller (32), lava/laser (33), assembler (30), pulverizer (27) | tested (unchanged) | NB1–NB6, OC, PD, MA green in the same run |
+| redstone gate over extended scans (foundry, furnace, chiller, lava, laser) | not ported | deviation 1 |
+| splicer GUI button | not ported | slice 23 deviation 1 (stands) |
+| hunter modes `HOSTILE_NEUTRAL`/`ALL`, designator cycle | `blocked(no-hunter-mode-cycle)` | slice 20 deviation 3 stands |
+| crop filter, age-less bonemealables and modded crops | `blocked(no-bonemeal-validity-query)` | slice 21 deviation 6 stands |
+| player chestplate charging, creeper charging, hunter looting | not ported | slice 20 deviation 4 stands |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.43)
+
+> The centrifuge's redstone gate now reads its extended scan: an
+> Extender in slot 0 with a powered Control Unit on its upper
+> neighbour holds a carbon craft at recipe none with exactly
+> 10,000 FE untouched (released: one coal dust in exactly 50 ticks
+> for exactly 3,200 FE), and the readout's redstone field follows the
+> same membership. Covered by a pure derivation test and a dedicated
+> fail-capable inversion (`ENERGY is '10000', expected '9936'`).
+> Package 516,777 B, sha256 `710ccbb95b24459258c50f90e31c2bb63fb98b571f36abc9a98c3b58802e1f6c`.
+
+## Next slice
+
+**The redstone gate over the extended scan on the foundry — next of
+the remaining fitted-slot gates.** Gap line: slice 35 deviation 1
+(extended-scan gates remain fitted-only on foundry, furnace, chiller,
+lava and laser; the foundry already reads its extended entries for
+tally since slice 31, so only its gate membership — and its readout's
+`redstone_connected`, deviation 2 — is fitted). It fits the tier
+because it is the centrifuge/assembler composition over two bases at
+saved assembly quality: extender in slot0, powered Control Unit on
+its upper neighbour, signal read at the CU cell. The in-game assertion
+that would prove it: foundry steel rig primed exactly 10,000 FE —
+held at recipe none / progress 0 for 60 ticks (readout
+`redstone+extender`, `redstone disabled`), released to the plain
+26 ticks / 3,328 FE — with `SELFTEST_REDSTONE_EXTENDER_FOUNDRY=1`
+failing EXIT:1 naming the observed FE. Gate first: whether the
+foundry's gate today reads fitted slots only, its readout's
+`redstone_connected` source, and the neighbour cell of slot0
+(4,101,13) no base slot names. Absent a part →
+`blocked(<symbol>)` per part; the remaining fitted gates (furnace,
+chiller, lava, laser), the splicer GUI button (slice 23 deviation 1),
+the hunter-mode cycle (`blocked(no-hunter-mode-cycle)`), the age-less
+crop query (`blocked(no-bonemeal-validity-query)`) and the bio/fuel
+generator fallback stand unchanged.
+
+## Slice 36 — the redstone gate over the extended scan on the foundry (0.2.44, SDK 7ec3f5b)
+
+**Gate verdict (re-derived first, `foundry10-gate.log`):** the
+foundry's gate read fitted slots only — `tick_foundry`
+(`src/support.rs:3691` before) called `redstone_gate` over
+`addon_slots` (`[[0,0,-1],[0,0,2]]`, `src/runtime.rs:1342`), while its
+tally already read the extended entries (slice 31). Its readout
+carried the centrifuge's slice-35 defect: `redstone_connected` was
+fitted-slot membership (`found.contains`, `src/support.rs:5889`
+before) while names used the extended entries. Both move to the
+scanned membership here, the centrifuge's slice-35 composition over
+the foundry's two bases. Pin
+`7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins `e59da909…`,
+class `content`, tier `deep`, **machines** shape — no recut (manifest
+already at pin). Version 0.2.43 → **0.2.44** (verified unused: registry
+main head 0.2.42, PR #2485 for 0.2.43 still OPEN at gate and bump).
+Licence CC0-1.0 rank 0 (`licence-gate`/`dispatch-gate` exit 0, OURS/Update).
+No new content blocks.
+
+### Constants derivation (re-derived at the gate)
+
+Steel recipe `time: 26` (`data/oritech/recipe/foundry/alloy/steel.json`),
+foundry `energyPerTick` 128 (`FOUNDRY_ENERGY_PER_TICK`,
+`src/runtime.rs:2099`). Rig: foundry (4,100,14) assembled by three
+tier-2 cores → quality 2 (NB5 rig), extender slot0 (4,100,13),
+powered Control Unit on its upper neighbour (4,101,13) — a cell no
+base slot names — signal at (4,102,13), read at the CU cell
+(`RedstoneAddonBlock.java:54-62`). Held: the `REDSTONE_PRIMED=10000`
+prime stays exactly 10,000 FE, progress 0, recipe none, both inputs
+kept. Released: plain `processing_ticks(26, 1.0)` = 26 × 128 =
+**3,328 FE**, buffer 6,672. Inversion expectation: 10,000 − 128 = 9,872.
+
+### What was added
+
+- `src/support.rs`: `tick_foundry` computes `foundry_entries` at the
+  saved assembly quality before the gate and gates over them via
+  `redstone_gate_entries` (slice 35's helper); work stays inside
+  `assembled && !disabled`. The FOUNDRY readout now passes
+  `gate_connected(&entry_ids)` as `redstone_connected`.
+- `src/runtime.rs`: `an_extender_offered_control_unit_gates_the_foundry`
+  — scan `[extender, redstone]` over the foundry's two bases at
+  quality 2, `gate_connected` true, powered disables, unpowered does
+  not, neutral gather → 26 ticks / 128 FE / 3,328 FE. The pure
+  composition pre-existed (slice 31 scan + `gate_connected`); the glue
+  membership is new, so the test passed on first run and NB8 is the
+  fail-capable leg against the old glue. **282 passed** (281 baseline + 1).
+- `tools/e2e.sh`: phase **NB8** (after NB6, on the NB5 rig) + header entry.
+- Test-branch-only adaptations (recorded, never on main; slices 34/35 set):
+  hosted `CLONE=${CLONE:-$PWD}`; e2e step `timeout 2400` → `6000`;
+  selftest step env `SELFTEST_REDSTONE_EXTENDER_FOUNDRY=1`.
+
+### Deviations (slice 36)
+
+1. **Slice 35 deviation 1 is closed for the foundry** (its deviation 2
+   with it). Extended-scan gates now cover pulverizer (28), assembler
+   (30/34), centrifuge (35) and foundry (36). Furnace, chiller, lava
+   and laser remain fitted-slot.
+2. Route: `gh-slice.sh route` printed `ROUTE_DECISION backend=github
+   kind=full` (Circle token invalid/suspended → GH; ledger remaining
+   28,315/30,000).
+3. Standing: `ADDON_USED` skip (slice 27 dev 3), pull-vs-push stale
+   controller (slice 28 dev 3), `layeredExtenders` unmodelled,
+   fluid combi tally through an extender unread (slice 31 dev 2),
+   comparator modes `blocked(no-addon-mode-control)`.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (LANDABLE; fitted gate, readout source, neighbour cell, figures cited) | cited in gate log | `foundry10-gate.log` |
+| hosted (run 49714018137, head ec945bc, **released 0.2.110 primary**, ROUTE_DECISION backend=github kind=full) | ladder green; default **PASS + EXIT:0** (whole scenario incl. NB8, NB7, MA3 green same run); inverted `SELFTEST_REDSTONE_EXTENDER_FOUNDRY=1` **FAIL + EXIT:1** in-workflow, first adapted attempt | `e2e-foundry10-default.log`, `e2e-foundry10-selftest.log` |
+| unit | **282 passed**, 0 failed (281 baseline + 1 new pin) | `foundry10-unit.log` |
+| fmt + clippy (`-D warnings`) | EXIT:0 / EXIT:0 | `foundry10-fmt.log`, `foundry10-clippy.log` |
+| package ×2 (0.2.44) | byte-identical **517,036 B**, sha256 `bc0c7a88…`, 553 entries, no `Cargo.lock` packed | `package1.log`, `package2.log` (evidence/oritech) |
+| check + fits | exit 0, `7ec3f5b made for` | `check-fits.log` (evidence/oritech) |
+
+### In-game verdicts (0.2.44 code, hosted run 49714018137)
+
+```
+== NB8: a powered Control Unit on the extender's neighbour gates the foundry ==
+  through the extender, powered: progress 0 recipe none after 60 ticks, buffer still 10000 FE, in0 oritech:coal_dust x1, in1 minecraft:iron_ingot x1, addons redstone+extender, redstone disabled
+  signal removed: the same pair finished in exactly 26 ticks for exactly 3328 FE, buffer 6672 (extender and control neutral as fitted)
+PASS: … EXIT:0
+```
+```
+SELFTEST_REDSTONE_EXTENDER_FOUNDRY: expecting the extender-offered gated foundry to have spent one tick (this must fail)
+FAIL: ENERGY is '10000', expected '9872'
+EXIT:1
+```
+
+Hosted on the released launcher. No screenshots: the harness captured
+no frames hosted (mirror: `no e2e-shots artifact …`) and the run is
+`--offscreen` parsed assertions, as every slice here; no visual claim
+is made. Build artefacts deleted after recording (owner ruling):
+test-branch clone `/tmp/opencode/oritech-testbranch` and
+`/tmp/opencode/oritech-pkg1.hmod`; no local export cache
+(`~/.cache/horizon-e2e/7ec3f5b/oritech` absent) and no native build
+dir existed locally.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| redstone gate over extended scan, foundry (extender-offered CU) | tested + pinned | NB8 green in run 49714018137 (held recipe none / 10,000 FE, both inputs kept; released 26 / 3,328 → 6,672); pure pin `an_extender_offered_control_unit_gates_the_foundry`; inversion `SELFTEST_REDSTONE_EXTENDER_FOUNDRY=1` FAIL `ENERGY is '10000', expected '9872'` EXIT:1 |
+| foundry readout redstone field over extended membership | tested | NB8 `redstone disabled`/`enabled` parsed in the same run |
+| redstone gate over extended scan, centrifuge (35) / assembler (30, 34) + extender traversal NB1–NB6, OC, PD, MA | tested (unchanged) | NB7 and MA3 green in the same run |
+| redstone gate over extended scans (furnace, chiller, lava, laser) | not ported | deviation 1 |
+| splicer GUI button | not ported | slice 23 deviation 1 (stands) |
+| hunter modes `HOSTILE_NEUTRAL`/`ALL`, designator cycle | `blocked(no-hunter-mode-cycle)` | slice 20 deviation 3 stands |
+| crop filter, age-less bonemealables and modded crops | `blocked(no-bonemeal-validity-query)` | slice 21 deviation 6 stands |
+| player chestplate charging, creeper charging, hunter looting | not ported | slice 20 deviation 4 stands |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.44)
+
+> The foundry's redstone gate now reads its extended scan: an
+> Extender in slot 0 with a powered Control Unit on its upper
+> neighbour holds a steel alloy at recipe none with exactly
+> 10,000 FE untouched and both inputs kept (released: one coal dust
+> and one iron ingot in exactly 26 ticks for exactly 3,328 FE), and
+> the readout's redstone field follows the same membership. Covered
+> by a pure derivation test and a dedicated fail-capable inversion
+> (`ENERGY is '10000', expected '9872'`). Package 517,036 B,
+> sha256 `bc0c7a88a4a7ca0761bbe4e4f81a28837ef5ad3af85fae119aafde6267e1f647`.
+
+## Next slice
+
+**The redstone gate over the extended scan on the furnace — next of
+the remaining fitted-slot gates.** Gap line: slice 36 deviation 1
+(extended-scan gates remain fitted-only on furnace, chiller, lava and
+laser; the furnace already reads its extended entries for tally since
+slice 32, so only its gate membership — and its readout's
+`redstone_connected` — is fitted). It fits the tier because it is the
+centrifuge/foundry composition over the furnace's one below-controller
+base at saved assembly quality: extender in that slot, powered Control
+Unit on its east neighbour cell, signal read at the CU cell. The
+in-game assertion that would prove it: furnace smelting rig primed
+exactly 10,000 FE with an iron ore in — held at progress 0 with the
+buffer untouched for 60 ticks (readout `redstone+extender`,
+`redstone disabled`), released to the plain 100 ticks / 3,200 FE —
+with `SELFTEST_REDSTONE_EXTENDER_FURNACE=1` failing EXIT:1 naming the
+observed FE. Gate first: whether the furnace's gate today reads fitted
+slots only, its readout's `redstone_connected` source, and the east
+neighbour cell (9,99,0) of its slot (8,99,0). Absent a part →
+`blocked(<symbol>)` per part; the remaining fitted gates (chiller,
+lava, laser), the splicer GUI button (slice 23 deviation 1), the
+hunter-mode cycle (`blocked(no-hunter-mode-cycle)`), the age-less crop
+query (`blocked(no-bonemeal-validity-query)`) and the bio/fuel
+generator fallback stand unchanged.
+
+## Slice 37 — the redstone gate over the extended scan on the furnace (0.2.45, SDK 7ec3f5b)
+
+**Gate verdict (re-derived first, `ports/_shared/evidence/oritech-furnacegate/gate.log`):**
+the furnace's gate read fitted slots only — `tick_furnace`
+(`src/support.rs:2291` before) called `redstone_gate` over
+`addon_slots` (`[[0,-1,0]]`, `src/runtime.rs:1337`), while its tally
+already read the extended entries (slice 32). Its readout carried the same
+defect: `redstone_connected` was fitted-slot membership (`found.contains`,
+FURNACE arm `src/support.rs:5730` before) while names used the extended
+entries. Both move to the scanned membership here, the centrifuge (35) /
+foundry (36) composition over the furnace's one below-controller base. Pin
+`7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins `e59da909…`,
+class `content`, tier `deep`, **machines** shape — no recut (manifest
+already at pin). Version 0.2.44 → **0.2.45** (verified unused: registry
+main head 0.2.43 after PR #2485 merged, PR #2507 for 0.2.44 still OPEN at
+gate and bump). Licence CC0-1.0 rank 0 (`licence-gate`/`dispatch-gate`
+exit 0, OURS/Update). No new content blocks.
+
+### Constants derivation (re-derived at the gate)
+
+Vanilla `minecraft:iron_ingot_from_smelting_iron_ore` cooking time 200,
+`FURNACE_SPEED` 0.5 → `furnace_ticks(200)` = 100; `furnace_energy_usage`
+32 FE a tick (`src/runtime.rs:340-384`), so a plain ore smelt is exactly
+3,200 FE. Rig: furnace (8,100,0) assembled by one tier-4 core → quality 4
+(OC1 rig, `src/runtime.rs:8245`), extender at its slot (8,99,0) below the
+controller, powered Control Unit on its east neighbour (9,99,0) — a cell
+no base slot names — signal at (10,99,0), read at the CU cell
+(`RedstoneAddonBlock.java:54-62`). Held: the `REDSTONE_PRIMED=10000`
+prime stays exactly 10,000 FE, progress 0, recipe none, the ore kept.
+Released: plain 100 ticks = **3,200 FE**, buffer 6,800. Inversion
+expectation: 10,000 − 32 = 9,968.
+
+### What was added
+
+- `src/support.rs`: `tick_furnace` computes `furnace_entries` at the saved
+  assembly quality before the gate and gates over them via
+  `redstone_gate_entries` (slice 35's helper, slice 36 on the foundry);
+  work stays inside `assembled && !disabled`. The FURNACE readout now
+  passes `gate_connected(&entry_ids)` as `redstone_connected`.
+- `src/runtime.rs`: `an_extender_offered_control_unit_gates_the_furnace`
+  (`:8289`) — scan `[extender, redstone]` over the furnace's one base at
+  quality 4, `gate_connected` true, powered disables, unpowered does not,
+  neutral gather → 100 ticks / 32 FE / 3,200 FE. The pure composition
+  pre-existed (slice 32 scan + `gate_connected`); the glue membership is
+  new, so the test passed on first run and OC2b is the fail-capable leg
+  against the old glue. **283 passed** (282 baseline + 1).
+- `tools/e2e.sh`: phase **OC2b** (after OC2, on the OC1 rig) + header entry
+  and the `SELFTEST_REDSTONE_EXTENDER_FURNACE=1` inversion branch.
+- Test-branch-only adaptations (recorded, never on main; slices 34/35/36
+  set): hosted `CLONE=${CLONE:-$PWD}`; e2e step `timeout 2400` → `6000`;
+  selftest step env `SELFTEST_REDSTONE_EXTENDER_FURNACE=1`.
+
+### Deviations (slice 37)
+
+1. **Slice 36 deviation 1 is closed for the furnace.** Extended-scan gates
+   now cover pulverizer (28), assembler (30/34), centrifuge (35), foundry
+   (36) and furnace (37). Chiller, lava and laser remain fitted-slot.
+2. Route: `gh-slice.sh route` printed `ROUTE_DECISION backend=github
+   kind=full` (Circle token invalid/suspended → GH; ledger remaining
+   28,315/30,000).
+3. Standing: `ADDON_USED` skip (slice 27 dev 3), pull-vs-push stale
+   controller (slice 28 dev 3), `layeredExtenders` unmodelled, fluid combi
+   tally through an extender unread (slice 31 dev 2), comparator modes
+   `blocked(no-addon-mode-control)`.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (LANDABLE; fitted gate, readout source, neighbour cell, figures cited) | cited in gate log | `oritech-furnacegate/gate.log` |
+| hosted (run 49730468258, head 8df806c, **released 0.2.110 primary**, ROUTE_DECISION backend=github kind=full) | ladder green; default **PASS + EXIT:0** (whole scenario incl. NB8, NB7, MA3 green same run); inverted `SELFTEST_REDSTONE_EXTENDER_FURNACE=1` **FAIL + EXIT:1** in-workflow | mirror `github-actions-probes/oritech/run-49730468258/` (`e2e-human.log`, `e2e-selftest.log`) |
+| unit | **283 passed**, 0 failed (282 baseline + 1 new pin) | `unit.log` |
+| fmt + clippy (`-D warnings`) | EXIT:0 / EXIT:0 (0 warnings) | `fmt.log`, `clippy.log` |
+| package ×2 (0.2.45) | byte-identical **517,307 B**, sha256 `33d11e74…`, 553 entries, no `Cargo.lock` packed | `furnace10-package1.log`, `furnace10-package2.log` (evidence/oritech) |
+| check + fits | exit 0, `7ec3f5b made for` | `furnace10-check-fits.log` (evidence/oritech) |
+
+### In-game verdicts (0.2.45 code, hosted run 49730468258)
+
+```
+== NB8: a powered Control Unit on the extender's neighbour gates the foundry ==
+  through the extender, powered: progress 0 recipe none after 60 ticks, buffer still 10000 FE, in0 oritech:coal_dust x1, in1 minecraft:iron_ingot x1, addons redstone+extender, redstone disabled
+  signal removed: the same pair finished in exactly 26 ticks for exactly 3328 FE, buffer 6672 (extender and control neutral as fitted)
+== OC2b: a powered Control Unit on the extender's east neighbour gates the furnace ==
+  through the extender, powered: progress 0 recipe none after 60 ticks, buffer still 10000 FE, input minecraft:iron_ore x1, addons redstone+extender, redstone disabled
+  signal removed: the same ore smelted in exactly 100 ticks for exactly 3200 FE, buffer 6800 (extender and control neutral as fitted)
+PASS: … EXIT:0
+```
+```
+SELFTEST_REDSTONE_EXTENDER_FURNACE: expecting the extender-offered gated furnace to have spent one tick (this must fail)
+FAIL: ENERGY is '10000', expected '9968'
+EXIT:1
+```
+
+Hosted on the released launcher. No screenshots: no `e2e-shots` artifact in
+the mirror and the run is `--offscreen` parsed assertions, as every slice
+here; no visual claim is made. Build artefacts deleted after recording
+(owner ruling): `target/horizon-mod` (packed 0.2.45 copy) and
+`/tmp/opencode/oritech-pkg1.hmod`; the delivered `oritech.hmod` stays.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| redstone gate over extended scan, furnace (extender-offered CU) | tested + pinned | OC2b green in run 49730468258 (held recipe none / 10,000 FE, ore kept; released 100 / 3,200 → 6,800); pure pin `an_extender_offered_control_unit_gates_the_furnace`; inversion `SELFTEST_REDSTONE_EXTENDER_FURNACE=1` FAIL `ENERGY is '10000', expected '9968'` EXIT:1 |
+| furnace readout redstone field over extended membership | tested | OC2b `redstone disabled`/`enabled` parsed in the same run |
+| redstone gate over extended scan, foundry (36) / centrifuge (35) / assembler (30, 34) + extender traversal NB1–NB6, OC, PD, MA | tested (unchanged) | NB8, NB7 and MA3 green in the same run |
+| redstone gate over extended scans (chiller, lava, laser) | not ported | deviation 1 |
+| splicer GUI button | not ported | slice 23 deviation 1 (stands) |
+| hunter modes `HOSTILE_NEUTRAL`/`ALL`, designator cycle | `blocked(no-hunter-mode-cycle)` | slice 20 deviation 3 stands |
+| crop filter, age-less bonemealables and modded crops | `blocked(no-bonemeal-validity-query)` | slice 21 deviation 6 stands |
+| player chestplate charging, creeper charging, hunter looting | not ported | slice 20 deviation 4 stands |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
+
+Skills: superpowers/using-superpowers,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.45)
+
+> The furnace's redstone gate now reads its extended scan: an Extender in
+> the slot below the controller with a powered Control Unit on its east
+> neighbour holds an ore smelt at recipe none with exactly 10,000 FE
+> untouched and the ore kept (released: the same ore in exactly 100 ticks
+> for exactly 3,200 FE), and the readout's redstone field follows the same
+> membership. Covered by a pure derivation test and a dedicated
+> fail-capable inversion (`ENERGY is '10000', expected '9968'`). Package
+> 517,307 B, sha256 `33d11e747dc6ea69023cbf4177e6cd25a50115b047bc51fdbf283306aa0be4a1`.
+
+## Next slice
+
+**The redstone gate over the extended scan on the chiller.** Gap line:
+slice 37 deviation 1 (extended-scan gates remain fitted-only on chiller,
+lava and laser; the chiller already reads its extended entries for its
+addon tally since slice 31, so only its gate membership and readout
+`redstone_connected` are fitted). It fits the tier because it is the same
+composition over the chiller's slot above the controller: extender in that
+slot, powered Control Unit on the neighbour cell the extender offers,
+signal read at the CU cell. The in-game assertion that would prove it:
+chiller rig primed exactly 10,000 FE with 1000 mB of water in the tank,
+held at progress 0 with the buffer and tank untouched for 60 ticks
+(readout `redstone+extender`, `redstone disabled`), released to the plain
+200 ticks / 6,400 FE (three ice, tank emptied) — with
+`SELFTEST_REDSTONE_EXTENDER_CHILLER=1` failing EXIT:1 naming the observed
+FE. Gate first: whether the chiller's gate today reads fitted slots only,
+its readout's `redstone_connected` source, and the neighbour cell of its
+slot. Absent a part → `blocked(<symbol>)` per part; the remaining fitted
+gates (lava, laser), the splicer GUI button (slice 23 deviation 1), the
+hunter-mode cycle (`blocked(no-hunter-mode-cycle)`), the age-less crop
+query (`blocked(no-bonemeal-validity-query)`) and the bio/fuel generator
+fallback stand unchanged.
+
+## Slice 38 — the redstone gate over the extended scan on the chiller (0.2.46, SDK 7ec3f5b)
+
+**Gate verdict (re-derived first, `ports/_shared/evidence/oritech-chillergate/gate.log`):**
+the chiller's gate read fitted slots only — `tick_cooler`
+(`src/support.rs:2409` before) called `redstone_gate` over
+`addon_slots` (the chiller's one base slot `[[0,0,-2]]`), while its tally
+already read the extended entries (slice 31). Its readout carried the same
+defect: `redstone_connected` was fitted-slot membership
+(`found.contains(&Some(REDSTONE_ADDON))`, COOLER arm `src/support.rs:5765`
+before) while names used the extended entries. Both move to the scanned
+membership here, the furnace (37) / foundry (36) / centrifuge (35)
+composition over the chiller's one north-of-controller base. Pin
+`7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins `e59da909…`,
+class `content`, tier `deep`, **machines** shape — no recut (manifest
+already at pin). Version 0.2.45 → **0.2.46** (verified unused: registry
+main head 0.2.45, no open oritech PR; re-checked at the final gates on main
+`f1113a54`). Licence CC0-1.0 rank 0 (`licence-gate`/`dispatch-gate` exit 0,
+OURS/Update). No new content blocks.
+
+### Constants derivation (re-derived at the gate)
+
+The chiller's ice recipe `oritech:cooler/ice` is 200 ticks at
+`COOLER_ENERGY_PER_TICK` 32 FE, so a plain freeze is exactly 6,400 FE.
+Rig: the OC3/OC4 chiller at (12,100,0) assembled at core quality 3,
+extender at its slot (12,100,-2) above the controller's north side,
+powered Control Unit on its east neighbour (13,100,-2) — a cell no base
+slot names — signal at (14,100,-2), read at the CU cell
+(`RedstoneAddonBlock.java:54-62`). Held: the `REDSTONE_PRIMED=10000`
+prime stays exactly 10,000 FE, progress 0, recipe none, 1,000 mB water
+kept. Released: plain 200 ticks = **6,400 FE**, buffer 3,600, three ice.
+Inversion expectation: 10,000 − 32 = 9,968.
+
+### What was added
+
+- `src/support.rs`: `tick_cooler` computes `chiller_entries` at the saved
+  assembly quality before the gate and gates over them via
+  `redstone_gate_entries`; work stays inside `assembled && !disabled`. The
+  COOLER readout now passes `gate_connected(&entry_ids)` as
+  `redstone_connected`.
+- `src/runtime.rs`: `an_extender_offered_control_unit_gates_the_chiller`
+  (`:8371`) — scan `[extender, redstone]` over the chiller's one base at
+  quality 3, `gate_connected` true, powered disables, unpowered does not,
+  neutral gather → 200 ticks / 32 FE / 6,400 FE. The pure composition
+  pre-existed (slice 32 scan + `gate_connected`); the glue membership is
+  new, so the test passed on first run and OC4b is the fail-capable leg
+  against the old glue. **284 passed** (283 baseline + 1).
+- `tools/e2e.sh`: phase **OC4b** (after OC4, re-fitting the extender) +
+  header entry and the `SELFTEST_REDSTONE_EXTENDER_CHILLER=1` inversion
+  branch.
+- Test-branch-only adaptations (recorded, never on main): hosted
+  `CLONE=${CLONE:-$PWD}`; inverted leg env
+  `SELFTEST_REDSTONE_EXTENDER_CHILLER=1`; inverted leg `timeout 2400` →
+  `9000`.
+
+### Deviations (slice 38)
+
+1. **Slice 37 deviation 1 is closed for the chiller.** Extended-scan gates
+   now cover pulverizer (28), assembler (30/34), centrifuge (35), foundry
+   (36), furnace (37) and chiller (38). Lava and laser remain fitted-slot.
+2. Route (measured at final gates): `gh-slice.sh route` printed
+   `ROUTE_DECISION backend=github kind=full` (pipeline order: GitHub
+   Actions primary; GH core 89%; ledger 372,611/400,000). Every run of this
+   slice is a GitHub Actions run; no Circle pipeline was tried.
+3. The first inverted attempt (branch head b672d81, run 49857884496) stopped
+   at phase LR with the 2400 s timeout and never reached OC4b, so it is not
+   inversion evidence; the branch timeout was raised to 9000 (e883147) and
+   the leg re-ran. The vacuous log is kept as the reason for the rerun, not
+   as proof.
+4. Standing: `ADDON_USED` skip (slice 27 dev 3), pull-vs-push stale
+   controller (slice 28 dev 3), `layeredExtenders` unmodelled, fluid combi
+   tally through an extender unread (slice 31 dev 2), comparator modes
+   `blocked(no-addon-mode-control)`.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (LANDABLE; fitted gate, readout source, neighbour cell, figures cited) | cited in gate log | `oritech-chillergate/gate.log` |
+| hosted red (run 49844001587, head d7c75fe, old glue) | ladder green 284 passed; default e2e **FAIL + EXIT:1** at OC4b (`FAIL: REDSTONE is '', expected 'disabled'`) | mirror `github-actions-probes/oritech/run-49844001587/` (`e2e-human.log`) |
+| hosted green (run 49857884496, head b672d81) | ladder green 284 passed; default **PASS + EXIT:0** with OC4b held/released; inverted leg stopped at LR (not valid) | mirror `github-actions-probes/oritech/run-49857884496/` |
+| hosted final (run 49880318524, head e883147, **released 0.2.110 primary**) | ladder green; default **PASS + EXIT:0**; inverted `SELFTEST_REDSTONE_EXTENDER_CHILLER=1` **FAIL + EXIT:1** | mirror `github-actions-probes/oritech/run-49880318524/` |
+| unit | **284 passed**, 0 failed (283 baseline + 1 new pin) | `chiller10-unit.log` |
+| fmt + clippy (`-D warnings`) | EXIT:0 / EXIT:0 (0 warnings) | `chiller10-fmt.log`, `chiller10-clippy.log` |
+| package ×2 (0.2.46) | byte-identical **517,586 B**, sha256 `7820350f…`, 553 entries, no `Cargo.lock` packed | `chiller10-package1.log`, `chiller10-package2.log` (evidence/oritech) |
+| check + fits | exit 0, `7ec3f5b made for` | `chiller10-check-fits.log` (evidence/oritech) |
+
+### In-game verdicts (0.2.46 code, hosted run 49880318524)
+
+```
+== OC4b: a powered Control Unit on the extender's east neighbour gates the chiller ==
+  through the extender, powered: progress 0 recipe none after 60 ticks, buffer still 10000 FE, tank 1000 mB, addons redstone+extender, redstone disabled
+  signal removed: the same water froze in exactly 200 ticks for exactly 6400 FE, buffer 3600 (extender and control neutral as fitted)
+PASS: … EXIT:0
+```
+```
+SELFTEST_REDSTONE_EXTENDER_CHILLER: expecting the extender-offered gated chiller to have spent one tick (this must fail)
+FAIL: ENERGY is '10000', expected '9968'
+EXIT:1
+```
+
+Upstream-defect check: none in this family. The jar feeds `writeAddons` the
+extended scan result (`MachineAddonController.java:273-288`), so gating on
+fitted slots was a port gap, not a jar defect; the chiller's tally already
+used the scan since slice 31. No upstream report is warranted.
+
+Visual: headless (offscreen run captures no frames: tools/e2e.sh has no ctl screenshot call, so a visual check is unavailable for this slice; the run had no e2e-shots artifact), no frames, no visual claim
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full); single backend: no other backend tried
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| redstone gate over extended scan, chiller (extender-offered CU) | tested + pinned | OC4b green in run 49880318524 (held recipe none / 10,000 FE / 1,000 mB; released 200 / 6,400 → 3,600, three ice); pure pin `an_extender_offered_control_unit_gates_the_chiller`; inversion `SELFTEST_REDSTONE_EXTENDER_CHILLER=1` `ENERGY is '10000', expected '9968'` EXIT:1 |
+| chiller readout redstone field over extended membership | tested | OC4b `redstone disabled`/`enabled` parsed in the same run |
+| redstone gate over extended scan, furnace (37) / foundry (36) / centrifuge (35) / assembler (30, 34) + extender traversal NB1–NB6, OC, PD, MA | tested (unchanged) | NB8, NB7 and MA3 green in the same run |
+| redstone gate over extended scans (lava, laser) | not ported | deviation 1 |
+| splicer GUI button | not ported | slice 23 deviation 1 (stands) |
+| hunter modes `HOSTILE_NEUTRAL`/`ALL`, designator cycle | `blocked(no-hunter-mode-cycle)` | slice 20 deviation 3 stands |
+| crop filter, age-less bonemealables and modded crops | `blocked(no-bonemeal-validity-query)` | slice 21 deviation 6 stands |
+| player chestplate charging, creeper charging, hunter looting | not ported | slice 20 deviation 4 stands |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.46)
+
+> The industrial chiller's redstone gate now reads its extended scan: an
+> Extender in the chiller's slot with a powered Control Unit on its east
+> neighbour holds a freeze at progress 0 with exactly 10,000 FE and 1,000 mB
+> of water untouched (released: the same water freezes to three ice in
+> exactly 200 ticks for exactly 6,400 FE), and the readout's redstone field
+> follows the same membership. Covered by a pure derivation test and a
+> dedicated fail-capable inversion (`ENERGY is '10000', expected '9968'`).
+> Package 517,586 B, sha256
+> `7820350fcb0e482d18b4e62d2015c532746cc611c4dac0e58234ad8554479446`.
+
+
+## Slice 39 — the redstone gate over the extended scan on the lava generator (0.2.47, SDK 7ec3f5b)
+
+**Gate verdict (re-derived first, `ports/_shared/evidence/oritech-lavagate/gate.log`):**
+the lava generator's gate read fitted slots only — `tick_lava_generator`
+(`src/support.rs:2523` before) called `redstone_gate` over `addon_slots`
+(the lava generator's two base slots `[[1,0,0],[1,1,0]]`,
+`src/runtime.rs:1340`), while its tally already read the extended entries
+(slice 33). Its readout carried the same defect: `redstone_connected` was
+fitted-slot membership (`found.contains(&Some(REDSTONE_ADDON))`, LAVA arm
+`src/support.rs:5799` before) while names used the extended entries. Both
+move to the scanned membership here, the chiller (38) / furnace (37) /
+foundry (36) composition over the lava generator's two base slots east of
+the controller. Pin `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da909…`, class `content`, tier `deep`, **machines** shape — no recut
+(manifest already at pin). Version 0.2.46 → **0.2.47** (verified unused:
+registry main head 0.2.45, 0.2.46 on open PR #2681, no 0.2.47 PR or release
+tag). Licence CC0-1.0 rank 0 (`licence-gate`/`dispatch-gate` exit 0,
+OURS/Update). No new content blocks.
+
+### Constants derivation (re-derived at the gate)
+
+The lava recipe `oritech:lavagen/lava` is 100 mB for 120 ticks at
+`LAVA_ENERGY_PER_TICK` 64 FE, so a plain lava burn is exactly 7,680 FE.
+Rig: the PD lava generator at (20,100,8) assembled at core quality 2
+(`machine_core_2` above the controller from AJ), extender at slot0
+(21,100,8), powered Control Unit on its east neighbour (22,100,8) — a
+cell no base slot names — signal at (23,100,8), read at the CU cell
+(`RedstoneAddonBlock.java:54-62`). Held: 0 FE (never primed), burning
+0/120 (progress 0), recipe none, 100 mB lava kept. Released: plain
+120 ticks = **7,680 FE**, tank empty. Inversion expectation: 0 + 64 = 64.
+
+### What was added
+
+- `src/support.rs`: `tick_lava_generator` computes `lava_entries` at the
+  saved assembly quality before the gate and gates over them via
+  `redstone_gate_entries` (`:2528`); work stays inside
+  `assembled && !disabled`. The LAVA readout now passes
+  `gate_connected(&entry_ids)` as `redstone_connected` (`:5804`).
+- `src/runtime.rs`: `an_extender_offered_control_unit_gates_the_lava_generator`
+  (`:8451`) — scan `[extender, redstone]` over the lava generator's two
+  bases at quality 2, `gate_connected` true, powered disables, unpowered
+  does not, neutral gather → 120 ticks / 64 FE / 7,680 FE. The pure
+  composition pre-existed (slice 33 scan + `gate_connected`); the glue
+  membership is new, so the test passed on first run and PD2b is the
+  fail-capable leg against the old glue. **285 passed** (284 baseline + 1).
+- `tools/e2e.sh`: phase **PD2b** (after PD2, re-fitting the extender) +
+  header entry and the `SELFTEST_REDSTONE_EXTENDER_LAVA=1` inversion
+  branch.
+- Test-branch-only adaptations (recorded, never on main): hosted
+  `CLONE=${CLONE:-$PWD}`; inverted leg env
+  `SELFTEST_REDSTONE_EXTENDER_LAVA=1`; inverted leg `timeout 2400` →
+  `9000`.
+- Package 0.2.47: **517,784 B**, sha256
+  `6629807b18214ce3237605186963b357bd61dc968fd9685072cfa68fa23b4f2c`,
+  built twice byte-identical and deployed to the port root.
+
+### Deviations (slice 39)
+
+1. **Slice 38 deviation 1 is closed for the lava generator.**
+   Extended-scan gates now cover pulverizer (28), assembler (30/34),
+   centrifuge (35), foundry (36), furnace (37), chiller (38) and lava
+   (39). **Laser remains fitted-slot.**
+2. Route (measured at final gates): `gh-slice.sh route oritech --kind
+   full` printed `ROUTE_BACKEND=github` (pipeline order: GitHub Actions
+   primary; GH core 89%; ledger 372,611/400,000). Every run of this
+   slice is a GitHub Actions run; no Circle pipeline was tried.
+3. The first hosted attempt (run 49922701233) failed before any port
+   evidence: the ladder stopped at fmt (rustfmt wanted the multiline
+   assert) and the e2e aborted at phase A with
+   `python3: can't open file '/home/runner/work/tools/parse_info.py'`
+   (hosted `CLONE` adaptation missing). Fixed: the assert reformatted in
+   the port; the branch adaptation `CLONE=${CLONE:-$PWD}`. The second
+   attempt (run 49923742536) was the intended red. The third (run
+   49934912300) failed at PD2b on `PROGRESS is '', expected '0'` — the
+   lava line parses its burning counter as `BURN`, not `PROGRESS` (a
+   test-script field error, not a port defect; the same run's info lines
+   already showed the gate holding: 0 FE, tank 100, `redstone disabled`).
+   Fixed to `expect BURN 0`. The green run is 49944816503.
+4. Standing: `ADDON_USED` skip (slice 27 dev 3), pull-vs-push stale
+   controller (slice 28 dev 3), `layeredExtenders` unmodelled, fluid combi
+   tally through an extender unread (slice 31 dev 2), comparator modes
+   `blocked(no-addon-mode-control)`.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (LANDABLE; fitted gate, readout source, neighbour cell, figures cited) | cited in gate log | `oritech-lavagate/gate.log` |
+| hosted red (run 49923742536, head fb38d37, old glue) | ladder green **285 passed**; default e2e **FAIL + EXIT:1** at PD2b (`FAIL: REDSTONE is '', expected 'disabled'`) | mirror `github-actions-probes/oritech/run-49923742536/` (`e2e-human.log`) |
+| hosted green (run 49944816503, head 5a52b75, **released 0.2.110 primary**) | ladder green **285 passed**; default **PASS + EXIT:0** with PD2b held/released; inverted `SELFTEST_REDSTONE_EXTENDER_LAVA=1` **FAIL + EXIT:1** | mirror `github-actions-probes/oritech/run-49944816503/` |
+| unit | **285 passed**, 0 failed (284 baseline + 1 new pin) | `unit.log` (run 49944816503) |
+| fmt + clippy (`-D warnings`) | EXIT:0 / EXIT:0 | `fmt.log`, `clippy.log` (run 49944816503) |
+| package ×2 (0.2.47) | byte-identical **517,784 B**, sha256 `6629807b…`, version 0.2.47 inside (the pair before the README refresh was 517,782 B `a9d8f045…`, kept) | `lava11-package3.log`, `lava11-package4.log` (evidence/oritech) |
+| check + fits | exit 0, `7ec3f5b made for` | `lava11-check-fits.log` (evidence/oritech) |
+
+### In-game verdicts (0.2.47 code, hosted run 49944816503)
+
+```
+== PD2b: a powered Control Unit on the extender's east neighbour gates the lava generator ==
+  through the extender, powered: burning 0/120 recipe none after 60 ticks, buffer still 0 FE, tank 100 mB, addons redstone+extender, redstone disabled
+  signal removed: the same lava burned in exactly 120 ticks for exactly 7680 FE, buffer 7680 (extender and control neutral as fitted)
+PASS: … EXIT:0
+```
+```
+SELFTEST_REDSTONE_EXTENDER_LAVA: expecting the extender-offered gated lava generator to have made one tick (this must fail)
+FAIL: ENERGY is '0', expected '64'
+EXIT:1
+```
+
+Upstream-defect check: none in this family. The jar feeds `writeAddons` the
+extended scan result (`MachineAddonController.java:273-288`), so gating on
+fitted slots was a port gap, not a jar defect; the lava generator's tally
+already used the scan since slice 33. No upstream report is warranted.
+
+Visual: headless (offscreen run captures no frames: tools/e2e.sh has no ctl screenshot call, so a visual check is unavailable for this slice; the run had no e2e-shots artifact), no frames, no visual claim
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full); single backend: no other backend tried
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| redstone gate over extended scan, lava generator (extender-offered CU) | tested + pinned | PD2b green in run 49944816503 (held 0 FE / 100 mB / burning 0 / `redstone disabled`; released 120 ticks / 7,680 FE / tank empty / `redstone enabled`); pure pin `an_extender_offered_control_unit_gates_the_lava_generator`; inversion `SELFTEST_REDSTONE_EXTENDER_LAVA=1` `ENERGY is '0', expected '64'` EXIT:1 |
+| lava generator readout redstone field over extended membership | tested | PD2b `redstone disabled`/`enabled` parsed in the same run |
+| redstone gate over extended scans (laser) | not ported | deviation 1 |
+| redstone gate over extended scan, chiller (38) / furnace (37) / foundry (36) / centrifuge (35) / assembler (30, 34) + extender traversal NB1–NB6, OC, PD, MA | tested (unchanged) | NB8, NB7, OC4b, PD1–PD4 and MA3 green in the same run |
+| splicer GUI button | not ported | slice 23 deviation 1 (stands) |
+| hunter modes `HOSTILE_NEUTRAL`/`ALL`, designator cycle | `blocked(no-hunter-mode-cycle)` | slice 20 deviation 3 stands |
+| crop filter, age-less bonemealables and modded crops | `blocked(no-bonemeal-validity-query)` | slice 21 deviation 6 stands |
+| player chestplate charging, creeper charging, hunter looting | not ported | slice 20 deviation 4 stands |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.47)
+
+> The lava generator's redstone gate now reads its extended scan: an
+> Extender in slot0 with a powered Control Unit on its east neighbour holds
+> a 100 mB lava burn at 0 FE, progress 0 and the tank kept (released: the
+> same lava burns in exactly 120 ticks for exactly 7,680 FE), and the
+> readout's redstone field follows the same membership. Covered by a pure
+> derivation test and a dedicated fail-capable inversion (`ENERGY is '0',
+> expected '64'`). Package 517,784 B, sha256
+> `6629807b18214ce3237605186963b357bd61dc968fd9685072cfa68fa23b4f2c`.
+
+## Next slice
+
+**The redstone gate over the extended scan on the laser arm.** Gap line:
+slice 39 deviation 1 (extended-scan gates remain fitted-only on the laser
+arm). It fits the tier because it is the same composition over the laser
+arm's one slot: extender in that slot (45,100,20), powered Control Unit on
+the neighbour cell the extender offers, signal read at the CU cell. The
+in-game assertion that would prove it: the arm aimed at a lone stone with
+FE primed, held 60 ticks at the same progress and buffer (readout
+`redstone+extender`, its redstone field disabled), released to mine the
+stone for exactly 1,280 FE (the unfitted baseline) with `SELFTEST_
+REDSTONE_EXTENDER_LASER=1` failing EXIT:1 naming the observed FE. Gate
+first: whether the laser's gate today reads fitted slots only, its
+readout's `redstone_connected` source, and the neighbour cell of its slot.
+Absent a part → `blocked(<symbol>)` per part; the splicer GUI button
+(slice 23 deviation 1), the hunter-mode cycle
+(`blocked(no-hunter-mode-cycle)`), the age-less crop query
+(`blocked(no-bonemeal-validity-query)`) and the bio/fuel generator
+fallback stand unchanged.
+
+## Slice 40 — the redstone gate over the extended scan on the laser arm (0.2.48, SDK 7ec3f5b)
+
+**Why this family:** the notes tail named it: *"The redstone gate over the extended scan on the
+laser arm."* Gap line: slice 39 deviation 1 (*"Laser remains fitted-slot."*) and the 0.2.47 coverage
+row `redstone gate over extended scans (laser) | not ported | deviation 1`. It fits the tier because
+it is the same machines-shape composition over the arm's one slot, with the arm's own extra
+direct-signal path already modelled. Manifest already at the pin (`7ec3f5b`), so no recut. Version
+0.2.47 → **0.2.48** (verified unused at the gate: registry `main` head 0.2.45; 0.2.46 and 0.2.47 are
+both on open PR #2681, which is unmerged; no 0.2.48 PR, branch or release).
+
+**Class + tier** unchanged: class `content`, tier `deep` (`ports/ledger.csv`), delivered in the
+**machines** shape this slice needs (a block entity, a tick, a declared container and FE buffer, one
+extended addon scan). No renderer, no GUI, no new content.
+
+### The gate (artefact `../_shared/evidence/oritech-lasergate/gate.log`; all three parts expressible, none blocked)
+
+| Part | Verdict | Citation |
+|---|---|---|
+| (A) today's gate membership | **fitted slots only** | `src/support.rs:3951` `laser_arm_disabled` loops `addon_slots(LASER_ARM).take(MAX_ADDON_SLOTS)`; `addon_slots("oritech:laser_arm_block")` = `[[-1,0,0]]` (`runtime.rs:1343,3406`, asserted `:7449`). The tally already scans extended (slice 33): `laser_gathered` → `laser_entries` (`support.rs:1041,1063`). |
+| (B) readout `redstone_connected` source | **fitted-only** | `support.rs` (LASER_ARM arm): `saved.redstone_disabled \|\| connected_addons(...).contains(&Some(REDSTONE_ADDON))` — not the scanned set the furnace/chiller/lava arms pass as `gate_connected(&entry_ids)`. |
+| (C) slot and neighbour cell | **expressible** | arm 46,100,20 (PD3 rig, core `machine_core_2` = quality 2) → slot 45,100,20; an extender queues its six neighbours (`runtime.rs:3861`); north 45,100,19 is offered (PD3 in game; pin test `an_extender_in_the_laser_slot_offers_its_north_neighbour`, `runtime.rs:8489`). Control Unit at 45,100,19, signal source 45,100,18 (not adjacent to the arm, so the arm's direct check stays false). |
+
+### What was added
+
+- `src/runtime.rs`: the pure pin `an_extender_offered_control_unit_gates_the_laser_arm` (the PD4b
+  rig at quality 2: `laser_scan` names extender+control, `gate_connected` true, powered disables,
+  unpowered runs, neutral gather, 128 FE a firing). **It passes first** because the composition
+  pre-exists; the honest red is the hosted e2e (below).
+- `src/support.rs`: `laser_arm_disabled` now takes the arm's extended-scan entries and reads the
+  signal at each redstone entry's own position, feeding `laser_redstone_disables(direct,
+  gate_connected(ids), powered)`; both callers (the tick and `fire_lasers`, which re-derives the
+  gate) pass their entries. The readout's redstone field is `saved.redstone_disabled ||
+  gate_connected(&entry_ids)` — the scanned membership, with the arm's own neighbour signal kept
+  because `LaserArmBlock.neighborChanged` disables it with no addon (phase LJ asserts exactly that).
+- `tools/e2e.sh`: phase **PD4b** (after PD4: extender at 45,100,20, Control Unit at 45,100,19,
+  redstone block at 45,100,18, stone at 46,100,17; held 60 ticks at the same progress and 1,280 FE
+  primed, readout `redstone+extender` / `redstone disabled`; released: ten firings mine the stone
+  for exactly 1,280 FE), its header entry and the `SELFTEST_REDSTONE_EXTENDER_LASER=1` inversion
+  branch, and the PASS line's claim.
+
+### Deviations (slice 40)
+
+1. **Slice 39 deviation 1 is closed.** The laser arm was the last fitted-only redstone gate;
+   extended-scan gates now cover pulverizer (28), assembler (30/34), centrifuge (35), foundry (36),
+   furnace (37), chiller (38), lava (39) and laser (40).
+2. **Branch-only adaptations (recorded, never on main):** `CLONE=${CLONE:-$PWD}` in `tools/e2e.sh`
+   (the hosted workspace root IS the port root; the script's `../../..` default pointed outside it),
+   and the inverted leg exports exactly `SELFTEST_REDSTONE_EXTENDER_LASER=1` (no generic
+   `SELFTEST`, which would fail earlier at the slice-1 phase) with the marker `(this must fail)` and
+   a 9000 s timeout.
+3. **Two hosted attempts were discarded:** 49965964024 aborted at phase A
+   (`python3: can't open file '/home/runner/work/tools/parse_info.py'` — the CLONE default, fixed by
+   adaptation 2), and 49986130518 caught a regression of the readout change (dropping
+   `saved.redstone_disabled` made phase LJ's direct-signal arm print no redstone field: `REDSTONE
+   is '', expected 'disabled'`), fixed by keeping that term OR'd with the scanned membership.
+4. **Standing:** `ADDON_USED` skip (slice 27 dev 3), pull-vs-push stale controller (slice 28 dev 3),
+   `layeredExtenders` unmodelled, fluid combi tally through an extender unread (slice 31 dev 2),
+   comparator modes `blocked(no-addon-mode-control)`.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (A/B/C cited, none blocked) | cited above | `oritech-lasergate/gate.log` |
+| hosted red (run 49970022688, head 03c8952, old glue) | ladder green **286 passed** (the pure pin passes first); default e2e **FAIL + EXIT:1** at PD4b (`FAIL: REDSTONE is '', expected 'disabled'`; readout `addons redstone+extender`, no redstone field) | mirror `github-actions-probes/oritech/run-49970022688/` |
+| discarded (run 49965964024) | e2e aborted at phase A, `python3: can't open file '/home/runner/work/tools/parse_info.py'` (branch CLONE default) | mirror `run-49965964024/` |
+| discarded (run 49986130518) | default e2e FAIL at LJ `REDSTONE is '', expected 'disabled'` (readout lost the direct-signal term) | mirror `run-49986130518/` |
+| hosted green (run 49994335201, head 4776dff, released 0.2.110 primary) | ladder green **286 passed**; default **PASS + EXIT:0** with PD4b held/released; inverted `SELFTEST_REDSTONE_EXTENDER_LASER=1` **FAIL + EXIT:1** | mirror `github-actions-probes/oritech/run-49994335201/` |
+| unit | **286 passed**, 0 failed (285 baseline + 1 new pin) | `unit.log` (run 49994335201) |
+| fmt + clippy (`-D warnings`) | EXIT:0 / EXIT:0 | `fmt.log`, `clippy.log` (run 49994335201) |
+| package ×2 (0.2.48) | byte-identical **518,200 B**, sha256 `dd5c41eb…`, version 0.2.48 inside | `laser12-package1.log`, `laser12-package2.log` (evidence/oritech) |
+| check + fits | exit 0, `7ec3f5b made for` | `laser12-check-fits.log` (evidence/oritech) |
+
+The workflow's package step is the `BUILD_PACKAGE_IF_MISSING` one (false: this harness has no root
+`.hmod` precondition), so the delivered package was built by the documented `cargo horizon-mod
+build` packaging step (no compile, no slot, the port's own `target/`), twice, as the 0.2.47 slice did.
+
+### In-game verdicts (0.2.48 code, hosted run 49994335201)
+
+```
+== PD4b: a powered Control Unit on the extender's north neighbour gates the laser arm ==
+  through the extender, powered: progress 58 after 60 ticks, buffer still 1280 FE, addons redstone+extender, redstone disabled
+  signal removed: the same stone mined in exactly ten firings for exactly 1280 FE, buffer 0, progress 84 carried (extender and control neutral as fitted)
+PASS: … EXIT:0
+```
+```
+SELFTEST_REDSTONE_EXTENDER_LASER: expecting the extender-offered gated laser arm to have spent one firing (this must fail)
+FAIL: ENERGY is '1280', expected '1152'
+EXIT:1
+```
+
+Upstream-defect check: none in this family. The jar feeds `writeAddons` the extended scan result
+(`MachineAddonController.java:273-288`), so gating on fitted slots was a port gap, not a jar defect;
+the arm's tally already used the scan since slice 33. No upstream report is warranted.
+
+Visual: headless (tools/e2e.sh makes no ctl screenshot call, so the offscreen run cannot capture a frame), no frames, no visual claim
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full); single backend: no other backend tried
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| redstone gate over extended scan, laser arm (extender-offered CU) | tested + pinned | PD4b green in run 49994335201 (held progress 58 / 1,280 FE / `redstone disabled`; released ten firings / exactly 1,280 FE / progress 84 / `redstone enabled`); pure pin `an_extender_offered_control_unit_gates_the_laser_arm`; inversion `SELFTEST_REDSTONE_EXTENDER_LASER=1` `ENERGY is '1280', expected '1152'` EXIT:1 |
+| redstone gate over extended scans (all machines) | tested | the laser was the last fitted-only arm (deviation 1 closed); NB8/OC4b/PD2b in run 49944816503 and PD4b here |
+| splicer GUI button | not ported | slice 23 deviation 1 (stands) |
+| hunter modes `HOSTILE_NEUTRAL`/`ALL`, designator cycle | `blocked(no-hunter-mode-cycle)` | slice 20 deviation 3 stands |
+| crop filter, age-less bonemealables and modded crops | `blocked(no-bonemeal-validity-query)` | slice 21 deviation 6 stands |
+| player chestplate charging, creeper charging, hunter looting | not ported | slice 20 deviation 4 stands |
+| resource-node worldgen | `blocked(custom-feature-type-not-registered)` | unchanged |
+| augment/research stations | `blocked(no-augment-insertion-surface)` | unchanged |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.48)
+
+> The laser arm's redstone gate now reads its extended scan: an Extender in
+> its slot with a powered Control Unit on its north neighbour holds the arm
+> at the same progress and 1,280 FE for 60 ticks (released: ten firings mine
+> the stone for exactly 1,280 FE), and the readout's redstone field follows
+> the same membership while keeping the arm's own direct-signal term.
+> Covered by a pure derivation test and a dedicated fail-capable inversion
+> (`ENERGY is '1280', expected '1152'`). Package 518,200 B, sha256
+> `dd5c41ebeb956826c744d4a1b9ace70d4ce0f70afe348fa19ac8613c7b6fa058`.
+
+## Next slice
+
+**The bio/fuel generator family.** Gap line: the slice-1 gap list (*"Not carried: the powered
+furnace …, the assembler, atomic forge, foundry, refinery, centrifuge, cooler, the accelerator ring,
+the reactor, the augment stations, the jetpack and equipment, the resource-node worldgen and the
+ores"*) and the coverage row `recipe:* | not ported | … bio/fuel generators …`. It fits the tier
+because it is the generator shape this port already runs (a block entity, a fuel table, a server
+tick, a declared FE buffer) over the family's own carried content, item-only or with the tank side
+that already exists. Gate first: inventory the jar's bio/fuel generator blocks, their fuels and
+recipes (never assume the family's contents from its name), and re-derive the exact numbers. The
+in-game assertion that would prove it: place the family's generator, feed the jar's fuel item, and
+assert the parsed `/oritech info` line reads the jar's exact `ENERGY` after N ticks (rate × N) and
+the exact `BURN`/`MAXBURN` for that fuel, with an unfed control generator at 0, and a
+`SELFTEST_BIO=1` inversion expecting one more tick so it exits 1 naming the observed FE. The
+splicer GUI button (slice 23 deviation 1), the hunter-mode cycle
+(`blocked(no-hunter-mode-cycle)`), the age-less crop query
+(`blocked(no-bonemeal-validity-query)`), the comparator modes
+(`blocked(no-addon-mode-control)`) and the augment stations
+(`blocked(no-augment-insertion-surface)`) stand unchanged.
+
+## Slice 41 — the Bio Generator (0.2.49, SDK 7ec3f5b)
+
+**Why this family:** the notes tail named it: *"The bio/fuel generator family."* Gap line: the
+slice-1 gap list (*"Not carried: … bio/fuel generators …"*, FINDINGS.md line 259) and the coverage
+row `recipe:* | not ported | … bio/fuel generators …`. It fits the tier because it is the generator
+shape this port already runs (a block entity, a fuel table, a server tick, a declared FE buffer)
+over the family's own carried content. Manifest already at the pin (`7ec3f5b`), so no recut.
+Version 0.2.48 → **0.2.49** (verified unused at the gate: registry `main` head 0.2.45; 0.2.46,
+0.2.47 and 0.2.48 are all on open PR #2681, which is unmerged; no 0.2.49 PR, branch or release).
+
+**Class + tier** unchanged: class `content`, tier `deep` (`ports/ledger.csv`), delivered in the
+**machines** shape this slice needs (a block entity, a tick, a declared container and FE buffer,
+one custom recipe type). No renderer, no GUI, no new fluid.
+
+### The gate (artefact `../_shared/evidence/oritech-biogen/gate.log`)
+
+The jar's generator family was inventoried from the artefact, not the name: `BasicGeneratorBlock`
+(ported), `LavaGeneratorBlock` (ported, slice 4), `BioGeneratorBlock` + `BioGeneratorEntity`,
+`FuelGeneratorBlock` + `FuelGeneratorEntity`, `BigSolarPanelBlock`/`SteamEngineBlock`/
+`PassiveGeneratorBlock` (other families), and the reactor fuel port (the reactor's). The two the
+tail names are the bio and the fuel generator:
+
+| Part | Verdict | Citation |
+|---|---|---|
+| (A) generator block + recipe type | **expressible** | `BioGeneratorEntity extends MultiblockGeneratorBlockEntity`; recipe type `oritech:bio_generator`; the port registers the type with a raw serializer and reads the files with its own parser (the pulverizer's route). |
+| (B) fuel | **expressible for `rawbio` only** | the jar's `biogen/rawbio.json` takes `#oritech:biomatter`, whose entries are vanilla tags and items (`#minecraft:saplings`, `#minecraft:villager_plantable_seeds`, wheat, kelp, mushrooms…). The other six files name Oritech items this package does not carry (`biomass`, `biomass_block`, `packed_wheat`, `raw_biopolymer`, `solid_biofuel`, `unholy_intelligence`) → recorded, not carried as dead data. |
+| (C) buffer + output | **expressible** | API 142 block energy (`bioGeneratorData`: 100,000 / 0 insert / 512 extract) and the ten-target push queue at `level_tick_post` (the lava generator's own pattern). |
+| (D) multiblock assembly | **expressible** | one core above the controller (`getCorePositions` (0,1,0)), the furnace/chiller/lava pattern. |
+| fuel generator | **not landed** | its 17-core multiblock and its `fuelgen` fuels (`#c:oil`, `#c:diesel`, `#c:turbofuel`, `#c:naphtha`, `oritech:still_heavy_oil`) are uncarried fluids with no in-game source in this package (the refinery/oil chain is a recorded gap) — an inert machine would be a fake. Stays in the gap list. |
+
+### What was added
+
+- `src/runtime.rs`: `BIO_CAPACITY/MAX_EXTRACT/ENERGY_PER_TICK/CORE_OFFSET`, `BIO_OUTPUT_TARGETS`
+  (the lava generator's ten), `bio_output_targets`, `bio_energy_usage`, `biogen_ticks`, the
+  `BioGenerator` burn state (`room`/`can_fit`/`wants_recipe`/`load_recipe`/`tick`, the lava
+  generator's shape), `BioGenRecipe::parse` (one ingredient, empty results allowed, positive
+  `time`) and the `addon_slots` entry `[[1,0,0],[1,1,0]]`. Six unit tests, including the jar's
+  `rawbio` file verbatim (300 ticks) and the full burn (300 × 64 = 19,200 FE).
+- `src/support.rs`: `BIO`/`BIO_TYPE`/`BIO_RECIPE`, the container (one input slot), the 100,000 FE
+  buffer, `bio_entries`/`bio_gathered` (extended scan at the saved quality, as every machine has
+  since slice 40), `BIO_PROFILE`, `bio_state`/`store_bio`, `find_biogen` (the cached recipe table
+  matched by the engine's own ingredient test), `tick_bio_generator` (assembly gate → load one
+  recipe and consume one item → one 64 FE burning tick → queue the push), the right-click insert,
+  the readout arm and `bio_line`, and the push plan.
+- `src/lib.rs`: `BioPart` (block entity, ticks, tick), the block in the declaration loop, the
+  block entity type, and the recipe type + raw serializer.
+- `tools/carry_content.py` + content: the Bio Generator's texture and block (blockstate, cube
+  model, item model, 26.3 item definition, block declaration, self-drop loot, lang, machines tab),
+  the carried `oritech:biomatter` tag (the jar's order, only the entries 26.3 resolves) and the
+  `biogen/rawbio.json` recipe in 26.3's bare-ingredient form.
+- `tools/parse_info.py`: the BIO line pattern (`KIND bio`, `BURN`/`MAXBURN`/`RECIPE`/`INPUT`).
+- `tools/e2e.sh`: phases **BG1** (unassembled: sapling kept, 0 FE; stone refused), **BG2** (core
+  above assembles; `rawbio` loads, MAXBURN 300, ENERGY = 64 × burned ticks; completion 19,200 FE)
+  and **BG3** (assembled, unfed control at 0), the `SELFTEST_BIO=1`/`SELFTEST=bio` inversion, and
+  the PASS claim.
+
+### Deviations (slice 41)
+
+1. **The fuel generator is not ported** (see the gate): its fuels are uncarried fluids. Recorded in
+   the coverage table, not silently dropped.
+2. **Six of the seven biogen recipes are not carried**: they name Oritech items this package does
+   not have. The tag and the machine accept anything `#oritech:biomatter` resolves, so a pack with
+   those items gives them through the same tag file if it is extended.
+3. **The generator's per-tick output follows the generator override exactly**
+   (`UpgradableGeneratorBlockEntity.calculateEnergyUsage` = `energyPerTick * (1/speed)`, no
+   efficiency), while the burn time keeps it (`time * speed / efficiency`). Observed while doing
+   this: the older lava/basic generator addon legs compute the output with the *machine* formula
+   (`generator_output(base, speed, efficiency)`, e.g. the lava speed-addon leg's 115 FE a tick).
+   Left as delivered (no redo of a verified slice); named in `## Next slice` as an audit candidate.
+4. **Harness improvement, not a branch-only patch**: `tools/e2e.sh` now derives `PORT` from the
+   script's own location (`dirname $0/..`) instead of a campaign-root assumption, so the same file
+   runs locally and in the hosted workspace (where the repo root IS the port root). Earlier slices
+   patched this on the branch only (`CLONE=${CLONE:-$PWD}`); this removes the patch.
+5. **Branch-only adaptation (recorded, never on main):** the inverted SELFTEST leg's timeout was
+   raised 2400 → 9000 s on the test branch, because the full scenario does not reach the last
+   phases inside 2400 s (the 0.2.46 and 0.2.48 slices recorded the same).
+6. **Standing:** `ADDON_USED` skip (slice 27 dev 3), pull-vs-push stale controller (slice 28 dev
+   3), `layeredExtenders` unmodelled, fluid combi tally through an extender unread (slice 31 dev
+   2), comparator modes `blocked(no-addon-mode-control)`, the splicer GUI button, the hunter-mode
+   cycle, the age-less crop query and the augment stations (see the coverage table).
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (A/B/C/D cited, fuel generator recorded not landed) | cited above | `oritech-biogen/gate.log` |
+| hosted red (run 50022507659, head 5070bb8, old glue) | ladder green **292 passed** (286 baseline + 6 new pins); default e2e **FAIL + EXIT:1** at BG1 (`FAIL: no fresh /oritech info reply for 8,100,6: {"chat":["[8, 100, 6] is not a mod block entity.", ...]}`) | mirror `github-actions-probes/oritech/run-50022507659/` |
+| hosted attempt 2 (run 50036703993, head defcc46, selftest_name=bio) | ladder red on a **test-side guard**: `every_carried_recipe_type_is_registered_by_the_mod` did not list `BIO_RECIPE` (`oritech:bio_generator is carried but this port neither parses nor registers it`), fixed by adding it to the test's two lists; default e2e **PASS + EXIT:0** with BG1–BG3; inverted leg never reached BG2 in 3 × 2400 s attempts (the full scenario is longer), so the branch's inverted timeout was raised to 9000 s | mirror `github-actions-probes/oritech/run-50036703993/` |
+| hosted green (run 50075906437, head 582c2bd, selftest_name=bio, released 0.2.110 primary) | ladder green **292 passed**, fmt EXIT:0, clippy EXIT:0; default **PASS + EXIT:0** with BG1–BG3; inverted `SELFTEST=bio` **FAIL + EXIT:1** (`... buffer should hold 19264, not 19200`) | mirror `github-actions-probes/oritech/run-50075906437/` |
+| unit | **292 passed**, 0 failed (286 baseline + 6 new pins) | `biogen-unit.log` (run 50075906437) |
+| fmt + clippy (`-D warnings`) | EXIT:0 / EXIT:0 | `biogen-fmt.log`, `biogen-clippy.log` (run 50075906437) |
+| package ×2 (0.2.49) | hosted, byte-identical **525,194 B**, sha256 `e8536e38…`, version 0.2.49 inside, no `Cargo.lock`, 562 entries; deployed by the mirror | `package-{build,2}.log`, `package-deployed.txt` (run 50075906437) |
+| check + fits | EXIT:0, `7ec3f5b made for` | `biogen-package-check.log`, `biogen-package-fits.log` |
+
+### In-game verdicts (0.2.49 code, hosted run 50075906437)
+
+```
+== BG1: an unassembled bio generator holds its sapling and makes no FE ==
+  unassembled, sapling in: still 0 FE, burn 0, input minecraft:oak_sapling x1
+== BG2: the core above assembles it; the sapling burns 300 ticks at exactly 64 FE each ==
+  assembled: core oritech:machine_core_2 quality 2, burning 252/300: 48 ticks made exactly 3072 FE
+  one sapling burn: exactly 19200 FE in the buffer, no recipe left
+== BG3: an assembled, unfed bio generator makes no FE (the control) ==
+  assembled with no fuel: 0 FE after 200 ticks, burn 0, input empty
+PASS: … EXIT:0
+```
+```
+SELFTEST_BIO: expecting one more tick's FE than the burn makes (selftest: must fail)
+FAIL: a 300-tick sapling burn makes exactly 19200 FE, so the buffer should hold 19264, not 19200
+EXIT:1
+```
+
+Upstream-defect check: none in this family. The jar reads the burn from its recipe table
+(`UpgradableGeneratorBlockEntity.tryConsumeInput` → `getRecipe()`), so the port matches it; no
+upstream report is warranted.
+
+Visual: headless (tools/e2e.sh makes no ctl screenshot call, so the offscreen run cannot capture a frame), no frames, no visual claim
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full); single backend: no other backend tried
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| bio generator (block, entity, 100,000 FE buffer, ten-target push, one core above) | tested | BG1/BG2/BG3 in run 50075906437; unit pins in `runtime.rs` |
+| `oritech:biogen/rawbio` fuel (`#oritech:biomatter`, 300 ticks) | tested | BG2: MAXBURN 300, ENERGY = 64 × burned ticks (48 ticks → exactly 3,072 FE), completion 19,200 FE |
+| the other six biogen recipes | not ported | their items are not carried (deviation 2) |
+| fuel generator (17-core multiblock, fluid fuels) | not ported | uncarried fluids, no in-game source (gate) |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.49)
+
+> The Bio Generator now burns the jar's own `oritech:bio_generator` table: a
+> controller with a machine core above it takes one oak sapling (through the
+> carried `#oritech:biomatter` tag) and burns it for exactly 300 ticks at
+> exactly 64 FE a tick into a 100,000 FE buffer that pushes to the ten targets
+> the lava generator uses, while an unfed one makes nothing. Covered by six unit
+> pins and a fail-capable in-game phase with its inversion. Package 525,194 B,
+> sha256 `e8536e3884bd86290aa845423d1ebdcfe6f439b3c3d5c02100923fc78bea25b1`.
+
+## Next slice
+
+**The ore-processing dust chain.** Gap line: slice-1 deviation 6 (*"117 of the 124 pulverizer
+recipes are not carried: they name Oritech dusts/clumps/gems (the ore-processing chain) that this
+slice does not add"*) and the coverage row `recipe:* | not ported`. It fits the tier because the
+machines are already running (pulverizer, centrifuge, foundry, forge) and the work is the jar's
+own dust/clump/gem items plus the recipes that then resolve — no new machine shape. Gate first:
+inventory the jar's dust/clump/gem items and textures, which pulverizer/centrifuge/grinder files
+resolve once they are carried, and whether `PulverizerBlockEntity.combineSmallDusts`'s crafting
+lookup has a surface here (else that part is `blocked(<symbol>)`). The in-game assertion that
+would prove it: carry one complete branch, feed one carried ore to the pulverizer and assert the
+parsed `/oritech info` line reads the dust in `out0` after exactly the file's `time` at 32 FE a
+tick, then smelt that dust back into its ingot in the powered furnace for the exact FE, and
+combine nine small dusts into one dust in a real crafting table. The fuel generator (uncarried
+fluids), the splicer GUI button, the hunter-mode cycle, the age-less crop query, the comparator
+modes and the augment stations stand unchanged.
+
+## Slice 42 - the ore-processing dust chain (0.2.50, SDK 7ec3f5b)
+
+**Why this family:** the notes tail named it: *"The ore-processing dust chain."* Gap line: slice-1
+deviation 6 (*"117 of the 124 pulverizer recipes are not carried: they name Oritech dusts/clumps/gems
+(the ore-processing chain) that this slice does not add"*) and the coverage row
+`recipe:* | not ported`. It fits the tier because the machines already run (the pulverizer and the
+powered furnace) and the work is the jar's own dust items plus the recipes that resolve once they are
+carried - no new machine shape. Manifest already at the pin (`7ec3f5b`), so no recut. Version
+0.2.49 -> **0.2.50** (verified unused at the gate: registry `main` head 0.2.45; PR #2681 is OPEN,
+`Update oritech 0.2.49`, head `submit/oritech-0.2.46`, `mergedAt` null, carrying 0.2.46-0.2.49; no
+0.2.50 release, tag, branch or PR).
+
+**Class + tier** unchanged: class `content`, tier `deep` (`ports/ledger.csv`), delivered in the
+**machines** shape this slice needs (the pulverizer's two output slots get their first carried
+two-result recipes; the smelting table and the crafting table carry the rest). No renderer, no GUI,
+no new block.
+
+### The gate (artefact `../_shared/evidence/oritech-dustchain/gate.log`)
+
+| Part | Verdict | Citation |
+|---|---|---|
+| jar re-derived | **matches** | `oritech-neoforge-1.21.1-1.2.13.jar`, sha256 `32600bf5b08fcf6d4a49e557f90ee45b238098170777872c8919d9fdb0a1b828` (5,184 entries) |
+| dust/clump/gem inventory | **measured** | 15 dusts, 7 small dusts, 5 clumps + 5 small clumps, 6 gems, 3 nuggets, each with its own model and texture |
+| pulverizer resolution | **17 new** | with the dust items carried and `c:raw_materials/*` / `c:nuggets/*` declared: `ore/{iron,copper,gold}`, `raw/{iron,copper,gold,nickel,platinum}`, `dust/{iron,copper,gold,nickel}`, `smalldust/{iron,copper,gold,nickel,platinum}` (25 of 124 in total with the 8 already carried) |
+| smelting / crafting | **9 + 5** | dust -> ingot, small dust -> nugget; shapeless 9 small -> 1 dust |
+| clump -> gem branch | **not this slice** | needs `c:clumps/*`, the gems and the centrifuge table; recorded |
+
+### What was added
+
+- Content (`tools/carry_content.py`): 13 items in `ITEMS` (five dusts, five small dusts, three
+  nuggets), 31 files in `REWRITTEN_RECIPES` (17 pulverizer, 9 smelting, 5 shapeless crafting) and 10
+  tags in `CONVENTION_TAGS` (`c:raw_materials/*`, `c:nuggets/*`). `--check` -> `645 files, 0 differ`.
+- `src/runtime.rs`: `the_pulverizer_parser_reads_the_jars_raw_iron_file_as_two_results` (`:9312`) and
+  `the_dust_smelting_file_is_one_ingot_at_the_fast_furnaces_rate` (`:9361`). **Both passed on first
+  run** - the parser already accepts 1-2 results and the smelting shape; the change this slice makes
+  is data, so the honest red is the hosted e2e (below), not a faked unit red.
+- `src/support.rs`: the carried-vanilla-recipe count pin 23 -> **37** (26 crafting + 11 smelting,
+  `:8548`).
+- `tools/craft_check.py`: the five 9-small -> 1-dust cases (`SMALL_DUSTS`, `:149`) and the 8-small
+  differential (`:367`).
+- `tools/e2e.sh`: phases **OD1-OD5** (the iron chain, the fifteen other pulverizer dust recipes, the
+  eight other smelting recipes), the `SELFTEST=dust` branch, `clear_out` (the slot-clear read-back),
+  the arena's z extent to z=34 (the rig sits at z=30) and the control leg's `oritech:iron_dust`.
+
+### Deviations (slice 42)
+
+1. **The clump -> gem centrifuge branch is not carried.** Its recipes take `#c:clumps/*` and make
+   the gems, which smelt into ingots; the gems and clumps are jar items with no carried consumer
+   yet. Also not carried: `dust/steel`, `dust/electrum`, `dust/platinum` (no platinum ingot is
+   carried), the uranium/plutonium dusts and the `c:dusts/*` tags nothing here reads. The coverage
+   table has the summary.
+2. **`PulverizerBlockEntity.combineSmallDusts` is not ported**: the pulverizer's automatic 9-to-1
+   combine needs a crafting-grid match the pin does not offer a mod. The same combine is the jar's
+   crafting recipe, carried and proven in a real table (AM's five cases).
+3. Standing: the fuel generator (uncarried fluids), the splicer GUI button (slice 23), the
+   hunter-mode cycle (`blocked(no-hunter-mode-cycle)`), the age-less crop query
+   (`blocked(no-bonemeal-validity-query)`), the comparator modes (`blocked(no-addon-mode-control)`)
+   and the augment stations (`blocked(no-augment-insertion-surface)`).
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (inventory, 17/9/5 resolution, per-part verdicts) | cited above | `oritech-dustchain/gate.log` |
+| hosted red (run 50118420794, head dd1f863, old content) | ladder **294 passed**; default e2e **FAIL + EXIT:1** at OD1 (`FAIL: INPUT is 'empty', expected 'minecraft:iron_ore x1'`) | mirror `github-actions-probes/oritech/run-50118420794/` |
+| hosted attempt (run 50135374743, head d792e2f) | ladder **294 passed**; default e2e **FAIL + EXIT:1** at OD1 (`FAIL: OUT1 is 'empty', expected 'oritech:raw_nickel x1'`) - a test-script error: the pulverizer's `ore/iron` has one result (the grinder's is the two-result file); fixed | mirror `github-actions-probes/oritech/run-50135374743/` |
+| hosted green (run 50161757328, head c83e328, released 0.2.110 primary) | ladder **294 passed**, fmt EXIT:0, clippy EXIT:0; default **PASS + EXIT:0**; inverted `SELFTEST=dust` **FAIL + EXIT:1** | mirror `github-actions-probes/oritech/run-50161757328/` |
+| unit | **294 passed**, 0 failed (292 baseline + 2 new pins) | `unit.log` (run 50161757328) |
+| fmt + clippy (`-D warnings`) | EXIT:0 / EXIT:0 | `fmt.log`, `clippy.log` (run 50161757328) |
+| package x2 (0.2.50) | hosted, byte-identical **569,378 B**, sha256 `3e4306db…cc04`, `BUILD_CMP=identical`, 655 entries, version 0.2.50 inside, no `Cargo.lock` | `package-manifest.txt` (run 50161757328) |
+| package x2 (0.2.50, final tree) | hosted after the README sync, byte-identical **569,973 B**, sha256 `7ca45d40…5610c`, `BUILD_CMP=identical`, 655 entries, version 0.2.50 inside, no `Cargo.lock`; `verify-sdk-package.py` `1/1 package(s) verified` (`package matches the tree` green) | `package-manifest.txt` (run 50193981001) |
+| hosted re-run after the README sync (run 50193981001, head eead867) | ladder **294 passed**, fmt EXIT:0, clippy EXIT:0; default **PASS + EXIT:0**; inverted `SELFTEST=dust` **FAIL + EXIT:1** (`FAIL: ENERGY is '0', expected '32'`) | mirror `github-actions-probes/oritech/run-50193981001/` |
+| check + fits | EXIT:0, `7ec3f5b made for` | `package-check.log`, `package-fits.log` |
+
+### In-game verdicts (0.2.50 code, hosted run 50161757328)
+
+```
+  oritech:pulverizer/ore/iron: iron ore -> minecraft:raw_iron x2 for exactly 3200 FE
+  oritech:pulverizer/raw/iron: raw iron -> oritech:iron_dust x1 + oritech:small_iron_dust x3 for exactly 3200 FE
+  the 200-tick smelting recipe at the 0.5 speed: 100 ticks, minecraft:iron_ingot x1 for exactly 3200 FE
+  minecraft:copper_ore -> minecraft:raw_copper x2 (out1 empty) for exactly 3200 FE
+  minecraft:gold_ore -> minecraft:raw_gold x2 (out1 empty) for exactly 3200 FE
+  minecraft:raw_copper -> oritech:copper_dust x1 (out1 oritech:small_copper_dust x3) for exactly 3200 FE
+  minecraft:raw_gold -> oritech:gold_dust x1 (out1 oritech:small_gold_dust x3) for exactly 3200 FE
+  oritech:raw_nickel -> oritech:nickel_dust x1 (out1 oritech:small_nickel_dust x3) for exactly 3200 FE
+  oritech:raw_platinum -> oritech:platinum_dust x1 (out1 oritech:small_platinum_dust x3) for exactly 4800 FE
+  minecraft:iron_ingot -> oritech:iron_dust x1 (out1 empty) for exactly 3200 FE
+  minecraft:copper_ingot -> oritech:copper_dust x1 (out1 empty) for exactly 3200 FE
+  minecraft:gold_ingot -> oritech:gold_dust x1 (out1 empty) for exactly 3200 FE
+  oritech:nickel_ingot -> oritech:nickel_dust x1 (out1 empty) for exactly 3200 FE
+  minecraft:iron_nugget -> oritech:small_iron_dust x1 (out1 empty) for exactly 3200 FE
+  oritech:copper_nugget -> oritech:small_copper_dust x1 (out1 empty) for exactly 3200 FE
+  minecraft:gold_nugget -> oritech:small_gold_dust x1 (out1 empty) for exactly 3200 FE
+  oritech:nickel_nugget -> oritech:small_nickel_dust x1 (out1 empty) for exactly 3200 FE
+  oritech:platinum_nugget -> oritech:small_platinum_dust x1 (out1 empty) for exactly 3200 FE
+  oritech:copper_dust -> minecraft:copper_ingot x1 for exactly 3200 FE
+  oritech:gold_dust -> minecraft:gold_ingot x1 for exactly 3200 FE
+  oritech:nickel_dust -> oritech:nickel_ingot x1 for exactly 3200 FE
+  oritech:small_iron_dust -> minecraft:iron_nugget x1 for exactly 800 FE
+  oritech:small_copper_dust -> oritech:copper_nugget x1 for exactly 800 FE
+  oritech:small_gold_dust -> minecraft:gold_nugget x1 for exactly 800 FE
+  oritech:small_nickel_dust -> oritech:nickel_nugget x1 for exactly 800 FE
+  oritech:small_platinum_dust -> oritech:platinum_nugget x1 for exactly 800 FE
+  recipe PASS: all 26 carried recipes crafted in a real table with their declared output id and count, every ingredient consumed, and the generator's grid one nickel short crafting nothing
+PASS: … and nine small iron dusts crafting one iron dust in a real table while eight craft nothing
+EXIT:0
+```
+```
+  SELFTEST_DUST: expecting one more tick's FE than the craft spends (selftest: must fail)
+FAIL: ENERGY is '0', expected '32'
+EXIT:1
+```
+
+The dust claims are fail-capable four ways: each machine is primed with exactly
+`time x 32 FE` (a slower one starves unfinished, a faster one leaves FE), the two-result
+recipes assert BOTH output slots, the 9-to-1 combine has the 8-small differential, and
+`SELFTEST=dust` inverts OD2's spend and exits 1.
+
+Upstream-defect check: none found. The one mismatch (OD1 expecting a second result the pulverizer's
+`ore/iron` does not declare - the grinder's file is the two-result one) was this port's harness
+error, fixed in `tools/e2e.sh`; no upstream report is warranted.
+
+Visual: headless (tools/e2e.sh makes no ctl screenshot call, so the offscreen run cannot capture a frame; the run had no e2e-shots artifact), no frames, no visual claim
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04); single backend: no other backend tried
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `oritech:iron_dust`, `oritech:small_iron_dust` | tested | OD2 (3,200 FE), OD4 (dust/iron from an ingot; smalldust from a nugget), OD5 (smelting both), AM (9 -> 1, 8 -> nothing) |
+| `oritech:{copper,gold,nickel,platinum}_dust` and their small forms | tested | OD4 (from raw, ingot or nugget), OD5 (smelting), AM (9 -> 1) |
+| `oritech:{copper,nickel,platinum}_nugget` | tested | OD5: each is its small dust's smelt result |
+| `recipe:oritech:pulverizer` dust branch | tested | OD1/OD2/OD4: 17 carried recipes, each with its declared out0/out1 and input consumed |
+| `oritech:{clump,small_clump,gem}` family | not ported | the clump -> gem centrifuge branch needs `c:clumps/*` and the gems (deviation 1) |
+| `combineSmallDusts` (the pulverizer's automatic combine) | not ported | no crafting-grid match surface for a mod; the crafting recipe is tested instead (deviation 2) |
+| the remaining 99 pulverizer files | not ported | they need clumps/gems, another mod's items or `c:` tags this pack has no item for |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.50)
+
+> The ore-processing dust chain: the five metals' dusts, small dusts and nuggets
+> are carried with the jar's own models and textures, and so are the recipes that
+> then resolve - an ore pulverizes into raw ores, a raw ore into one dust plus
+> three small dust, an ingot or a nugget into its dust; a dust smelts back into
+> its ingot and a small dust into its nugget; and nine small dusts craft one
+> dust in a table (eight craft nothing). Every `c:raw_materials/*` and
+> `c:nuggets/*` tag the recipes name is declared. Covered by two parser pins and
+> fail-capable in-game phases with an inversion (`ENERGY is '0', expected '32'`).
+> Package 569,973 B, sha256 `7ca45d408dd60925c1c70a1aba69411b988f2a7cbd2d1d7720561f8d6bc5610c` (the final
+> README-synced rebuild, run 50193981001; the first 0.2.50 package was 569,378 B, `3e4306db…cc04`,
+> run 50161757328).
+
+## Next slice
+
+**The clump -> gem centrifuge branch.** Gap line: slice 42's coverage row
+`oritech:{clump,small_clump,gem} family | not ported | the clump -> gem centrifuge branch needs
+c:clumps/* and the gems (deviation 1)`. It fits the tier because the centrifuge already runs (slice
+9) and the work is the jar's clump/small-clump/gem items plus the `oritech:centrifuge` files that
+then resolve (`clump/iron` is `#c:clumps/iron` -> `iron_gem x1` + `small_nickel_dust x3` in 100
+ticks at 64 FE). Gate first: which centrifuge files resolve once the clump items are carried and
+`c:clumps/*` is declared, and whether the gems' smelting files resolve. The in-game assertion that
+would prove it: assemble a centrifuge with a core above it, feed one carried clump, prime exactly
+6,400 FE, and assert the parsed `/oritech info` line reads the gem in `out0` after exactly 100
+ticks with the buffer at 0, then smelt that gem into its ingot in the powered furnace for exactly
+3,200 FE, with an 8-small-clump grid crafting nothing and `SELFTEST=gem` failing EXIT:1 naming the
+observed FE. The fuel generator (uncarried fluids), the splicer GUI button, the hunter-mode cycle,
+the age-less crop query, the comparator modes and the augment stations stand unchanged.
+
+## Slice 43 - the clump -> gem centrifuge branch (0.2.51, SDK 7ec3f5b)
+
+**Why this family:** the notes tail named it: *"The clump -> gem centrifuge branch."* Gap line: slice
+42's coverage row `oritech:{clump,small_clump,gem} family | not ported | the clump -> gem centrifuge
+branch needs c:clumps/* and the gems (deviation 1)`. It fits the tier because the centrifuge and the
+powered furnace already run (slices 9 and 2) and the work is the jar's clump/small-clump/gem items,
+the `c:clumps/*` tags and the recipes that then resolve - no new machine, no new hook. Manifest
+already at the pin (`7ec3f5b`), so no recut. Version 0.2.50 -> **0.2.51** (verified unused at the gate:
+registry `main` head was 0.2.50 - the entry carries our published package - and no open
+`submit/oritech-*` PR; no 0.2.51 release, tag, branch or PR).
+
+**Class + tier** unchanged: class `content`, tier `deep` (`ports/ledger.csv`), delivered in the
+**machines** shape this slice needs (the centrifuge's item table gets five more files, the smelting
+table four; the crafting table five). No renderer, no GUI, no new block.
+
+### The gate (artefact `../_shared/evidence/oritech-clumpgem/gate.log`)
+
+Jar re-derived: `oritech-neoforge-1.21.1-1.2.13.jar`, sha256 `32600bf5…1b828` (5,184 entries).
+Every branch item has its jar model and texture (16: five clumps, five small clumps, five gems and
+fluxite).
+
+| Part | Verdict | Citation |
+|---|---|---|
+| centrifuge item clump files | **5 resolve** | `centrifuge/clump/{iron,copper,gold,nickel,platinum}`: all results are carried (gems, small dusts, fluxite) once `c:clumps/*` is declared |
+| `c:clumps/*` tags | **5 carried** | the jar's files name `oritech:<metal>_clump` plus `create:crushed_raw_*` (`required: false`, create absent); only the Oritech member is written |
+| gem smelting files | **4 resolve** | iron/copper/gold -> vanilla ingots, nickel -> `oritech:nickel_ingot`; platinum's result `oritech:platinum_ingot` is absent -> **not carried** |
+| clump crafting files | **5 resolve** | shapeless 9 small clump -> 1 clump |
+| fluxite | **carried** | the platinum clump's second result |
+| fluid clump files | **not this slice** | `centrifuge/fluid/clump/*` (5): the fluid table's clump branch; the Fluid Addon family is proven by `fluid/clay` |
+| foundry gem files | **not this slice** | `foundry/alloy/gem/{iron,copper,gold,nickel}` (4) resolve with the foundry ported - a foundry family |
+| atomic forge gem files | **not this slice** | `atomicforge/dust/*` (5) need two fluxite each |
+| `uranium_gem` | **not carried** | the jar's `c:clumps/uranium` is create-only: nothing here makes it |
+
+### What was added
+
+- Content (`tools/carry_content.py`): 16 items in `ITEMS` (5 clumps, 5 small clumps, 5 gems,
+  fluxite), 14 files in `REWRITTEN_RECIPES` (5 centrifuge, 5 clump crafting, 4 gem smelting) and
+  5 tags in `CONVENTION_TAGS` (`c:clumps/*`). `--check` -> `728 files, 0 differ` (was 645).
+- `src/runtime.rs`: `the_centrifuge_parses_the_jars_iron_clump_recipe` (the tag ingredient, two
+  results, 100 ticks), `a_clump_centrifuge_run_spends_exactly_6400_fe` and
+  `the_platinum_clump_file_is_150_ticks_for_exactly_9600_fe`. **All three passed first** - the
+  parser already accepts tags and two results; the change this slice makes is data, so the honest
+  red is the hosted ladder's count pins (below), not a faked unit red.
+- `src/support.rs`: the carried-recipe count pin 37 -> **46** (31 crafting + 15 smelting) and the
+  centrifuge pin 2 -> **7**, with the iron clump file's tag ingredient and results asserted.
+- `tools/craft_check.py`: the five 9-small -> 1-clump cases (`SMALL_CLUMPS`) and the 8-small
+  differential.
+- `tools/e2e.sh`: `clump_case` (an assembled centrifuge per carried clump file) and the phases
+  **GA** (the five clumps: 6,400 FE each, platinum 9,600), **GB** (iron gem -> iron ingot in the
+  powered furnace, 3,200 FE) and **GC** (the other three gem smelting files), the
+  `SELFTEST=gem`/`SELFTEST_GEM=1` inversion, and the PASS line's claim.
+
+### Deviations (slice 43)
+
+1. **The platinum gem's smelting file is not carried**: its result `oritech:platinum_ingot` is not
+   in this package. The platinum gem itself is carried (the platinum clump's result).
+2. **The phase labels GA/GB/GC repeat the Fragment Forge's**: the log therefore has two `== GA:`
+   lines (mine says `one carried clump per centrifuge file...`, the forge's
+   `an unassembled Fragment Forge...`). Kept as run, not renamed after the evidence.
+3. **`Cargo.toml`'s package version stays 0.2.32**: the mod's version is `horizon-mod.toml`'s (the
+   file's own comment), as every earlier slice left it.
+4. Standing: the fuel generator (uncarried fluids), the splicer GUI button (slice 23), the
+   hunter-mode cycle (`blocked(no-hunter-mode-cycle)`), the age-less crop query
+   (`blocked(no-bonemeal-validity-query)`), the comparator modes (`blocked(no-addon-mode-control)`)
+   and the augment stations (`blocked(no-augment-insertion-surface)`).
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (inventory, per-part verdicts) | cited above | `oritech-clumpgem/gate.log` |
+| dispatch 1 (run 50273357888, sengi runner) | **discarded: queued four hours with no runner**; cancelled, re-dispatched on GitHub-hosted | - |
+| hosted red (run 50312702377, head 67760c9, old content) | fmt EXIT:0; **297 tests: 295 passed, 2 failed** - exactly the two count pins (`every_carried_centrifuge_recipe...`: 2 found, expected 7; `the_carried_recipes...`: 37 found, expected 46); e2e **skipped** by the `needs: ladder` gate | mirror `github-actions-probes/oritech/run-50312702377/` |
+| hosted attempt (run 50313471130, head 2f1653a) | **fmt EXIT:1** only: rustfmt wants `clump["ingredients"][0], "#c:clumps/iron",` on one line | mirror `run-50313471130/` |
+| hosted green (run 50314210111, head 769c2f3, ubuntu-24.04, selftest_name=gem) | ladder success; fmt EXIT:0, clippy EXIT:0, **297 passed**; default e2e **PASS + EXIT:0**; inverted `SELFTEST=gem` **FAIL + EXIT:1** (`FAIL: ENERGY is '0', expected '64'`) | mirror `github-actions-probes/oritech/run-50314210111/` |
+| unit | **297 passed**, 0 failed (294 baseline + 3 new pins) | `unit.log` (run 50314210111) |
+| fmt + clippy (`-D warnings`) | EXIT:0 / EXIT:0 | `fmt.log`, `clippy.log` (run 50314210111) |
+| package x2 (0.2.51) | hosted, byte-identical **613,116 B**, sha256 `f38c867b…9d3595`, `BUILD_CMP=identical`, version 0.2.51 inside, no `Cargo.lock`; deployed by the mirror | `package-manifest.txt`, `package-deployed.txt` (run 50314210111) |
+| check + fits | EXIT:0, `7ec3f5b made for` | `package-check.log`, `package-fits.log` |
+
+### In-game verdicts (0.2.51 code, hosted run 50314210111)
+
+```
+== GA: one carried clump per centrifuge file makes its gem and byproduct, exact FE ==
+  oritech:iron_clump -> oritech:iron_gem x1 + oritech:small_nickel_dust x3 in exactly 100 ticks for exactly 6400 FE
+  oritech:copper_clump -> oritech:copper_gem x1 + oritech:small_gold_dust x3 in exactly 100 ticks for exactly 6400 FE
+  oritech:gold_clump -> oritech:gold_gem x1 + oritech:small_copper_dust x3 in exactly 100 ticks for exactly 6400 FE
+  oritech:nickel_clump -> oritech:nickel_gem x1 + oritech:small_platinum_dust x2 in exactly 100 ticks for exactly 6400 FE
+  oritech:platinum_clump -> oritech:platinum_gem x1 + oritech:fluxite x1 in exactly 150 ticks for exactly 9600 FE
+== GB: the iron gem smelts into an iron ingot in the powered furnace for exactly 3,200 FE ==
+  oritech:iron_gem -> minecraft:iron_ingot x1 in exactly 100 ticks for exactly 3200 FE
+== GC: every other carried gem smelting file runs in the same furnace ==
+  oritech:copper_gem -> minecraft:copper_ingot x1 for exactly 3200 FE
+  oritech:gold_gem -> minecraft:gold_ingot x1 for exactly 3200 FE
+  oritech:nickel_gem -> oritech:nickel_ingot x1 for exactly 3200 FE
+iron clump: 9 small iron clumps -> {"count": 1, "item": "oritech:iron_clump", "slot": 200}
+eight small iron clumps -> {"item": null, "slot": 200}
+recipe PASS: all 31 carried recipes crafted in a real table with their declared output id and count, every ingredient consumed, and the generator's grid one nickel short crafting nothing
+PASS: … EXIT:0
+```
+```
+SELFTEST_GEM: expecting one more tick's FE than the craft spends (selftest: must fail)
+FAIL: ENERGY is '0', expected '64'
+EXIT:1
+```
+
+The clump claims are fail-capable three ways: each centrifuge is primed with exactly
+`ticks x 64 FE` (a slower machine starves unfinished, a faster one leaves FE), both output slots
+are asserted against the jar's file, and `SELFTEST=gem` inverts GA's buffer expectation and
+exits 1.
+
+Upstream-defect check: none found. The jar's files are internally consistent (every centrifuge
+result is a real item; the tags name the clumps their recipes expect), so no upstream report is
+warranted.
+
+Visual: headless (tools/e2e.sh makes no ctl screenshot call, so the offscreen run cannot capture a frame; the run had no e2e-shots artifact), no frames, no visual claim
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full override=--backend; route said sengi); first tried sengi -> failed: queued 4h with no runner (run 50273357888 cancelled); fallback github
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `oritech:iron_clump`, `small_iron_clump`, `iron_gem` | tested | GA (6,400 FE), GB (gem -> ingot, 3,200 FE), AM (9 -> 1; 8 -> nothing) |
+| `oritech:{copper,gold,nickel,platinum}_{clump,gem}` and their small clumps | tested | GA (6,400; 6,400; 6,400; 9,600), GC (copper/gold/nickel gem smelting), AM (9 -> 1 each) |
+| `oritech:fluxite` | tested | GA platinum case: out1 `oritech:fluxite x1` |
+| `c:clumps/*` tags | tested | the five GA centrifuge legs resolve through them |
+| `recipe:oritech:centrifuge` clump branch | tested | GA: five item files, each with its declared out0/out1 and input consumed |
+| platinum gem smelting | not ported | result `oritech:platinum_ingot` absent (deviation 1) |
+| `centrifuge/fluid/clump/*` (5) | not ported | the fluid table's clump branch (gate) |
+| `foundry/alloy/gem/*` (4 resolve) | not ported | a foundry family (gate); named in `## Next slice` |
+| `atomicforge/dust/*` (5) | not ported | two fluxite each (gate) |
+| `uranium_gem` | not ported | no oritech member of `c:clumps/uranium` (gate) |
+| the remaining 99 pulverizer files | not ported | unchanged (slice 42) |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.51)
+
+> The clump -> gem centrifuge branch: the five metals' clumps, small clumps and
+> gems (plus fluxite) are carried with the jar's own models and textures, and
+> so are the `c:clumps/*` tags and the recipes that then resolve - a clump in
+> the centrifuge becomes its gem and a byproduct (iron -> iron gem + three
+> small nickel dust in exactly 100 ticks for exactly 6,400 FE, platinum in 150
+> ticks for 9,600), a gem smelts back into its ingot in the powered furnace for
+> exactly 3,200 FE, and nine small clumps craft one clump in a table (eight
+> craft nothing). Covered by three parser/math pins and fail-capable in-game
+> phases with an inversion (`ENERGY is '0', expected '64'`). Package 613,116 B,
+> sha256 `f38c867ba18add711b8989b0776c5c344a52457d55b8fa19eb37b69f3a9d3595`.
+
+## Next slice
+
+**The foundry's gem alloys.** Gap line: the slice-43 gate (*"foundry gem files |
+not this slice | `foundry/alloy/gem/{iron,copper,gold,nickel}` (4) resolve with
+the foundry ported - a foundry family"*) and the coverage row
+`foundry/alloy/gem/* (4 resolve) | not ported`. It fits the tier because the
+foundry already runs (slice 10) and the gems are now carried: the work is four
+jar files that turn two gems into three ingots in 80 ticks at 128 FE. The
+in-game assertion that would prove it: assemble a foundry with three cores,
+feed two iron gems, prime exactly 10,240 FE, and assert the parsed
+`/oritech info` line reads `minecraft:iron_ingot x3` in `out0` after exactly
+80 ticks with the buffer at 0 and both inputs emptied, then the copper, gold
+and nickel files the same way, with a one-gem control making nothing and
+`SELFTEST=gemalloy` failing EXIT:1 naming the observed FE. The platinum gem
+file waits on `oritech:platinum_ingot` (slice 43 deviation 1), and the
+fuel generator, the splicer GUI button, the hunter-mode cycle, the age-less
+crop query, the comparator modes and the augment stations stand unchanged.
+
+## Slice 44 - the foundry's gem alloys (0.2.52, SDK 7ec3f5b)
+
+**Why this family:** the notes tail named it: *"The foundry's gem alloys."* Gap line: slice 43's
+coverage row `foundry/alloy/gem/* (4 resolve) | not ported | a foundry family (gate)` and its gate
+line `foundry gem files | not this slice | foundry/alloy/gem/{iron,copper,gold,nickel} (4) resolve
+with the foundry ported - a foundry family`. It fits the tier because the foundry already runs
+(slice 10) and the gems are carried (slice 43): four data files, no new machine, no new hook.
+Manifest already at the pin (`7ec3f5b`), so no recut. Version 0.2.51 -> **0.2.52** (verified unused
+at the gate: registry `main` head was 0.2.50, no open `submit/oritech-*` PR; 0.2.51 is delivered but
+unpublished, and no 0.2.52 release, tag, branch or PR exists).
+
+**Class + tier** unchanged: class `content`, tier `deep` (`ports/ledger.csv`), delivered in the
+**machines** shape this slice needs (the foundry's `oritech:foundry` table gets four more files).
+No renderer, no GUI, no new block.
+
+### The gate (artefact `../_shared/evidence/oritech-gemalloy/gate.log`)
+
+Jar re-derived: `oritech-neoforge-1.21.1-1.2.13.jar`, sha256 `32600bf5…1b828` (5,184 entries).
+
+| Part | Verdict | Citation |
+|---|---|---|
+| `foundry/alloy/gem/iron.json` | **resolves** | 2 x `oritech:iron_gem` -> `minecraft:iron_ingot x3`, 80 ticks |
+| `foundry/alloy/gem/copper.json` | **resolves** | 2 x `oritech:copper_gem` -> `minecraft:copper_ingot x3`, 80 ticks |
+| `foundry/alloy/gem/gold.json` | **resolves** | 2 x `oritech:gold_gem` -> `minecraft:gold_ingot x3`, 80 ticks |
+| `foundry/alloy/gem/nickel.json` | **resolves** | 2 x `oritech:nickel_gem` -> `oritech:nickel_ingot x3`, 80 ticks |
+| `foundry/alloy/gem/platinum.json` | **not carried** | result `oritech:platinum_ingot` is absent from this package (slice 43 deviation 1) |
+| the gems | **carried** | slice 43's items, each with its 26.3 definition and declaration |
+| `oritech:nickel_ingot` | **carried** | slice 7's item chain |
+
+Energy: 80 ticks x 128 FE a tick (`foundryData`) = exactly **10,240 FE**, no addon.
+
+### What was added
+
+- Content (`tools/carry_content.py`): four files in `REWRITTEN_RECIPES`
+  (`foundry/alloy/gem/{iron,copper,gold,nickel}.json`) in the bare-ingredient form 26.3 loads.
+  `--check` -> `732 files, 0 differ` (was 728).
+- `src/support.rs`: the carried foundry count pin 4 -> **8** and, for
+  `foundry/alloy/gem/iron.json`, its two `oritech:iron_gem` ingredients, its
+  `minecraft:iron_ingot x3` result and its 80-tick time.
+- `src/runtime.rs`: `IRON_GEM_ALLOY` (the jar's file verbatim) and
+  `a_gem_alloy_is_two_gems_for_three_ingots_in_eighty_ticks` (the pair, the result, `foundry_ticks`
+  80 = 80 ticks, 80 x 128 = 10,240 FE, and the craft plan: two slots of one gem each pay, one gem
+  does not, two in one slot pay both).
+- `tools/e2e.sh`: `gem_alloy_case` (one assembled foundry per carried gem file, primed exactly
+  `80 x 128` FE), `gem_control` (one iron gem; a platinum pair), the phase **FF**, the
+  `SELFTEST=gemalloy`/`SELFTEST_GEMALLOY=1` inversion, and the PASS line's claim.
+
+### Deviations (slice 44)
+
+1. **The runtime derivation pin passed first**: the foundry parser was already generic (two
+   ingredients, one result with a count), so the product change is data. The honest red is the
+   hosted ladder's count pin (run 50419096522: 4 found, expected 8), not a faked unit red.
+2. **The platinum gem file is not carried**: its result `oritech:platinum_ingot` is absent
+   (slice 43 deviation 1). Its differential is in game: a platinum pair's clicks are refused and
+   nothing is made.
+3. **`Cargo.toml`'s package version stays 0.2.32**: the mod's version is `horizon-mod.toml`'s (the
+   file's own comment), as every earlier slice left it.
+4. Standing: the fuel generator (uncarried fluids), the splicer GUI button (slice 23), the
+   hunter-mode cycle (`blocked(no-hunter-mode-cycle)`), the age-less crop query
+   (`blocked(no-bonemeal-validity-query)`), the comparator modes (`blocked(no-addon-mode-control)`)
+   and the augment stations (`blocked(no-augment-insertion-surface)`).
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (inventory, per-part verdicts) | cited above | `oritech-gemalloy/gate.log` |
+| hosted red (run 50419096522, head 0f920dd, push twin) | fmt EXIT:0; **298 tests: 297 passed, 1 failed** - exactly the foundry count pin (`every_carried_foundry_recipe...`: 4 found, expected 8); clippy not reached; e2e **skipped** by the `needs: ladder` gate | mirror `run-50419096522/` |
+| hosted attempt (run 50421248544, head 9515744, selftest_name=gemalloy) | ladder success; e2e job **cancelled externally mid-run** (no harness verdict) - re-dispatched on the same bytes with warm Actions caches | `run-50421248544/watch-status.txt` |
+| hosted green (run 50428761821, head 9515744, ubuntu-24.04, selftest_name=gemalloy) | ladder success; fmt EXIT:0, clippy EXIT:0, **298 passed**; default e2e **PASS + EXIT:0**; inverted `SELFTEST=gemalloy` **FAIL + EXIT:1** (`ENERGY is '0', expected '128'`) | mirror `run-50428761821/` |
+| hosted README rebuild (run 50439296222, head 0b4a33e) | ladder success; package x2 byte-identical from the final tree (the README synced to the branch — `prepare` does not copy it); its e2e job was **cancelled while queued** (GitHub-hosted queue saturated, 26 queued runs) because the only delta from 50428761821 is `README.md`, which no e2e phase reads | mirror `run-50439296222/` |
+| unit | **298 passed**, 0 failed (297 baseline + 1 new derivation pin) | `unit.log` (run 50428761821) |
+| fmt + clippy (`-D warnings`) | EXIT:0 / EXIT:0 | `fmt.log`, `clippy.log` (run 50428761821) |
+| package x2 (0.2.52) | hosted, byte-identical **615,757 B**, sha256 `6cce2b0f…764789`, `BUILD_CMP=identical`, version 0.2.52 inside, no `Cargo.lock`; deployed by the mirror | `package-manifest.txt`, `package-deployed.txt` (run 50439296222) |
+| check + fits | EXIT:0, `7ec3f5b made for` | `package-check.log`, `package-fits.log` |
+
+### In-game verdicts (0.2.52 code, hosted run 50428761821)
+
+```
+== FF: the gem alloys - two gems into three ingots, 80 ticks, exactly 10,240 FE ==
+  two oritech:iron_gem -> minecraft:iron_ingot x3 in exactly 80 ticks for exactly 10240 FE
+  two oritech:copper_gem -> minecraft:copper_ingot x3 in exactly 80 ticks for exactly 10240 FE
+  two oritech:gold_gem -> minecraft:gold_ingot x3 in exactly 80 ticks for exactly 10240 FE
+  two oritech:nickel_gem -> oritech:nickel_ingot x3 in exactly 80 ticks for exactly 10240 FE
+  one iron gem: progress 0, recipe none, 5000 FE kept, nothing made
+  two platinum gems (no carried file): progress 0, recipe none, 5000 FE kept, nothing made
+PASS: … EXIT:0
+```
+```
+  SELFTEST_GEMALLOY: expecting one more tick's FE than the alloy spends (selftest: must fail)
+FAIL: ENERGY is '0', expected '128'
+EXIT:1
+```
+
+The gem claims are fail-capable four ways: each foundry is primed with exactly `80 x 128` FE (a
+slower machine starves unfinished, a faster one leaves FE), the one output slot is asserted against
+the jar's file (`x3`), the one-gem and platinum controls prove the pair is required and the
+un-carried file matches nothing, and `SELFTEST=gemalloy` inverts the buffer expectation and exits 1.
+
+Upstream-defect check: none found. The four files are internally consistent (both ingredients and
+the result exist here, 80 ticks is positive), so no upstream report is warranted.
+
+Visual: headless (tools/e2e.sh makes no ctl screenshot call, so the offscreen run cannot capture a frame; the run had no e2e-shots artifact), no frames, no visual claim
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full); single backend: no other backend tried
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `foundry/alloy/gem/{iron,copper,gold,nickel}` | tested | FF: 80 ticks, exactly 10,240 FE, `out0` x3, both inputs emptied, buffer 0 |
+| `foundry/alloy/gem/platinum` | not ported | result `oritech:platinum_ingot` absent (deviation 2); in game a platinum pair is refused and makes nothing |
+| `oritech:{iron,copper,gold,nickel}_gem` | tested | FF: two gems -> three ingots each |
+| the remaining 25 foundry alloys | not ported | unchanged (slice 10): their results or ingredients name items/tags this package lacks |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.52)
+
+> The foundry's gem alloys: the four `foundry/alloy/gem/*` files whose result
+> and every ingredient exist here are carried, so two iron gems alloy into
+> three iron ingots in exactly 80 ticks for exactly 10,240 FE (copper, gold and
+> nickel the same, nickel into nickel ingots). The platinum file waits on
+> `oritech:platinum_ingot`. Covered by a derivation pin and a carried-data pin,
+> fail-capable in game with a one-gem control, a platinum differential and the
+> `SELFTEST=gemalloy` inversion (`ENERGY is '0', expected '128'`). Package
+> 615,757 B, sha256
+> `6cce2b0f5bccba303f657982d5bd0e00f176cb9e25417417baf25efd68764789`.
+
+## Next slice
+
+**The fluid clump branch.** Gap line: slice 44's coverage row
+`centrifuge/fluid/clump/* (5) | not ported | the fluid table's clump branch (gate)`
+(slice 43's gate). It fits the tier because the centrifuge's fluid table and
+the Fluid Addon family already run (the `fluid/clay` leg), and the clumps,
+gems and `c:clumps/*` tags are carried (slice 43): five data files, water in,
+two gems out. The in-game assertion that would prove it: assemble a centrifuge
+with a Fluid Addon in one of its two slots, fill exactly 1,000 mB of water,
+feed one iron clump, prime exactly 9,600 FE (150 ticks x 64 FE), and assert the
+parsed `/oritech info` line reads `oritech:iron_gem x2` in `out0` after exactly
+150 ticks with the tank 1,000 mB lighter, the input emptied and the buffer at 0;
+then the platinum file (225 ticks, exactly 14,400 FE,
+`oritech:platinum_gem x2`), with a water-less control making nothing and
+`SELFTEST=fluidclump` failing EXIT:1 naming the observed FE.
+
+## Slice 45 - the fluid table's clump branch (0.2.53, SDK 7ec3f5b)
+
+**Why this family:** the notes tail named it: *"The fluid clump branch."* Gap line: slice 44's
+coverage row `centrifuge/fluid/clump/* (5) | not ported | the fluid table's clump branch (gate)`
+(slice 43's gate line `fluid clump files | not this slice`). It fits the tier because the
+centrifuge's fluid table and the Fluid Addon family already run (the `fluid/clay` leg, slice 9) and
+the clumps, gems and `c:clumps/*` tags are carried (slice 43): five data files, water in, two gems
+out. Manifest already at the pin (`7ec3f5b`), so no recut. Version 0.2.52 -> **0.2.53** (verified
+unused at the gate: registry `main` head was 0.2.52 - our own published package - and no open
+`submit/oritech-*` PR).
+
+**Class + tier** unchanged: class `content`, tier `deep` (`ports/ledger.csv`), delivered in the
+**machines** shape this slice needs (the centrifuge's fluid table gets five more files). No
+renderer, no GUI, no new block.
+
+### The gate (artefact `../_shared/evidence/oritech-fluidclump/gate.log`)
+
+Jar re-derived: `oritech-neoforge-1.21.1-1.2.13.jar`, sha256 `32600bf5…1b828` (5,184 entries).
+
+| Part | Verdict | Citation |
+|---|---|---|
+| `centrifuge/fluid/clump/iron.json` | **resolves** | water (no amount: the 1,000 mB bucket default) + `c:clumps/iron` -> `oritech:iron_gem x2`, 150 ticks |
+| `centrifuge/fluid/clump/copper.json` | **resolves** | water + `c:clumps/copper` -> `oritech:copper_gem x2`, 150 ticks |
+| `centrifuge/fluid/clump/gold.json` | **resolves** | water + `c:clumps/gold` -> `oritech:gold_gem x2`, 150 ticks |
+| `centrifuge/fluid/clump/nickel.json` | **resolves** | water + `c:clumps/nickel` -> `oritech:nickel_gem x2`, 150 ticks |
+| `centrifuge/fluid/clump/platinum.json` | **resolves** | water + `c:clumps/platinum` -> `oritech:platinum_gem x2`, 225 ticks |
+| `minecraft:water` | **carried** | the engine's own fluid (the clay leg's) |
+| `c:clumps/*` tags | **carried** | slice 43's `CONVENTION_TAGS` |
+| the clumps and gems | **carried** | slice 43's `ITEMS` |
+
+Energy: 150 ticks x 64 FE a tick (`centrifuge_energy_usage`) = exactly **9,600 FE**;
+platinum 225 x 64 = exactly **14,400 FE**.
+
+### What was added
+
+- Content (`tools/carry_content.py`): five files in `REWRITTEN_RECIPES`
+  (`centrifuge/fluid/clump/{iron,copper,gold,nickel,platinum}.json`, the bare `#c:clumps/<metal>`
+  ingredient form). `--check` -> `737 files, 0 differ` (was 732).
+- `src/runtime.rs`: `the_centrifuge_parses_the_jars_iron_fluid_clump_recipe` (the file verbatim:
+  water defaulted to 1,000 mB, the tag, one result x2, 150 ticks; the tank rule 1,000 runs, 999 not,
+  no addon not) and
+  `a_fluid_clump_run_is_150_ticks_for_exactly_9600_fe_and_platinum_225_for_14400`.
+- `src/support.rs`: the centrifuge carried-recipe count pin 7 -> **12** and, for
+  `centrifuge/fluid/clump/iron.json`, its water-with-no-amount `fluidInput`, its `c:clumps/iron` tag
+  and its `oritech:iron_gem x2`.
+- `tools/e2e.sh`: `fluid_clump_rig` (CC/CD's shape: core above, Fluid Addon in the north slot,
+  clicks from the south) and `fluid_clump_case`, the phases **CJ** (the five fluid clump files,
+  exact FE, tank drained), **CK** (platinum, primed whole through a Capacitor Addon) and **CL**
+  (the water-less controls), the `SELFTEST=fluidclump`/`SELFTEST_FLUIDCLUMP=1` inversion, and the
+  PASS line's claim.
+- `horizon-mod.toml` **0.2.53** and its description; `README.md` (version and the centrifuge
+  bullet); `CONTENT.md` (737 files and the slice 45 section); `PLAN-slice45.md`.
+
+### Deviations (slice 45)
+
+1. **The brief's water-less control "making nothing" is not what upstream does.**
+   `CentrifugeBlockEntity.getRecipe` (v1.2.13, re-read from the public repo for this control)
+   falls back to `getNormalRecipe()` - the item table - when no fluid recipe matches, even with
+   the Fluid Addon fitted; `tick_centrifuge` has the same order. So the iron-clump control runs
+   the item file: `oritech:iron_gem x1` + `oritech:small_nickel_dust x3` in exactly 100 ticks for
+   exactly 6,400 FE - the differential proving the x2/150/9,600 figures are the fluid file's. A
+   dirt control is the one that makes nothing (neither table names it) and keeps 10,000 FE. Both
+   are phase CL.
+2. **The platinum case primes through a Capacitor Addon.** Its 14,400 FE is more than the
+   centrifuge's 10,000 FE buffer (and `/oritech energy` clamps to capacity), so the case places a
+   Capacitor Addon in the south slot *after* every click (it would block `feed_south`) and primes
+   the whole cost in one command.
+3. **The runtime derivation pins passed first** - the parser already reads a defaultless
+   `fluidInput`, a tag and one result with a count, so the product change is data. The honest red
+   is the hosted ladder's carried-recipe count pin (run 50445211065: 12 found, expected 7), not a
+   faked unit red.
+4. **`Cargo.toml`'s package version stays 0.2.32**: the mod's version is `horizon-mod.toml`'s
+   (the file's own comment), as every earlier slice left it.
+5. Standing: the fuel generator (uncarried fluids), the splicer GUI button (slice 23), the
+   hunter-mode cycle (`blocked(no-hunter-mode-cycle)`), the age-less crop query
+   (`blocked(no-bonemeal-validity-query)`), the comparator modes (`blocked(no-addon-mode-control)`)
+   and the augment stations (`blocked(no-augment-insertion-surface)`).
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (inventory, per-part verdicts) | cited above | `oritech-fluidclump/gate.log` |
+| hosted red (run 50445211065, groundbox runner per `ROUTE_DECISION backend=groundbox`, head 6ff3922, push twin 50445025972) | fmt EXIT:0; **300 tests: 299 passed, 1 failed** - exactly the centrifuge count pin (12 found, expected 7); clippy not reached; e2e **skipped** by the `needs: ladder` gate | mirror `run-50445211065/` |
+| hosted green (run 50445769052, ubuntu-24.04, head 47fa8c3, `selftest_name=fluidclump`, push twins 50445703000/50445729678 cancelled by the concurrency group) | ladder success; fmt EXIT:0, clippy EXIT:0 (**0 warnings**), **300 passed**; default e2e **PASS + EXIT:0**; inverted `SELFTEST=fluidclump` **FAIL + EXIT:1** (`ENERGY is '0', expected '64'`) | mirror `run-50445769052/` |
+| unit | **300 passed**, 0 failed (298 baseline + 2 new pins) | `unit.log` (run 50445769052) |
+| fmt + clippy (`-D warnings`) | EXIT:0 / EXIT:0 | `fmt.log`, `clippy.log` (run 50445769052) |
+| package x2 (0.2.53) | hosted, byte-identical **618,249 B**, sha256 `0c519566…6ac882`, `BUILD_CMP=identical`, version 0.2.53 inside, SDK_PIN `7ec3f5b`; deployed by the mirror | `package-manifest.txt`, `package-deployed.txt` (run 50445769052) |
+| check + fits | EXIT:0, `7ec3f5b  made for` | `package-check.log`, `package-fits.log` |
+
+### In-game verdicts (0.2.53 code, hosted run 50445769052)
+
+```
+== CJ: the fluid table's clump branch - water and one clump make two gems, exact FE ==
+  fluid(46,100,10): oritech:centrifuge_block at [46, 100, 10]: tank minecraft:water 1000/8000 mB (asked 1000, accepted 1000)
+  info(46,100,10): Centrifuge at [46, 100, 10]: 0/10000 FE, assembled yes core oritech:machine_core_2 quality 2, progress 0 recipe oritech:centrifuge/fluid/clump/iron, tank minecraft:water 1000/8000 mB, input oritech:iron_clump x1, out0 empty, out1 empty, addons fluid, t=19815
+  oritech:iron_clump + 1000 mB water -> oritech:iron_gem x2 in exactly 150 ticks for exactly 9600 FE, tank emptied
+  oritech:copper_clump + 1000 mB water -> oritech:copper_gem x2 in exactly 150 ticks for exactly 9600 FE, tank emptied
+  oritech:gold_clump + 1000 mB water -> oritech:gold_gem x2 in exactly 150 ticks for exactly 9600 FE, tank emptied
+  oritech:nickel_clump + 1000 mB water -> oritech:nickel_gem x2 in exactly 150 ticks for exactly 9600 FE, tank emptied
+== CK: the platinum fluid file - 225 ticks, exactly 14,400 FE, primed whole through a Capacitor Addon ==
+  oritech:platinum_clump + 1000 mB water -> oritech:platinum_gem x2 in exactly 225 ticks for exactly 14400 FE, tank emptied
+== CL: without water the fluid file makes nothing: the item table answers, and dirt makes nothing ==
+  no water: oritech:iron_gem x1 + oritech:small_nickel_dust x3 in exactly 100 ticks for exactly 6400 FE (the item file, not the fluid one)
+  no water, dirt: progress 0, recipe none, 10000 FE kept, nothing made
+PASS: … EXIT:0
+```
+```
+  SELFTEST_FLUIDCLUMP: expecting one more tick's FE than the craft spends (selftest: must fail)
+FAIL: ENERGY is '0', expected '64'
+EXIT:1
+```
+
+The fluid clump claims are fail-capable four ways: each case is primed with exactly `ticks x 64 FE`
+(a slower machine starves unfinished, a faster one leaves FE), the one result is asserted against the
+jar's file (`x2`), the tank asserts all 1,000 mB accepted and then drained, and `SELFTEST=fluidclump`
+inverts the buffer expectation and exits 1. The water-less control proves the same clump takes the
+item file instead, and the dirt control proves neither table answers without water.
+
+Upstream-defect check: none found. The five files are internally consistent (the tag names the
+carried clump, the result is a carried item, the fluid is water), so no upstream report is
+warranted.
+
+Visual: headless (tools/e2e.sh makes no ctl screenshot call, so the offscreen run cannot capture a frame; the run had no e2e-shots artifact), no frames, no visual claim
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full; the green run 50445769052 was dispatched with the manual template form `gh workflow run test-pipeline.yml -f selftest_name=fluidclump -f runner_label=ubuntu-24.04` on ubuntu-24.04); single backend for the delivering run: no other backend tried (the red run 50445211065's route chose groundbox: ROUTE_DECISION backend=groundbox kind=full runner_label=groundbox-2vcpu-ubuntu-2404)
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `centrifuge/fluid/clump/{iron,copper,gold,nickel}` | tested | CJ: exactly 150 ticks, exactly 9,600 FE, `out0` x2, input emptied, tank 1,000 -> 0 |
+| `centrifuge/fluid/clump/platinum` | tested | CK: exactly 225 ticks, exactly 14,400 FE, `out0` `oritech:platinum_gem x2` |
+| `oritech:{iron,copper,gold,nickel,platinum}_gem` | tested | CJ/CK: two gems out of one clump |
+| `c:clumps/*` tags | tested | CJ/CK resolve the tag ingredients |
+| `recipe:oritech:centrifuge_fluid` clump branch | tested | CJ/CK |
+| the water-less fallback | tested | CL: the item file answers; dirt makes nothing |
+| `recipe:oritech:centrifuge_fluid` (the other 48) | not ported | unchanged (slice 9): the mod's own fluids, other mods' items, or a fluid output this package cannot store |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.53)
+
+> The fluid table's clump branch: the five `centrifuge/fluid/clump/*` files are
+> carried, so with the Fluid Addon and the file's 1,000 mB of water in the tank
+> one clump becomes two of its gem - iron, copper, gold and nickel in exactly
+> 150 ticks for exactly 9,600 FE, platinum in exactly 225 ticks for exactly
+> 14,400 FE - with the tank drained and the buffer at 0. Without the water the
+> same clump falls back to the item file (x1 gem + small dust, 100 ticks,
+> 6,400 FE) and dirt makes nothing. Covered by two derivation pins and a
+> carried-data pin, fail-capable in game with the water-less and dirt controls
+> and the `SELFTEST=fluidclump` inversion (`ENERGY is '0', expected '64'`).
+> Package 618,249 B, sha256
+> `0c51956694a0c0de4bcef0f7a889750f5e89198d5bd99b0c94b351b4f26ac882`.
+
+## Next slice
+
+**The platinum ingot.** Gap line: slice 43's coverage row
+`platinum gem smelting | not ported | result oritech:platinum_ingot absent` (deviation 1) and slice
+44's `foundry/alloy/gem/platinum | not ported | result oritech:platinum_ingot absent`.
+`oritech:platinum_ingot` is the one missing item that three families name: the platinum gem's
+smelting file, the platinum dust's smelting file and the foundry's platinum gem alloy
+(`2 x oritech:platinum_gem -> 3 x oritech:platinum_ingot`, 80 ticks). The jar has the item's model,
+texture, lang and the smelting/blasting files. It fits the tier because the powered furnace and the
+foundry already run and the gems and dusts are carried: no new machine, no new hook. The in-game
+assertion that would prove it: in the powered furnace one `oritech:platinum_gem` becomes
+`oritech:platinum_ingot x1` in exactly 100 ticks for exactly 3,200 FE (and one
+`oritech:platinum_dust` the same), and an assembled foundry takes two platinum gems for
+`oritech:platinum_ingot x3` in exactly 80 ticks for exactly 10,240 FE with both inputs emptied and
+the buffer at 0; a one-gem foundry control makes nothing and `SELFTEST=platinum` fails EXIT:1
+naming the observed FE. Re-derive the jar inventory and check which other carried files change
+meaning before carrying the item.
+
+## Slice 46 - the platinum ingot (0.2.54, SDK 7ec3f5b)
+
+**Why this family:** the notes tail named it: *"The platinum ingot."* Gap lines: slice 43's coverage
+row `platinum gem smelting | not ported | result oritech:platinum_ingot absent` (deviation 1),
+slice 44's `foundry/alloy/gem/platinum | not ported | result oritech:platinum_ingot absent` and the
+dust chain's platinum smelting. `oritech:platinum_ingot` is the one missing item those three
+families name. It fits the tier because the powered furnace, the pulverizer and the foundry already
+run and the gems, dusts and raw platinum are carried: no new machine, no new hook. Manifest already
+at the pin (`7ec3f5b`), so no recut. Version 0.2.53 -> **0.2.54** (verified unused at the gate:
+registry `main` head was 0.2.52 - our own published package - and PR **#3000** is OPEN,
+`Update oritech 0.2.53`, head `submit/oritech-0.2.53`, `mergedAt` null).
+
+**Class + tier** unchanged: class `content`, tier `deep` (`ports/ledger.csv`), delivered in the
+**machines** shape this slice needs (the furnace's smelting table, the pulverizer's dust file and
+the foundry's fifth gem alloy). No renderer, no GUI, no new block.
+
+### The gate (artefact `../_shared/evidence/oritech-platinum/gate.log`)
+
+Jar re-derived: `oritech-neoforge-1.21.1-1.2.13.jar`, sha256
+`32600bf5b08fcf6d4a49e557f90ee45b238098170777872c8919d9fdb0a1b828` (5,184 entries).
+
+| Part | Verdict | Citation |
+|---|---|---|
+| `platinum_ingot_from_smelting_platinum_gem.json` | **resolves** | `minecraft:smelting`, cookingtime 200, result `oritech:platinum_ingot x1` -> 100 powered-furnace ticks at 32 FE = 3,200 FE |
+| `platinum_ingot_from_smelting_platinum_dust.json` | **resolves** | the same smelting shape |
+| `platinum_ingot_from_smelting_raw_platinum.json` | **resolves** | `oritech:raw_platinum` is carried (slice 14) |
+| `pulverizer/dust/platinum.json` | **resolves** | `#c:ingots/platinum` -> `oritech:platinum_dust x1`, 100 ticks |
+| `foundry/alloy/gem/platinum.json` | **resolves** | 2 x `oritech:platinum_gem` -> `oritech:platinum_ingot x3`, 80 ticks x 128 FE = 10,240 FE |
+| item assets and lang | **present** | `models/item/platinum_ingot.json`, `textures/item/platinum_ingot.png`, `item.oritech.platinum_ingot` = "Platinum Ingot" |
+| `data/c/tags/item/ingots/platinum.json` | **authored once** | the jar lists `oritech:platinum_ingot` twice |
+
+Energy: 80 ticks x 128 FE a tick (`foundryData`) = exactly **10,240 FE**, no addon; the furnace
+spends 32 FE a tick.
+
+### What was added
+
+- Content (`tools/carry_content.py`): `platinum_ingot` in `ITEMS` (the jar's own item model and
+  texture carried, the 26.3 item definition, the declaration and the lang authored), the
+  `c:ingots/platinum` tag in `CONVENTION_TAGS`, and five files in `REWRITTEN_RECIPES`
+  (`platinum_ingot_from_smelting_{platinum_gem,platinum_dust,raw_platinum}.json`,
+  `pulverizer/dust/platinum.json`, `foundry/alloy/gem/platinum.json`). `--check` -> `747 files,
+  0 differ` (was 737).
+- `src/runtime.rs`: `PLATINUM_GEM_ALLOY` (the carried bare form) and
+  `the_platinum_gem_alloy_is_two_gems_for_three_platinum_ingots`,
+  `the_platinum_ingot_pulverizes_into_platinum_dust` and
+  `the_platinum_smelting_files_are_one_ingot_at_the_fast_furnaces_rate` (the three smelting files:
+  200 cookingtime -> 100 ticks -> exactly 3,200 FE).
+- `src/support.rs`: the engine carried-recipe count pin 46 -> **49** and the foundry carried-recipe
+  count pin 8 -> **9**.
+- `tools/e2e.sh`: the platinum gem in GC, the platinum ingot in OD4, the platinum dust and raw
+  platinum in OD5, the platinum foundry alloy in FF plus the `SELFTEST=platinum`
+  (`SELFTEST_PLATINUM=1`) inversion, the one-platinum-gem control, and the PASS line's claim.
+- `horizon-mod.toml` **0.2.54** and its description; `README.md` (version, the foundry bullet, the
+  test count, the SELFTEST list); `CONTENT.md` (747 files and the slice 46 section);
+  `PLAN-slice46.md`.
+
+### Deviations (slice 46)
+
+1. **The runtime derivation pins passed first**: the parsers already read the smelting shape, a
+   tag ingredient, one result with a count and a two-ingredient foundry pair, so the product change
+   is data. The honest red is the hosted ladder's two carried-data count pins (run 50456954986:
+   8 found vs 9 expected foundry alloys, 46 vs 49 engine recipes), not a faked unit red.
+2. **The slice-44 "pair of platinum gems" differential became a real craft**, so the control is now one platinum gem (like the iron one). Carrying the file without touching that control would have made the old differential assert the opposite of what happens.
+3. **Not carried, one reason each**: the blasting variants (no blasting file is carried for any
+   metal - the powered furnace reads `minecraft:smelting` only); `platinum_ingot.json` and
+   `platinum_nugget.json` (storage round-trip - nickel's pair is not carried either);
+   `platinum_blockblock{inv}.json` (no `oritech:platinum_block`); `grinder/dust/platinum.json` and
+   `atomicforge/dust/platinum.json` (their families are not carried for any metal);
+   `crafting/addon/processing.json` (names `flux_gate` and `super_ai_chip`, absent);
+   `crafting/electricfurnacealt.json` (an alternative for the already-carried powered furnace -
+   `core2alt`/`pulverizeralt` precedent); `foundry/alloy/{duratium,energite}.json` and
+   `atomicforge/duratium.json` (their results are not declared); `assembler/fluxgate.json`
+   (`flux_gate`/`processing_unit` absent); the `compat/*` and `blasting/compat/create/*` files
+   (another mod). The `c:` tags: only the ones a carried recipe names (`c:ingots/platinum` now;
+   `c:raw_materials/platinum` and `c:nuggets/platinum` were slice 42's).
+4. **`Cargo.toml`'s package version stays 0.2.32**: the mod's version is `horizon-mod.toml`'s (the
+   file's own comment), as every earlier slice left it.
+5. Standing: the fuel generator (uncarried fluids), the splicer GUI button (slice 23), the
+   hunter-mode cycle (`blocked(no-hunter-mode-cycle)`), the age-less crop query
+   (`blocked(no-bonemeal-validity-query)`), the comparator modes (`blocked(no-addon-mode-control)`)
+   and the augment stations (`blocked(no-augment-insertion-surface)`).
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (inventory, per-part verdicts) | cited above | `oritech-platinum/gate.log` |
+| hosted attempt (run 50456214110, head 2d8d949) | **discarded**: fmt failed - a `"#` inside an `r#` raw string ended it early | mirror `run-50456214110/` |
+| hosted attempt (run 50456843927, head 853fd58) | **discarded**: fmt --check diff only (three hand-formatting spots) | mirror `run-50456843927/` |
+| hosted red (run 50456954986, push twin at head 0b1f8e0) | fmt EXIT:0; **303 tests: 301 passed, 2 failed** - exactly the foundry count pin (8 found, expected 9) and the engine recipe count pin (46 found, expected 49); clippy not reached; e2e **skipped** by the `needs: ladder` gate | mirror `run-50456954986/` |
+| hosted green (run 50457524041, ubuntu-24.04, head 591136f, `selftest_name=platinum`, dispatched with the manual template form after `gh-slice.sh dispatch` refused admission on the GitHub backlog) | ladder success; fmt EXIT:0, clippy EXIT:0 (**0 warnings**), **303 passed**; default e2e **PASS + EXIT:0**; inverted `SELFTEST=platinum` **FAIL + EXIT:1** (`ENERGY is '0', expected '128'`) | mirror `run-50457524041/` |
+| unit | **303 passed**, 0 failed (300 baseline + 3 new pins) | `unit.log` (run 50457524041) |
+| fmt + clippy (`-D warnings`) | EXIT:0 / EXIT:0 | `fmt.log`, `clippy.log` (run 50457524041) |
+| package x2 (0.2.54) | hosted, byte-identical **624,107 B**, sha256 `a535f26d…abadbc`, `BUILD_CMP=identical`, version 0.2.54 inside, SDK_PIN `7ec3f5b`; deployed by the mirror | `package-manifest.txt`, `package-deployed.txt` (run 50457524041) |
+| hosted README rebuild (run 50467576694, head c143358) | the README synced to the branch (`prepare` does not copy it) and the package rebuilt: byte-identical **625,061 B**, sha256 `ae67f5fd…b8867`, `BUILD_CMP=identical`, `package matches the tree` green; its e2e job was **cancelled** after the package was mirrored because the only delta from 50457524041 is `README.md`, which no e2e phase reads | mirror `run-50467576694/` |
+| check + fits | EXIT:0, `7ec3f5b  made for` | `package-check.log`, `package-fits.log` |
+
+### In-game verdicts (0.2.54 code, hosted run 50457524041)
+
+```
+  oritech:platinum_gem -> oritech:platinum_ingot x1 for exactly 3200 FE
+  oritech:platinum_dust -> oritech:platinum_ingot x1 for exactly 3200 FE
+  oritech:raw_platinum -> oritech:platinum_ingot x1 for exactly 3200 FE
+  oritech:platinum_ingot -> oritech:platinum_dust x1 (out1 empty) for exactly 3200 FE
+  two oritech:platinum_gem -> oritech:platinum_ingot x3 in exactly 80 ticks for exactly 10240 FE
+  one platinum gem: progress 0, recipe none, 5000 FE kept, nothing made
+PASS: ... EXIT:0
+```
+```
+  SELFTEST_PLATINUM: expecting one more tick's FE than the alloy spends (selftest: must fail)
+FAIL: ENERGY is '0', expected '128'
+EXIT:1
+```
+
+The claims are fail-capable: each machine is primed with exactly `ticks x rate` (a slower
+machine starves unfinished, a faster one leaves FE), the results are asserted against the jar's
+files (`x1` and `x3`), the one-gem control proves the pair is required, and `SELFTEST=platinum`
+inverts the foundry buffer expectation and exits 1.
+
+Upstream-defect check: none found. The files are internally consistent (the tag names the carried
+ingot, every ingredient and result exists, 80 and 200 ticks are positive), so no upstream report is
+warranted.
+
+Visual: headless (tools/e2e.sh makes no ctl screenshot call, so the offscreen run cannot capture a frame; the run had no e2e-shots artifact), no frames, no visual claim
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04, printed by `gh-slice.sh dispatch` before its admission refusal; the delivering run 50457524041 was dispatched with the manual template form `gh workflow run test-pipeline.yml -f selftest_name=platinum -f runner_label=ubuntu-24.04`); single backend: no other backend tried
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `oritech:platinum_ingot` | tested | GC/OD5 smelt x3, OD4 pulverize, FF alloy x3 |
+| `platinum gem smelting` (slice 43 deviation 1) | tested | GC: 100 ticks, exactly 3,200 FE |
+| `platinum dust smelting` | tested | OD5: 100 ticks, exactly 3,200 FE |
+| `raw platinum smelting` | tested | OD5: 100 ticks, exactly 3,200 FE |
+| `pulverizer/dust/platinum` | tested | OD4: 100 ticks, exactly 3,200 FE |
+| `foundry/alloy/gem/platinum` (slice 44 deviation 2) | tested | FF: 80 ticks, exactly 10,240 FE, both inputs emptied, buffer 0; one-gem control nothing |
+| `c:ingots/platinum` | tested | OD4 resolves the tag ingredient |
+| `platinum_ingot_from_blasting_*`, `platinum_ingot.json`, `platinum_nugget.json`, `platinum_blockblock*` | not ported | deviation 3: no blasting file for any metal; storage round-trip; no platinum block |
+| `grinder/dust/platinum`, `atomicforge/dust/platinum` | not ported | deviation 3: their families are not carried for any metal |
+| `crafting/addon/processing`, `crafting/electricfurnacealt`, `assembler/fluxgate`, `foundry/alloy/{duratium,energite}`, `atomicforge/duratium` | not ported | deviation 3: a named ingredient or the result is absent |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.54)
+
+> The platinum ingot: `oritech:platinum_ingot` is carried with the jar's own
+> model and texture, the `c:ingots/platinum` tag and five recipes that name it -
+> the platinum gem, the platinum dust and the raw platinum each smelt into one
+> platinum ingot in the powered furnace in exactly 100 ticks for exactly 3,200
+> FE, a platinum ingot pulverizes back into platinum dust, and the foundry's
+> platinum gem alloy turns two platinum gems into three platinum ingots in
+> exactly 80 ticks for exactly 10,240 FE. Covered by three derivation pins and
+> two carried-data pins, fail-capable in game with a one-gem control and the
+> `SELFTEST=platinum` inversion (`ENERGY is '0', expected '128'`). Package
+> 625,061 B, sha256
+> `ae67f5fd04686ec8a44a58a79d6b2930ff1b3237557960d37c635bed405b8867`.
+
+## Next slice
+
+**The Fragment Forge's dust files.** Gap line: the `grinder/dust/*` family is
+not carried for any metal (slice 46's coverage row and the slice-10 grinder
+table: *"the other 97 name mod dusts/clumps/gems/plastics"* was about the
+whole family; `grinder/dust/{iron,copper,gold,nickel,platinum}.json` each take
+`#c:ingots/<metal>` and make one dust in 40 ticks). It fits the tier because the
+Fragment Forge runs (slice 11) and the five `c:ingots/*` tags are declared, and
+it is the first family the new `c:ingots/platinum` tag unlocks besides the
+pulverizer's. The in-game assertion that would prove it: an assembled Fragment
+Forge fed one `oritech:platinum_ingot` with exactly 10,240 FE primed (40 ticks
+x 256 FE) leaves `oritech:platinum_dust x1` in slot 0 in exactly 40 ticks with
+the input emptied, the buffer at 0 and the two byproduct slots empty; a
+`minecraft:cobblestone` fed the same way is refused by every grinder file and
+keeps its FE, and `SELFTEST=grinderdust` fails EXIT:1 naming the observed FE.
+
+
+## Slice 47 - the Fragment Forge's dust files (0.2.55, SDK 7ec3f5b)
+
+**Why this family:** the notes tail named it: *"The Fragment Forge's dust files."* Gap line: the
+`grinder/dust/*` family was not carried for any metal (slice 46's coverage row and the slice-10
+grinder table: *"the other 97 name mod dusts/clumps/gems/plastics"* was about the whole family).
+It fits the tier because the Fragment Forge runs (slice 11) and the five `c:ingots/*` tags are
+declared, and it is the first family the new `c:ingots/platinum` tag unlocks besides the
+pulverizer's. Manifest already at the pin (`7ec3f5b`), so no recut. Version 0.2.54 -> **0.2.55**
+(verified unused at the gate: registry `main` head was 0.2.52 - our own published package - and
+PR **#3000** is OPEN, `Update oritech 0.2.54`, head `submit/oritech-0.2.53`, `mergedAt` null).
+
+**Class + tier** unchanged: class `content`, tier `deep` (`ports/ledger.csv`), delivered in the
+**machines** shape this slice needs (five more `oritech:grinder` files). No renderer, no GUI, no
+new block, no new item, no new tag.
+
+### The gate (artefact `../_shared/evidence/oritech-grinderdust/gate.log`)
+
+Jar re-derived: `oritech-neoforge-1.21.1-1.2.13.jar`, sha256
+`32600bf5b08fcf6d4a49e557f90ee45b238098170777872c8919d9fdb0a1b828` (5,184 entries).
+
+| Part | Verdict | Citation |
+|---|---|---|
+| `grinder/dust/iron.json` | **resolves** | `#c:ingots/iron` (the tag is `minecraft:iron_ingot`) -> `oritech:iron_dust x1`, 40 ticks |
+| `grinder/dust/copper.json` | **resolves** | `#c:ingots/copper` -> `oritech:copper_dust x1`, 40 ticks |
+| `grinder/dust/gold.json` | **resolves** | `#c:ingots/gold` -> `oritech:gold_dust x1`, 40 ticks |
+| `grinder/dust/nickel.json` | **resolves** | `#c:ingots/nickel` -> `oritech:nickel_dust x1`, 40 ticks |
+| `grinder/dust/platinum.json` | **resolves** | `#c:ingots/platinum` (slice 46) -> `oritech:platinum_dust x1`, 40 ticks |
+| the five `c:ingots/*` tags | **carried** | `CONVENTION_TAGS` (the dust chain's four, slice 46's platinum) |
+| the five `*_dust` items | **carried** | slice 42's dust chain |
+
+Energy: 40 ticks x 256 FE a tick (`fragmentForgeData.energyPerTick`) = exactly **10,240 FE**.
+
+### What was added
+
+- Content (`tools/carry_content.py`): five files in `REWRITTEN_RECIPES`
+  (`grinder/dust/{iron,copper,gold,nickel,platinum}.json`, the bare `#c:ingots/<metal>` ingredient
+  form). `--check` -> `752 files, 0 differ` (was 747).
+- `src/runtime.rs`: `a_dust_grinder_file_turns_one_ingot_into_one_dust_in_40_ticks_for_10240_fe`
+  (the jar's platinum file verbatim in bare form: the tag, one result x1, 40 ticks, exactly 10,240
+  FE all spent into the buffer at 0).
+- `src/support.rs`: the carried grinder count pin 17 -> **22** and, for all five dust files, their
+  `c:ingots/<metal>` tag, their one `<metal>_dust` result and their 40-tick time.
+- `tools/e2e.sh`: `grinder_dust_case` and the phases **GH** (the five dust crafts: exact FE, one
+  result in out0, the input emptied, the buffer at 0, out1/out2 empty) and **GI** (a cobblestone
+  with 10,240 FE primed is refused and keeps every FE), the `SELFTEST=grinderdust` /
+  `SELFTEST_GRINDERDUST=1` inversion, and the header's SELFTEST line.
+- `horizon-mod.toml` **0.2.55** and its description; `README.md` (version, the Fragment Forge
+  bullet, the test count); `CONTENT.md` (752 files and the slice 47 section); `PLAN-slice47.md`.
+
+### Deviations (slice 47)
+
+1. **The runtime derivation pin passed first** - the grinder parser already reads one tag
+   ingredient, one result with a count and a time - so the honest red is the hosted ladder's
+   carried grinder count pin (run 50471020697: 17 found, expected 22), not a faked unit red.
+2. **Only the five `dust/*` files are carried.** The rest of the grinder family keeps slice 11's
+   one-reason-per-group verdicts; the `smalldust/*` family (its `c:nuggets/*` tags and small dusts
+   all resolve) is named in `## Next slice`.
+3. **`Cargo.toml`'s package version stays 0.2.32**: the mod's version is `horizon-mod.toml`'s
+   (the file's own comment), as every earlier slice left it.
+4. Standing: the fuel generator (uncarried fluids), the splicer GUI button (slice 23), the
+   hunter-mode cycle (`blocked(no-hunter-mode-cycle)`), the age-less crop query
+   (`blocked(no-bonemeal-validity-query)`), the comparator modes (`blocked(no-addon-mode-control)`)
+   and the augment stations (`blocked(no-augment-insertion-surface)`).
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (inventory, per-part verdicts) | cited above | `oritech-grinderdust/gate.log` |
+| hosted attempt (run 50470652282, head 43412c0) | **discarded**: fmt failed - rustfmt wanted the single-line if-else multi-line | mirror `run-50470652282/` |
+| hosted red (run 50471020697, push at head 8bb2120) | fmt EXIT:0; **304 tests: 303 passed, 1 failed** - exactly the carried grinder count pin (17 found, expected 22); clippy not reached; e2e **skipped** by the `needs: ladder` gate | mirror `run-50471020697/` |
+| hosted green (run 50472251369, ubuntu-24.04, head 87eeb0f, `selftest_name=grinderdust`, dispatched with the manual template form `gh workflow run test-pipeline.yml -f selftest_name=grinderdust -f runner_label=ubuntu-24.04` after `gh-slice.sh dispatch` refused admission on the queue backlog) | ladder success; fmt EXIT:0, clippy EXIT:0 (**0 warnings**), **304 passed**; default e2e **PASS + EXIT:0**; inverted `SELFTEST=grinderdust` **FAIL + EXIT:1** (`ENERGY is '0', expected '256'`) | mirror `run-50472251369/` |
+| unit | **304 passed**, 0 failed (303 baseline + 1 new derivation pin) | `unit.log` (run 50472251369) |
+| fmt + clippy (`-D warnings`) | EXIT:0 / EXIT:0 | `fmt.log`, `clippy.log` (run 50472251369) |
+| package x2 (0.2.55) | hosted, byte-identical **627,048 B**, sha256 `f885be89…88cd97`, `BUILD_CMP=identical`, version 0.2.55 inside, SDK_PIN `7ec3f5b`; deployed by the mirror | `package-manifest.txt`, `package-deployed.txt` (run 50472251369) |
+| check + fits | EXIT:0, `7ec3f5b  made for` | `package-check.log`, `package-fits.log` |
+
+### In-game verdicts (0.2.55 code, hosted run 50472251369)
+
+```
+== GH: the dust files - one ingot becomes its dust in 40 ticks for exactly 10,240 FE ==
+  info(20,100,18): Fragment Forge at [20, 100, 18]: 0/50000 FE, assembled yes core ..., progress 14 recipe oritech:grinder/dust/iron, input minecraft:iron_ingot x1, out0 empty, out1 empty, out2 empty, addons none, t=40232
+  minecraft:iron_ingot -> oritech:iron_dust x1 in exactly 40 ticks for exactly 10240 FE, buffer 0, byproduct slots empty
+  minecraft:copper_ingot -> oritech:copper_dust x1 in exactly 40 ticks for exactly 10240 FE, buffer 0, byproduct slots empty
+  minecraft:gold_ingot -> oritech:gold_dust x1 in exactly 40 ticks for exactly 10240 FE, buffer 0, byproduct slots empty
+  oritech:nickel_ingot -> oritech:nickel_dust x1 in exactly 40 ticks for exactly 10240 FE, buffer 0, byproduct slots empty
+  oritech:platinum_ingot -> oritech:platinum_dust x1 in exactly 40 ticks for exactly 10240 FE, buffer 0, byproduct slots empty
+== GI: cobblestone is refused by every grinder file and keeps its FE ==
+  cobblestone: progress 0, recipe none, all 10240 FE kept, nothing made
+PASS: ... EXIT:0
+```
+```
+  SELFTEST_GRINDERDUST: expecting one more tick's FE than the craft spends (selftest: must fail)
+FAIL: ENERGY is '0', expected '256'
+EXIT:1
+```
+
+The dust claims are fail-capable four ways: each case is primed with exactly `40 x 256 FE` (a
+slower machine starves unfinished, a faster one leaves FE), the one result is asserted against the
+jar's file (`x1`), out1/out2 are asserted empty, and `SELFTEST=grinderdust` inverts the buffer
+expectation and exits 1. The cobblestone control proves no grinder file names it and that a refusal
+spends nothing.
+
+Upstream-defect check: none found. The five files are internally consistent (the tag names the
+carried ingot, the result is a carried item, 40 ticks is positive), so no upstream report is
+warranted.
+
+Visual: headless (tools/e2e.sh makes no ctl screenshot call, so the offscreen run cannot capture a frame; the run had no e2e-shots artifact), no frames, no visual claim
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full override=--backend printed by `gh-slice.sh dispatch` before its admission refusal; the delivering run 50472251369 was dispatched with the manual template form `gh workflow run test-pipeline.yml -f selftest_name=grinderdust -f runner_label=ubuntu-24.04`); single backend: no other backend tried
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `grinder/dust/{iron,copper,gold,nickel,platinum}` | tested | GH: exactly 40 ticks, exactly 10,240 FE, `out0` x1, input emptied, buffer 0, out1/out2 empty |
+| `c:ingots/{iron,copper,gold,nickel,platinum}` | tested | GH: each tag ingredient resolves to its ingot |
+| `oritech:{iron,copper,gold,nickel,platinum}_dust` | tested | GH: the five outputs |
+| the cobblestone refusal | tested | GI: progress 0, recipe none, all 10,240 FE kept |
+| `recipe:oritech:grinder` (the other 92) | not ported | unchanged (slice 11): another mod's items, absent items, or `c:` tags with no values here |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.55)
+
+> The Fragment Forge's dust files: the five `grinder/dust/*` files are carried,
+> so one ingot of iron, copper, gold, nickel or platinum - through its
+> `c:ingots` tag - becomes one dust in exactly 40 ticks for exactly 10,240 FE
+> with the input emptied, the buffer at 0 and the byproduct slots empty.
+> Covered by one derivation pin and a carried-data pin, fail-capable in game
+> with a cobblestone refusal that keeps its FE and the `SELFTEST=grinderdust`
+> inversion (`ENERGY is '0', expected '256'`). Package 627,048 B, sha256
+> `f885be89f70adb2d7b9ef789d6cf2c441e74f355f05dfd968d17a8767788cd97`.
+
+## Next slice
+
+**The Fragment Forge's small-dust files.** Gap line: slice 47's coverage row
+`recipe:oritech:grinder (the other 92) | not ported | unchanged (slice 11)` and
+the slice-11 sweep's `smalldust/*` row: five files that take `c:nuggets/<metal>`
+and make one small dust in 40 ticks. It fits the tier because every ingredient
+and result already resolves here (the five `c:nuggets/*` tags are declared by
+the dust chain's recipes and the five small dusts are carried since slice 42)
+and the Fragment Forge runs. The in-game assertion that would prove it: an
+assembled Fragment Forge fed one `minecraft:iron_nugget` with exactly 10,240 FE
+primed leaves `oritech:small_iron_dust x1` in slot 0 in exactly 40 ticks with
+the input emptied, the buffer at 0 and the two byproduct slots empty (the
+nickel and platinum nuggets too, through their own tags), a
+`minecraft:cobblestone` fed the same way is refused by every grinder file and
+keeps its FE, and `SELFTEST=grindersmalldust` fails EXIT:1 naming the observed
+FE.
+
+## Slice 48 - the Fragment Forge's small-dust files (0.2.56, SDK 7ec3f5b)
+
+**Why this family:** the notes tail named it: *"The Fragment Forge's small-dust files."* Gap line:
+slice 47's coverage row `recipe:oritech:grinder (the other 92) | not ported | unchanged (slice 11)`
+and the slice-11 sweep's `smalldust/*` row. It fits the tier because the Fragment Forge runs
+(slice 11) and every ingredient and result already resolves - the five `c:nuggets/*` tags and the
+five small dusts are the dust chain's (slice 42). Manifest already at the pin (`7ec3f5b`), so no
+recut. Version 0.2.55 -> **0.2.56** (verified unused at the gate: registry `main` head was 0.2.52 -
+our own published package - and PR **#3000** is OPEN, `Update oritech 0.2.55`, head
+`submit/oritech-0.2.53`, `mergedAt` null).
+
+**Class + tier** unchanged: class `content`, tier `deep` (`ports/ledger.csv`), delivered in the
+**machines** shape this slice needs (five more `oritech:grinder` files). No renderer, no GUI, no
+new block, no new item, no new tag.
+
+### The gate (artefact `../_shared/evidence/oritech-smalldust/gate.log`)
+
+Jar re-derived: `oritech-neoforge-1.21.1-1.2.13.jar`, sha256
+`32600bf5b08fcf6d4a49e557f90ee45b238098170777872c8919d9fdb0a1b828` (5,184 entries).
+
+| Part | Verdict | Citation |
+|---|---|---|
+| `grinder/smalldust/iron.json` | **resolves** | `#c:nuggets/iron` (`minecraft:iron_nugget`) -> `oritech:small_iron_dust x1`, 40 ticks |
+| `grinder/smalldust/copper.json` | **resolves** | `#c:nuggets/copper` (`oritech:copper_nugget`) -> `oritech:small_copper_dust x1`, 40 ticks |
+| `grinder/smalldust/gold.json` | **resolves** | `#c:nuggets/gold` (`minecraft:gold_nugget`) -> `oritech:small_gold_dust x1`, 40 ticks |
+| `grinder/smalldust/nickel.json` | **resolves** | `#c:nuggets/nickel` (`oritech:nickel_nugget`) -> `oritech:small_nickel_dust x1`, 40 ticks |
+| `grinder/smalldust/platinum.json` | **resolves** | `#c:nuggets/platinum` (`oritech:platinum_nugget`) -> `oritech:small_platinum_dust x1`, 40 ticks |
+| the five `c:nuggets/*` tags | **carried** | `CONVENTION_TAGS` (slice 42) |
+| the five `small_*_dust` items | **carried** | slice 42's dust chain |
+
+Energy: 40 ticks x 256 FE a tick (`fragmentForgeData.energyPerTick`) = exactly **10,240 FE**.
+
+### What was added
+
+- Content (`tools/carry_content.py`): five files in `REWRITTEN_RECIPES`
+  (`grinder/smalldust/{iron,copper,gold,nickel,platinum}.json`, the bare `#c:nuggets/<metal>`
+  ingredient form). `--check` -> `757 files, 0 differ` (was 752).
+- `src/runtime.rs`: `a_smalldust_grinder_file_turns_one_nugget_into_one_small_dust_in_40_ticks_for_10240_fe`
+  (the jar's iron file verbatim in bare form: the tag, one result x1, 40 ticks, exactly 10,240
+  FE all spent into the buffer at 0).
+- `src/support.rs`: the carried grinder count pin 22 -> **27** and, for all five small-dust files,
+  their `c:nuggets/<metal>` tag, their one `small_<metal>_dust` result and their 40-tick time.
+- `tools/e2e.sh`: `grinder_smalldust_case` and the phase **GJ** (the five small-dust crafts: exact
+  FE, one result in out0, the input emptied, the buffer at 0, out1/out2 empty), the
+  `SELFTEST=grindersmalldust` / `SELFTEST_GRINDERSMALLDUST=1` inversion, and the header's
+  SELFTEST line. The cobblestone refusal is GI's (same run, every grinder file loaded).
+- `horizon-mod.toml` **0.2.56** and its description; `README.md` (version, the Fragment Forge
+  bullet, the test count); `CONTENT.md` (757 files and the slice 48 section); `PLAN-slice48.md`.
+
+### Deviations (slice 48)
+
+1. **The runtime derivation pin passed first** - the grinder parser already reads one tag
+   ingredient, one result with a count and a time - so the honest red is the hosted ladder's
+   carried grinder count pin (run 50483757389: 22 found, expected 27), not a faked unit red.
+   The first green run (50484921004) was superseded: the branch head it built carried a stale
+   README (the shared `gh-slice.sh` was mid-edit when the branch was prepared, so `README.md` was
+   not copied); the final run 50497863840 on head c0509e5 carries the current README, so the
+   delivered package matches the tree.
+2. **Only the five `smalldust/*` files are carried.** The rest of the grinder family keeps slice
+   11's one-reason-per-group verdicts; the `raw/*` family (its clumps are all carried since slice
+   43) is named in `## Next slice`.
+3. **`Cargo.toml`'s package version stays 0.2.32**: the mod's version is `horizon-mod.toml`'s
+   (the file's own comment), as every earlier slice left it.
+4. Standing: the fuel generator (uncarried fluids), the splicer GUI button (slice 23), the
+   hunter-mode cycle (`blocked(no-hunter-mode-cycle)`), the age-less crop query
+   (`blocked(no-bonemeal-validity-query)`), the comparator modes (`blocked(no-addon-mode-control)`)
+   and the augment stations (`blocked(no-augment-insertion-surface)`).
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (inventory, per-part verdicts) | cited above | `oritech-smalldust/gate.log` |
+| hosted red (run 50483757389, push at head 7cef8f6) | fmt EXIT:0; **305 tests: 304 passed, 1 failed** - exactly the carried grinder count pin (22 found, expected 27); clippy not reached; e2e **skipped** by the `needs: ladder` gate | mirror `run-50483757389/` |
+| hosted green (run 50497863840, ubuntu-24.04, head c0509e5, `selftest_name=grindersmalldust`, dispatched with the manual template form `gh workflow run test-pipeline.yml -f selftest_name=grindersmalldust -f runner_label=ubuntu-24.04`) | ladder success; fmt EXIT:0, clippy EXIT:0 (**0 warnings**), **305 passed**; default e2e **PASS + EXIT:0**; inverted `SELFTEST=grindersmalldust` **FAIL + EXIT:1** (`ENERGY is '0', expected '256'`) | mirror `run-50497863840/` |
+| unit | **305 passed**, 0 failed (304 baseline + 1 new derivation pin) | `unit.log` (run 50497863840) |
+| fmt + clippy (`-D warnings`) | EXIT:0 / EXIT:0 | `fmt.log`, `clippy.log` (run 50497863840) |
+| package x2 (0.2.56) | hosted, byte-identical **628,842 B**, sha256 `60e8f38d…23abb7c0`, `BUILD_CMP=identical`, version 0.2.56 inside, SDK_PIN `7ec3f5b`; deployed by the mirror | `package-manifest.txt`, `package-deployed.txt` (run 50497863840) |
+| check + fits | EXIT:0, `7ec3f5b  made for` | `package-check.log`, `package-fits.log` |
+
+### In-game verdicts (0.2.56 code, hosted run 50497863840)
+
+```
+== GJ: the small-dust files - one nugget becomes its small dust in 40 ticks for exactly 10,240 FE ==
+  info(20,100,18): Fragment Forge at [20, 100, 18]: 0/50000 FE, assembled yes core ..., progress 0 recipe oritech:grinder/smalldust/iron, input minecraft:iron_nugget x1, out0 empty, out1 empty, out2 empty, addons none, t=39033
+  minecraft:iron_nugget -> oritech:small_iron_dust x1 in exactly 40 ticks for exactly 10240 FE, buffer 0, byproduct slots empty
+  minecraft:gold_nugget -> oritech:small_gold_dust x1 in exactly 40 ticks for exactly 10240 FE, buffer 0, byproduct slots empty
+  oritech:copper_nugget -> oritech:small_copper_dust x1 in exactly 40 ticks for exactly 10240 FE, buffer 0, byproduct slots empty
+  oritech:nickel_nugget -> oritech:small_nickel_dust x1 in exactly 40 ticks for exactly 10240 FE, buffer 0, byproduct slots empty
+  oritech:platinum_nugget -> oritech:small_platinum_dust x1 in exactly 40 ticks for exactly 10240 FE, buffer 0, byproduct slots empty
+PASS: ... EXIT:0
+```
+```
+  SELFTEST_GRINDERSMALLDUST: expecting one more tick's FE than the craft spends (selftest: must fail)
+FAIL: ENERGY is '0', expected '256'
+EXIT:1
+```
+
+The small-dust claims are fail-capable four ways: each case is primed with exactly `40 x 256 FE`
+(a slower machine starves unfinished, a faster one leaves FE), the one result is asserted against
+the jar's file (`x1`), out1/out2 are asserted empty, and `SELFTEST=grindersmalldust` inverts the
+buffer expectation and exits 1. The cobblestone control is GI's in the same run: no grinder file
+names it and a refusal spends nothing.
+
+Upstream-defect check: none found. The five files are internally consistent (the tag names a
+carried nugget, the result is a carried item, 40 ticks is positive), so no upstream report is
+warranted.
+
+Visual: headless (tools/e2e.sh makes no ctl screenshot call, so the offscreen run cannot capture a frame; the run had no e2e-shots artifact), no frames, no visual claim
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04 printed by `gh-slice.sh dispatch` before its admission refusal on the backlog; the red run 50483757389 was the push-triggered twin of `gh-slice.sh prepare` and the green run 50484921004 was dispatched with the manual template form `gh workflow run test-pipeline.yml -f selftest_name=grindersmalldust -f runner_label=ubuntu-24.04`); single backend: no other backend tried
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `grinder/smalldust/{iron,copper,gold,nickel,platinum}` | tested | GJ: exactly 40 ticks, exactly 10,240 FE, `out0` x1, input emptied, buffer 0, out1/out2 empty |
+| `c:nuggets/{iron,copper,gold,nickel,platinum}` | tested | GJ: each tag ingredient resolves to its nugget |
+| `oritech:small_{iron,copper,gold,nickel,platinum}_dust` | tested | GJ: the five outputs |
+| the cobblestone refusal | tested | GI: progress 0, recipe none, all 10,240 FE kept |
+| `recipe:oritech:grinder` (the other 87) | not ported | unchanged (slice 11): another mod's items, absent items, or `c:` tags with no values here |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.56)
+
+> The Fragment Forge's small-dust files: the five `grinder/smalldust/*` files
+> are carried, so one nugget of iron, copper, gold, nickel or platinum -
+> through its `c:nuggets` tag - becomes one small dust in exactly 40 ticks for
+> exactly 10,240 FE with the input emptied, the buffer at 0 and the byproduct
+> slots empty. Covered by one derivation pin and a carried-data pin,
+> fail-capable in game with a cobblestone refusal that keeps its FE and the
+> `SELFTEST=grindersmalldust` inversion (`ENERGY is '0', expected '256'`).
+> Package 628,842 B, sha256
+> `60e8f38d4d80ef1527e01dd338df587fc6efb99c7d2d5aa7cd6ef81b23abb7c0`.
+
+## Next slice
+
+**The Fragment Forge's raw-ore files.** Gap line: slice 48's coverage row
+`recipe:oritech:grinder (the other 87) | not ported | unchanged (slice 11)` and
+the slice-11 sweep's `raw/*` row. Four files -
+`grinder/raw/{iron,copper,gold,nickel}.json` - each take a
+`c:raw_materials/<metal>` tag and make one clump + three small clumps +
+three small clumps of another metal in 40 ticks; every result is carried since
+slice 43 (the clump chain) and every raw tag since slice 42, and the recipe
+fills all three output slots (the first grinder family to do so). It fits the
+tier because the Fragment Forge runs and the clump -> gem centrifuge branch
+already consumes the clumps. (The fifth, `raw/platinum.json`, has no `time`
+field and names `oritech:fluxite`; check it at the gate.) The in-game
+assertion that would prove it: an assembled Fragment Forge fed one
+`minecraft:raw_iron` with exactly 10,240 FE primed leaves
+`oritech:iron_clump x1` in slot 0, `oritech:small_iron_clump x3` in slot 1 and
+`oritech:small_nickel_clump x3` in slot 2 in exactly 40 ticks with the input
+emptied and the buffer at 0, the other raw files through their own tags, a
+`minecraft:cobblestone` fed the same way is refused and keeps its FE, and
+`SELFTEST=grinderraw` fails EXIT:1 naming the observed FE.
+
+## Slice 49 - the Fragment Forge's raw-ore files (0.2.57, SDK 7ec3f5b)
+
+**Why this family:** the notes tail named it: *"The Fragment Forge's raw-ore files."* Gap line:
+slice 48's coverage row `recipe:oritech:grinder (the other 87) | not ported | unchanged (slice 11)`
+and the slice-11 sweep's `raw/*` row. It fits the tier because the Fragment Forge runs (slice 11),
+every clump is carried (slice 43) and every raw tag is carried (slice 42) - and this is the first
+grinder family that fills all three output slots in one craft. Manifest already at the pin
+(`7ec3f5b`), so no recut. Version 0.2.56 -> **0.2.57** (verified unused at the gate: registry
+`main` head was 0.2.56 - our own published package - and no open `submit/oritech-*` PR exists; the
+only remote ref is the old merged `submit/oritech-0.1.0`).
+
+**Class + tier** unchanged: class `content`, tier `deep` (`ports/ledger.csv`), delivered in the
+**machines** shape this slice needs (four more `oritech:grinder` files). No renderer, no GUI, no
+new block, no new item, no new tag.
+
+### The gate (jar re-derived)
+
+Jar: `oritech-neoforge-1.21.1-1.2.13.jar`, sha256
+`32600bf5b08fcf6d4a49e557f90ee45b238098170777872c8919d9fdb0a1b828` (5,184 entries),
+`ports/_shared/licence-cache/`.
+
+| Part | Verdict | Citation |
+|---|---|---|
+| `grinder/raw/iron.json` | **resolves** | `#c:raw_materials/iron` (`minecraft:raw_iron`) -> `iron_clump` x1, `small_iron_clump` x3, `small_nickel_clump` x3, 40 ticks |
+| `grinder/raw/copper.json` | **resolves** | `#c:raw_materials/copper` -> `copper_clump` x1, `small_copper_clump` x3, `small_gold_clump` x3, 40 ticks |
+| `grinder/raw/gold.json` | **resolves** | `#c:raw_materials/gold` -> `gold_clump` x1, `small_gold_clump` x3, `small_copper_clump` x3, 40 ticks |
+| `grinder/raw/nickel.json` | **resolves** | `#c:raw_materials/nickel` (`oritech:raw_nickel`) -> `nickel_clump` x1, `small_nickel_clump` x3, `small_platinum_clump` **x2**, 40 ticks |
+| `grinder/raw/platinum.json` | **refused** | no `time` field -> `GrinderError::BadTime` (its `oritech:fluxite` result is a carried item, but the recipe cannot run without a time) |
+| the five `c:raw_materials/*` tags | **carried** | `CONVENTION_TAGS` (slice 42); each holds its raw item |
+| the clump and small-clump items | **carried** | slice 43's clump chain |
+
+Energy: 40 ticks x 256 FE a tick (`fragmentForgeData.energyPerTick`) = exactly **10,240 FE**.
+
+### What was added
+
+- Content (`tools/carry_content.py`): four files in `REWRITTEN_RECIPES`
+  (`grinder/raw/{iron,copper,gold,nickel}.json`, the bare `#c:raw_materials/<metal>` ingredient
+  form). `--check` -> `761 files, 0 differ` (was 757).
+- `src/runtime.rs`: `a_raw_grinder_file_makes_its_clump_and_two_small_clumps_in_40_ticks_for_10240_fe`
+  (the jar's iron file verbatim in bare form: the tag, three results with their counts, 40 ticks,
+  exactly 10,240 FE all spent into the buffer at 0, and `grinder_install` takes the whole input
+  into three empty slots).
+- `src/support.rs`: the carried grinder count pin 27 -> **31** and, for all four raw files, their
+  `c:raw_materials/<metal>` tag, their clump + two small clumps and their 40-tick time.
+- `tools/e2e.sh`: `grinder_raw_case` and the phase **GK** (the four raw crafts: exact FE, three
+  exact output slots, the input emptied, the buffer at 0), the `SELFTEST=grinderraw` /
+  `SELFTEST_GRINDERRAW=1` inversion, the header's SELFTEST line, `SHOT_DIR=${SHOT_DIR:-$SCRATCH/shots}`
+  and one `ctl screenshot "$SHOT_DIR/fragment-forge-raw-iron.png"` after the iron case (owner
+  ruling 2026-12-19: the frame is captured in the same default e2e leg). The cobblestone refusal
+  is GI's (same run, every grinder file loaded).
+- `horizon-mod.toml` **0.2.57** and its description; `README.md` (version, the Fragment Forge
+  bullet, the test count); `CONTENT.md` (761 files and the slice 49 section); `PLAN-slice49.md`.
+
+### Deviations (slice 49)
+
+1. **The runtime derivation pin passed first** - the grinder parser already reads one tag
+   ingredient, three results with counts and a time - so the honest red is the hosted ladder's
+   carried grinder count pin (run 50540137004: 27 found, expected 31), not a faked unit red.
+2. **Only the four raw files are carried.** The rest of the grinder family keeps slice 11's
+   one-reason-per-group verdicts; `raw/platinum.json` is refused at the gate (above).
+3. **The green run 50540734492 was superseded.** Its tree carried a support comment that said
+   `oritech:fluxite` is not carried; it is (`data/oritech/horizon/item/fluxite.json`). The comment
+   was corrected and run **50559984001** rebuilt the final bytes, so the delivered package matches
+   the tree. Same discipline as slice 48's stale-README run.
+4. **`Cargo.toml`'s package version stays 0.2.32**: the mod's version is `horizon-mod.toml`'s
+   (the file's own comment), as every earlier slice left it.
+5. Standing: the fuel generator (uncarried fluids), the splicer GUI button (slice 23), the
+   hunter-mode cycle (`blocked(no-hunter-mode-cycle)`), the age-less crop query
+   (`blocked(no-bonemeal-validity-query)`), the comparator modes (`blocked(no-addon-mode-control)`)
+   and the augment stations (`blocked(no-augment-insertion-surface)`).
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (inventory, per-part verdicts) | cited above | this section |
+| hosted red (run 50540137004, push at head f9111ca) | fmt EXIT:0; **306 tests: 305 passed, 1 failed** - exactly the carried grinder count pin (27 found, expected 31); clippy not reached; e2e **skipped** by the `needs: ladder` gate | `run-50540137004/` |
+| hosted green 1 (run 50540734492, head 69e4da0, `selftest_name=grinderraw`, superseded) | ladder success; 306 passed; default e2e PASS + EXIT:0; inverted SELFTEST FAIL + EXIT:1; package 630,755 B `ce46afc6…` | `run-50540734492/` |
+| hosted green final (run 50559984001, ubuntu-24.04, head c7dccb3, `selftest_name=grinderraw`, dispatched with the manual template form `gh workflow run test-pipeline.yml -f selftest_name=grinderraw -f runner_label=ubuntu-24.04`) | ladder success; fmt EXIT:0, clippy EXIT:0 (**0 warnings**), **306 passed**; default e2e **PASS + EXIT:0**; inverted `SELFTEST=grinderraw` **FAIL + EXIT:1** (`ENERGY is '0', expected '256'`) | `run-50559984001/` |
+| unit | **306 passed**, 0 failed (305 baseline + 1 new derivation pin) | `unit.log` (run 50559984001) |
+| fmt + clippy (`-D warnings`) | EXIT:0 / EXIT:0 | `fmt.log`, `clippy.log` (run 50559984001) |
+| package x2 (0.2.57) | hosted, byte-identical **630,791 B**, sha256 `242acf3e…f41484c6`, `BUILD_CMP=identical`, version 0.2.57 inside, SDK_PIN `7ec3f5b`; deployed by the mirror | `package-manifest.txt`, `package-deployed.txt` (run 50559984001) |
+| check + fits | EXIT:0, `7ec3f5b  made for` | `package-check.log`, `package-fits.log` |
+
+### In-game verdicts (0.2.57 code, hosted run 50559984001)
+
+```
+== GK: the raw-ore files - one raw ore becomes a clump and two small clumps in 40 ticks for exactly 10,240 FE ==
+  minecraft:raw_iron -> oritech:iron_clump x1, oritech:small_iron_clump x3, oritech:small_nickel_clump x3 in exactly 40 ticks for exactly 10240 FE, buffer 0
+  minecraft:raw_copper -> oritech:copper_clump x1, oritech:small_copper_clump x3, oritech:small_gold_clump x3 in exactly 40 ticks for exactly 10240 FE, buffer 0
+  minecraft:raw_gold -> oritech:gold_clump x1, oritech:small_gold_clump x3, oritech:small_copper_clump x3 in exactly 40 ticks for exactly 10240 FE, buffer 0
+  oritech:raw_nickel -> oritech:nickel_clump x1, oritech:small_nickel_clump x3, oritech:small_platinum_clump x2 in exactly 40 ticks for exactly 10240 FE, buffer 0
+PASS: ... EXIT:0
+```
+```
+  SELFTEST_GRINDERRAW: expecting one more tick's FE than the craft spends (selftest: must fail)
+FAIL: ENERGY is '0', expected '256'
+EXIT:1
+```
+
+The raw claims are fail-capable four ways: each case is primed with exactly `40 x 256 FE` (a slower
+machine starves unfinished, a faster one leaves FE), all three output slots are asserted against
+the jar's file (counts included - nickel's third is x2), the input must be emptied, and
+`SELFTEST=grinderraw` inverts the buffer expectation and exits 1. The cobblestone control is GI's
+in the same run: no grinder file names it and a refusal spends nothing.
+
+Upstream-defect check: none found. The four files are internally consistent (the tag names a
+carried raw item, every result is a carried item, 40 ticks is positive), so no upstream report is
+warranted.
+
+Visual: screenshots read-open 1 frame, sha256 f8d744f503507f1d1e3425f2caadda0cc0efecf3aaf2d1faa2e44a51d57aebdb, verdict recorded, PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04 from `gh-slice.sh route`: GH queued because active 25 >= limit 20, Cloudflare platform-ineligible for slices, Sengi credits-exhausted, Groundbox quota-exhausted, CircleCI token invalid/suspended); single backend: no other backend tried
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `grinder/raw/{iron,copper,gold,nickel}` | tested | GK: exactly 40 ticks, exactly 10,240 FE, three exact output slots, input emptied, buffer 0 |
+| `c:raw_materials/{iron,copper,gold,nickel}` | tested | GK: each tag ingredient resolves through `feed` of its raw item |
+| `oritech:{iron,copper,gold,nickel}_clump`, `oritech:small_{iron,copper,gold,nickel,platinum}_clump` | tested | GK: the outputs read back from all three slots |
+| `grinder/raw/platinum` | not ported | no `time` field (the parser refuses it); recorded above |
+| the cobblestone refusal | tested | GI: progress 0, recipe none, all 10,240 FE kept |
+| `recipe:oritech:grinder` (the other 87) | not ported | unchanged (slice 11): another mod's items, absent items, or `c:` tags with no values here |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.57)
+
+> The Fragment Forge's raw-ore files: the four `grinder/raw/*` files are
+> carried, so one raw ore of iron, copper, gold or nickel - through its
+> `c:raw_materials` tag - fills all three output slots with its clump and two
+> small clumps in exactly 40 ticks for exactly 10,240 FE with the input
+> emptied and the buffer at 0. Covered by one derivation pin and a
+> carried-data pin, fail-capable in game with a cobblestone refusal that keeps
+> its FE and the `SELFTEST=grinderraw` inversion (`ENERGY is '0', expected
+> '256'`). Package 630,791 B, sha256
+> `242acf3ef773d50403074f6c322e7869cda428df2eb6181900a54283f41484c6`.
+
+## Next slice
+
+**The Fragment Forge's remaining family sweep at the current pin.** Gap line:
+this slice's coverage row `recipe:oritech:grinder (the other 87) | not
+ported | unchanged (slice 11)`. Re-derive the jar's 114 `grinder/**` files
+against `ports/_shared/licence-cache/oritech-neoforge-1.21.1-1.2.13.jar` and
+the carried ids: the families left are the gem/plastic/another-mod inputs,
+each with one recorded reason. If the sweep leaves nothing workable, the
+next family is the surviving standing gaps: the fuel generator's uncarried
+fluids, the hunter-mode cycle (`blocked(no-hunter-mode-cycle)`), the age-less
+crop query (`blocked(no-bonemeal-validity-query)`) and the comparator modes
+(`blocked(no-addon-mode-control)`), each re-checked at the pin before
+dispatch. The in-game assertion that would prove a swept file: an assembled
+Fragment Forge fed its ingredient with exactly its declared cost primed
+leaves each declared result in its own output slot in exactly its declared
+time with the input emptied and the buffer at 0, and a `SELFTEST` inversion
+fails EXIT:1 naming the observed FE.
+
+## Slice 50 - the Fragment Forge's remaining family sweep (0.2.58, SDK 7ec3f5b)
+
+**Why this family:** the notes tail named it: *"The Fragment Forge's remaining family sweep."* Gap
+line: slice 49's coverage row `recipe:oritech:grinder (the other 87) | not ported | unchanged
+(slice 11)`. Every one of the jar's 114 `grinder/**` files was re-derived against the carried ids:
+**45 resolve** (the 31 carried before plus 14 new) and 69 keep a reason. Version 0.2.57 ->
+**0.2.58** (verified unused at the gate: registry `main` head was 0.2.56 - our own published
+package - and PR #3165 carries 0.2.57; no other open `submit/oritech-*` PR).
+
+**Class + tier** unchanged: class `content`, tier `deep` (`ports/ledger.csv`), delivered in the
+**machines** shape this slice needs (14 more `oritech:grinder` files and 14 jar tags). No renderer,
+no GUI, no new block, no new item, no new machine rule.
+
+### The gate (jar re-derived)
+
+Jar: `oritech-neoforge-1.21.1-1.2.13.jar`, sha256
+`32600bf5b08fcf6d4a49e557f90ee45b238098170777872c8919d9fdb0a1b828` (5,184 entries),
+`ports/_shared/licence-cache/`.
+
+Method: each `data/oritech/recipe/grinder/**/*.json` parsed for its one ingredient, its 1-3
+results and its time, then resolved against this package's items (`assets/<ns>/items/<name>.json`)
+and item tags (`data/<ns>/tags/item/**`, nested tags followed) plus the engine's 26.3 vanilla
+registry (`registries.json` of the prepared 26.3 root). For a tag the jar itself ships, its own
+file was read too - a tag is carryable when at least one of its values exists here.
+
+| Family | Files | Verdict | Why |
+|---|---:|---|---|
+| `grinder/dyes/*` | 10 | **carried** | the jar's own `c:raw_materials/dyes/<colour>` tags; every value is a 26.3 item (poppy, ink_sac, lapis_lazuli, ...) -> one vanilla dye, 120 ticks |
+| `grinder/ore/nickel` | 1 | **carried** | the jar's `c:ores/nickel` names the port's two nickel ore blocks (`nickel_ore`, `deepslate_nickel_ore`) -> 2 raw nickel + 1 raw platinum, 40 ticks |
+| `grinder/recycle/{diamond,iron_dust,netherite_scrap}` | 3 | **carried** | the jar's own `oritech:recyclable/*` tool tags; every value is a 26.3 item -> diamond / iron dust / netherite scrap, 120 ticks |
+| already carried (slices 11, 47, 48, 49) | 31 | carried | unchanged |
+| `grinder/compat/*` | 49 | not ported | another mod's items (`ae2:`, `create:`, `mekanism:`, `immersiveengineering:`, ...) |
+| `adamant`, `biobasic`, `biosteel`, `duratium`, `electrum`, `energite`, `hay_block`, `packagedwheatbio`, `pearl_enderic`, `quartz`, `steel`, `stone_enderic`, `uranium`, `uraniumcrystal`, `uraniumore` | 15 | not ported | their result (or ingredient) is an Oritech item this package does not declare: `*_dust` of adamant/biosteel/duratium/electrum/energite/steel/uranium/quartz/plutonium, `oritech:biomass`, `oritech:enderic_compound`, `packed_wheat`, `uranium_crystal`, `deepslate_uranium_ore` |
+| `grinder/ore/platinum`, `grinder/raw/platinum` | 2 | not ported | no `time` field -> `GrinderError::BadTime` (the parser refuses) |
+| `grinder/{gravel,red_sand,sand_from_sandstone}` | 3 | not ported | NeoForge convention tags the jar does not ship (`c:cobblestones`, `c:sandstone/*`): no membership to carry |
+| **total** | **114** | **45 carried / 69 refused** | |
+
+Energy: 120 ticks x 256 FE a tick (`fragmentForgeData.energyPerTick`) = exactly **30,720 FE** for
+the dye and recycle files; the nickel-ore file is 40 ticks = exactly **10,240 FE**.
+
+### What was added
+
+- `tools/carry_content.py`: the 14 recipe paths in `REWRITTEN_RECIPES` and 14 jar tag files in
+  `JAR_TAG_FILES`, carried from the jar's own bytes with each value kept only when it is a
+  `minecraft:` id or an id this package declares (`carried_tag`). `--check` -> `789 files, 0 differ`
+  (was 761).
+- `src/support.rs`: the carried grinder count pin 31 -> **45** and, for the three families, the
+  shape of each file (tag, time, results; the nickel ore's two results).
+- `src/runtime.rs`: `an_ore_nickel_grinder_file_makes_two_raw_nickel_and_one_raw_platinum_for_10240_fe`,
+  `a_dye_grinder_file_makes_its_one_dye_in_120_ticks_for_30720_fe`,
+  `a_recycle_grinder_file_makes_its_result_in_120_ticks_for_30720_fe`.
+- `tools/e2e.sh`: `grinder_tag_case` and the phase **GL** (after GD, so the inverted leg reaches its
+  marker inside the template's per-attempt cap), the `SELFTEST=grindertag` / `SELFTEST_GRINDERTAG=1`
+  inversion after the first case, `ctl screenshot "$SHOT_DIR/fragment-forge-ore-nickel.png"`, the
+  header's SELFTEST line and the PASS summary clause.
+- `horizon-mod.toml` **0.2.58** and its description; `README.md` (version, the Fragment Forge
+  bullet, the test count); `CONTENT.md` (789 files and the slice 50 section); `PLAN-slice50.md`.
+
+### Deviations (slice 50)
+
+1. **The runtime derivation pin passed first** - the grinder parser already reads one tag
+   ingredient, up to three results with counts and a time - so the honest red is the hosted
+   ladder's carried grinder count pin (run 50571940841: 31 found, expected 45), not a faked unit
+   red.
+2. **`ore/platinum` and `raw/platinum` stay refused**: no `time` field (the parser refuses; their
+   results are carried items).
+3. **The other 69 keep their reasons** (above); the 15-file family would need the missing Oritech
+   dusts/items carried first.
+4. **Run 50572652828 was a scheduling stop, not a port verdict.** Its default leg was green with
+   all 14 GL cases and captured both frames, but its inverted leg hit the template's 2400 s
+   per-attempt cap three times before reaching the GL marker (GL then sat at tick ~43.8k of ~90k).
+   GL was moved before GE and its inversion to the first case; run 50590839715 is the record.
+5. **`Cargo.toml`'s package version stays 0.2.32**: the mod's version is `horizon-mod.toml`'s
+   (the file's own comment), as every earlier slice left it.
+6. Standing: the fuel generator (uncarried fluids), the splicer GUI button (slice 23), the
+   hunter-mode cycle (`blocked(no-hunter-mode-cycle)`), the age-less crop query
+   (`blocked(no-bonemeal-validity-query)`), the comparator modes (`blocked(no-addon-mode-control)`)
+   and the augment stations (`blocked(no-augment-insertion-surface)`).
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (sweep, per-part verdicts) | cited above | this section |
+| hosted red (run 50571940841, push at head a89df52) | fmt EXIT:0; **309 tests: 308 passed, 1 failed** - exactly the carried grinder count pin (31 found, expected 45); clippy not reached; e2e **skipped** by the `needs: ladder` gate | `run-50571940841/` |
+| hosted green 1 (run 50572652828, head cccd184, `selftest_name=grindertag`, superseded) | ladder success; 309 passed; default e2e **PASS + EXIT:0** (all 14 GL cases); inverted leg timed out 3x at 2400 s before the marker; package 639,713 B `26a0161d...` deployed | `run-50572652828/` |
+| hosted green final (run 50590839715, ubuntu-24.04, head 106e1fb, `selftest_name=grindertag`, dispatched with the manual template form `gh workflow run test-pipeline.yml -f selftest_name=grindertag -f runner_label=ubuntu-24.04`) | ladder success; fmt EXIT:0, clippy EXIT:0 (**0 warnings**), **309 passed**; default e2e **PASS + EXIT:0**; inverted `SELFTEST=grindertag` **FAIL + EXIT:1** (`ENERGY is '0', expected '256'`) | `run-50590839715/` |
+| unit | **309 passed**, 0 failed (306 baseline + 3 new derivation tests) | `unit.log` (run 50590839715) |
+| fmt + clippy (`-D warnings`) | EXIT:0 / EXIT:0 | `fmt.log`, `clippy.log` (run 50590839715) |
+| package x2 (0.2.58) | hosted, byte-identical **639,713 B**, sha256 `26a0161d...4cfbc353`, `BUILD_CMP=identical`, SDK_PIN `7ec3f5b`; deployed by the mirror | `package-manifest.txt`, `package-deployed.txt` (run 50590839715) |
+| check + fits | EXIT:0, `7ec3f5b  made for` | `package-check.log`, `package-fits.log` |
+
+### In-game verdicts (0.2.58 code, hosted run 50590839715)
+
+```
+== GL: the swept families - each jar tag file crafts its declared result ==
+  oritech:nickel_ore -> oritech:raw_nickel x2, oritech:raw_platinum x1 in exactly 40 ticks for exactly 10240 FE, buffer 0
+  ... ten dye files, each -> minecraft:<colour>_dye x1 in exactly 120 ticks for exactly 30720 FE, buffer 0
+  minecraft:iron_axe -> oritech:iron_dust x1 in exactly 120 ticks for exactly 30720 FE, buffer 0
+  minecraft:diamond_axe -> minecraft:diamond x1 ...
+  minecraft:netherite_axe -> minecraft:netherite_scrap x1 ...
+PASS: ... EXIT:0
+```
+```
+  SELFTEST_GRINDERTAG: expecting one more tick's FE than the craft spends (selftest: must fail)
+FAIL: ENERGY is '0', expected '256'
+EXIT:1
+```
+
+The swept claims are fail-capable four ways: each case is primed with exactly its declared cost (a
+slower machine starves unfinished, a faster one leaves FE), every output slot is asserted against
+the jar's file, the input must be emptied and the buffer must be 0, and `SELFTEST=grindertag`
+inverts the first case's buffer expectation and exits 1. The cobblestone control is GI's in the
+same run: no grinder file names it and a refusal spends nothing.
+
+Upstream-defect check: none found. Every value of the carried tags exists at 26.3, every result is
+a carried or vanilla item, and every time is positive, so no upstream report is warranted.
+
+Visual: screenshots read-open 2 frame(s), sha256 4c40d4b97a21e48587930163317935a6b14dc1c55e87f557d0968138fb27d651 28cae1e24060bf668378a2170a5adf182b10af0c9ce98477f6c83d2af03174e1, verdict recorded, PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04 from the red dispatch 50571940841; the green run 50590839715 was dispatched with the manual template form gh workflow run test-pipeline.yml -f selftest_name=grindertag -f runner_label=ubuntu-24.04); single backend: no other backend tried
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `grinder/dyes/*` (10) | tested | GL: exact dye, 120 ticks, 30,720 FE, input emptied, buffer 0 |
+| `c:raw_materials/dyes/*` (10) | tested | GL: each tag's fed member resolves through the grinder |
+| `grinder/ore/nickel` | tested | GL: 2 raw nickel + 1 raw platinum, 40 ticks, 10,240 FE |
+| `c:ores/nickel` | tested | GL: `oritech:nickel_ore` resolves through the tag |
+| `grinder/recycle/*` (3) | tested | GL: diamond / iron dust / netherite scrap, 120 ticks, 30,720 FE |
+| `oritech:recyclable/*` (3) | tested | GL: one fed member each resolves |
+| `grinder/ore/platinum`, `grinder/raw/platinum` | not ported | no `time` field |
+| `grinder/compat/*` (49) | not ported | another mod's items |
+| the 15 result/ingredient files | not ported | their Oritech result/ingredient is not carried |
+| `grinder/{gravel,red_sand,sand_from_sandstone}` | not ported | convention tags the jar does not ship |
+| `recipe:oritech:grinder` (the other 69) | not ported | one reason per family above |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.58)
+
+> The Fragment Forge's remaining family sweep: ten dye files (the jar's plant
+> tags into one vanilla dye), the nickel-ore file (the jar's `c:ores/nickel`
+> over the port's two nickel ores into two raw nickel and one raw platinum) and
+> three recycle files (the jar's tool tags into diamond, iron dust or
+> netherite scrap) are carried with the jar's own item tags - 45 of the jar's
+> 114 grinder files now resolve. Covered by the carried-grinder pin and three
+> derivation tests, fail-capable in game with the exact-FE prime and the
+> `SELFTEST=grindertag` inversion (`ENERGY is '0', expected '256'`). Package
+> 639,713 B, sha256
+> `26a0161dc4f7482f126504989070de9c5126015352a29c29a5f79a0a4cfbc353`.
+
+## Next slice
+
+**The Fragment Forge's alloy dusts.** Gap line: this slice's coverage row
+`the 15 result/ingredient files | not ported | their Oritech result/ingredient
+is not carried`. Three of them - `grinder/adamant.json`, `grinder/electrum.json`
+and `grinder/steel.json` - need only their result dust carried (their
+ingredients are the carried `c:ingots/{adamant,electrum,steel}` tags), and the
+jar has each dust's item model and texture. The in-game assertion that would
+prove it: an assembled Fragment Forge fed one `oritech:steel_ingot`, primed
+with exactly 10,240 FE, leaves exactly one `oritech:steel_dust` in out0 in
+exactly 40 ticks with the input emptied and the buffer at 0, and a `SELFTEST`
+inversion fails EXIT:1 naming the observed FE. If the gate refuses the family
+(no definition route, or the items are unreachable), the next family is the
+standing gaps: the hunter-mode cycle (`blocked(no-hunter-mode-cycle)`), the
+age-less crop query (`blocked(no-bonemeal-validity-query)`) and the comparator
+modes (`blocked(no-addon-mode-control)`), each re-checked at the pin before
+dispatch.
+
+## Slice 51 - the Fragment Forge's alloy dusts (0.2.59, SDK 7ec3f5b)
+
+**Why this family:** the notes tail named it: *"The Fragment Forge's alloy dusts."* Gap line: slice
+50's coverage row `the 15 result/ingredient files | not ported | their Oritech result/ingredient is
+not carried`. Re-derived at the gate against
+`oritech-neoforge-1.21.1-1.2.13.jar`: three of the fifteen need only their result dust declared -
+`grinder/adamant.json`, `grinder/electrum.json`, `grinder/steel.json` (each one result, time 40).
+`adamant.json`'s ingredient is the **item** `oritech:adamant_ingot` (the brief's summary said
+`c:ingots/adamant`; the artefact wins and no such tag is needed); electrum and steel take the
+already carried `c:ingots/{electrum,steel}` tags. The jar ships each dust's item model and texture;
+none of the three was declared here, which is why the files were refused. Version 0.2.58 ->
+**0.2.59** (verified unused at the gate: registry `main` head was 0.2.58 - our own published
+package, sha `26a0161d…` - with no open GitHub PR for oritech; the two open GitLab MRs !1937 and
+!1806 carry 0.2.16 branches, not this version).
+
+**Class + tier** unchanged: class `content`, tier `deep` (`ports/ledger.csv`), delivered in the
+**machines** shape this slice needs (three more `oritech:grinder` files and three dust items).
+
+### The gate (jar re-derived)
+
+Jar: `oritech-neoforge-1.21.1-1.2.13.jar`, sha256
+`32600bf5b08fcf6d4a49e557f90ee45b238098170777872c8919d9fdb0a1b828` (5,184 entries),
+`ports/_shared/licence-cache/`.
+
+| Family | Files | Verdict | Why |
+|---|---|---:|---|
+| `grinder/adamant.json` | 1 | **carried** | ingredient `oritech:adamant_ingot` (carried item) -> 1 adamant dust, 40 ticks |
+| `grinder/electrum.json` | 1 | **carried** | `c:ingots/electrum` (carried tag: `oritech:electrum_ingot`) -> 1 electrum dust, 40 ticks |
+| `grinder/steel.json` | 1 | **carried** | `c:ingots/steel` (carried tag: `oritech:steel_ingot`) -> 1 steel dust, 40 ticks |
+| already carried (slices 11, 47, 48, 49, 50) | 45 | carried | unchanged |
+| the other 12 of the 15-file family (`biobasic`, `biosteel`, `duratium`, `energite`, `hay_block`, `packagedwheatbio`, `pearl_enderic`, `quartz`, `stone_enderic`, `uranium`, `uraniumcrystal`, `uraniumore`) | 12 | not ported | their result or ingredient is an Oritech item this package does not declare (`*_dust` of biosteel/duratium/energite/uranium/quartz/plutonium, `oritech:biomass`, `oritech:enderic_compound`, `packed_wheat`, `uranium_crystal`, `deepslate_uranium_ore`) |
+| `compat/*` | 49 | not ported | another mod's items |
+| `ore/platinum`, `raw/platinum` | 2 | not ported | no `time` field -> `GrinderError::BadTime` |
+| `gravel`, `red_sand`, `sand_from_sandstone` | 3 | not ported | NeoForge convention tags the jar does not ship |
+| **total** | **114** | **48 carried / 66 refused** | |
+
+Energy: 40 ticks x 256 FE a tick (`fragmentForgeData.energyPerTick`) = exactly **10,240 FE**,
+the same as the dust and raw families.
+
+### What was added
+
+- `tools/carry_content.py`: three item entries in `ITEMS` (`adamant_dust`, `electrum_dust`,
+  `steel_dust` - each carries the jar's own item model and texture, its 26.3 item definition, its
+  `horizon/item` declaration on the `minecraft:iron_ingot` template and its lang name) and three
+  recipe paths in `REWRITTEN_RECIPES` (bare-ingredient form). `--check` -> `804 files, 0 differ`
+  (was 789).
+- `src/support.rs`: the carried grinder count pin 45 -> **48**, plus per-file shape assertions for
+  the three alloy files (time 40, the ingot item or its `c:ingots` tag, one dust).
+- `src/runtime.rs`: `an_alloy_dust_grinder_file_turns_its_ingot_into_one_dust_in_40_ticks_for_10240_fe`
+  (all three files parse: ingredient, one dust result, 40 ticks, exactly 10,240 FE; the steel file
+  through the real tick loop, finished on the fortieth tick with the buffer at 0).
+- `tools/e2e.sh`: phase **GM** after GL (three `grinder_tag_case` runs), the
+  `SELFTEST=grinderalloy` / `SELFTEST_GRINDERALLOY=1` inversion after the first (steel) case,
+  `ctl screenshot "$SHOT_DIR/fragment-forge-steel-dust.png"`, the header's SELFTEST line and the
+  PASS summary clause.
+- `horizon-mod.toml` **0.2.59** and its description; `README.md` (version, the Fragment Forge
+  bullet, the test count); `CONTENT.md` (804 files and the slice 51 section); `RECEIPT.md`;
+  `PLAN-slice51.md`.
+
+### Deviations (slice 51)
+
+1. **The runtime derivation test passed first** - the grinder parser already reads an item
+   ingredient, one result and a time - so the honest red is the hosted ladder's carried grinder
+   count pin (run 50603742629: 45 found, expected 48), not a faked unit red.
+2. **Run 50603276474 was a formatting red, not a TDD red.** `cargo fmt --check` failed on the new
+   runtime test's line wrapping (two diffs, no test ran); the file was reformatted per the log and
+   re-pushed.
+3. **`c:ingots/adamant` is not carried and not needed**: `grinder/adamant.json` names the ingot
+   item directly. The jar's `c:dusts/*` tags are not carried either: no carried recipe names them.
+4. **`Cargo.toml`'s package version stays 0.2.32**: the mod's version is `horizon-mod.toml`'s
+   (the file's own comment), as every earlier slice left it.
+5. Standing: the fuel generator (uncarried fluids), the splicer GUI button (slice 23), the
+   hunter-mode cycle (`blocked(no-hunter-mode-cycle)`), the age-less crop query
+   (`blocked(no-bonemeal-validity-query)`), the comparator modes (`blocked(no-addon-mode-control)`)
+   and the augment stations (`blocked(no-augment-insertion-surface)`).
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| gate (jar re-derived, per-file verdicts) | cited above | this section |
+| fmt red (run 50603276474, push at head f55e5f3) | `cargo fmt --check` EXIT:1 on the new runtime test's wrapping; no test ran | `run-50603276474/` |
+| hosted red (run 50603742629, push at head 95998ff) | fmt EXIT:0; **309 tests: 309 passed, 1 failed** - exactly the carried grinder count pin (45 found, expected 48); e2e **skipped** by the `needs: ladder` gate | `run-50603742629/` |
+| hosted green final (run 50604539148, ubuntu-24.04, head 126216f, `selftest_name=grinderalloy`, dispatched with the manual template form `gh workflow run test-pipeline.yml -f selftest_name=grinderalloy -f runner_label=ubuntu-24.04`) | ladder success; fmt EXIT:0, clippy EXIT:0 (**0 warnings**), **310 passed**; default e2e **PASS + EXIT:0**; inverted `SELFTEST=grinderalloy` **FAIL + EXIT:1** (`ENERGY is '0', expected '256'`) | `run-50604539148/` |
+| unit | **310 passed**, 0 failed (309 baseline + 1 new derivation test) | `unit.log` (run 50604539148) |
+| fmt + clippy (`-D warnings`) | EXIT:0 / EXIT:0 | `fmt.log`, `clippy.log` (run 50604539148) |
+| package x2 (0.2.59) | hosted, byte-identical **647,866 B**, sha256 `81d98e69…151f50cc`, `BUILD_CMP=identical`, SDK_PIN `7ec3f5b`; deployed by the mirror | `package-manifest.txt`, `package-deployed.txt` (run 50604539148) |
+| check + fits | EXIT:0, `7ec3f5b  made for` | `package-check.log`, `package-fits.log` |
+
+### In-game verdicts (0.2.59 code, hosted run 50604539148)
+
+```
+== GM: the alloy dusts - one alloy ingot becomes its dust in 40 ticks for exactly 10,240 FE ==
+  oritech:steel_ingot -> oritech:steel_dust x1 in exactly 40 ticks for exactly 10240 FE, buffer 0
+  oritech:adamant_ingot -> oritech:adamant_dust x1 in exactly 40 ticks for exactly 10240 FE, buffer 0
+  oritech:electrum_ingot -> oritech:electrum_dust x1 in exactly 40 ticks for exactly 10240 FE, buffer 0
+PASS: ... EXIT:0
+```
+```
+  SELFTEST_GRINDERALLOY: expecting one more tick's FE than the craft spends (selftest: must fail)
+FAIL: ENERGY is '0', expected '256'
+EXIT:1
+```
+
+The alloy claims are fail-capable four ways: each case is primed with exactly `40 x 256 FE` (a
+slower machine starves unfinished, a faster one leaves FE - the mid-craft readout showed
+6,656 FE at progress 14), the output slot is asserted against the jar's file, the input must be
+emptied and the buffer must be 0, and `SELFTEST=grinderalloy` inverts the steel case's buffer
+expectation and exits 1 naming the observed FE.
+
+Upstream-defect check: none found. Each file is internally consistent (the ingredient is a carried
+item or tag, the result dust is declared, 40 ticks is positive), so no upstream report is warranted.
+
+Visual: screenshots read-open 3 frame(s), sha256 8500644c360503ac9f26885ee06445b9710e96fe2eef7d3e8320afd46c4e6efa 476ea3103a58e675d730b8b727947bd7aab33b917ef8535441f9417c8084809d cacf8e83458e8c960bd16e87b8635987d5cb1d8ace9ccbfdaa6095f4aa126eb8, verdict recorded, PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04 from the red dispatch 50603742629; the green run 50604539148 was dispatched with the manual template form gh workflow run test-pipeline.yml -f selftest_name=grinderalloy -f runner_label=ubuntu-24.04); single backend: no other backend tried
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| `grinder/adamant.json` | tested | GM: adamant ingot (item ingredient) -> one adamant dust, 40 ticks, 10,240 FE, input emptied, buffer 0 |
+| `grinder/electrum.json` | tested | GM: c:ingots/electrum member -> one electrum dust |
+| `grinder/steel.json` | tested | GM: c:ingots/steel member -> one steel dust |
+| `oritech:{adamant,electrum,steel}_dust` | tested | GM: each output read back from out0; each item given and fed as its ingot's result |
+| the other 12 of the 15-file family | not ported | their Oritech result/ingredient is not carried (recorded above) |
+| `recipe:oritech:grinder` (the other 66) | not ported | one reason per family above |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.59)
+
+> The Fragment Forge's alloy dusts: the adamant, electrum and steel dust
+> items are carried from the jar (their own models and textures), and the
+> three grinder files that make them, so one alloy ingot - the adamant item
+> or the electrum/steel `c:ingots` tag - becomes its dust in exactly 40
+> ticks for exactly 10,240 FE. Covered by the carried-grinder pin (48) and
+> one derivation test, fail-capable in game with the exact-FE prime and the
+> `SELFTEST=grinderalloy` inversion (`ENERGY is '0', expected '256'`).
+> Package 647,866 B, sha256
+> `81d98e69d6ce56845ffad6ea90399750a4d37fbf16fed32979b5ed0e151f50cc`.
+
+## Next slice
+
+**The Fragment Forge's last resolvable files, or a standing gap at the pin.** Gap line:
+this slice's coverage row `the other 12 of the 15-file family | not ported | their Oritech
+result/ingredient is not carried`. The twelve wait on items this package does not declare -
+`*_dust` of biosteel, duratium, energite, uranium, quartz and plutonium, `oritech:biomass`,
+`oritech:enderic_compound`, `packed_wheat`, `uranium_crystal`, `deepslate_uranium_ore` - so
+the workable family would be one whose item has a carried ingredient chain (e.g. a
+`biosteel_dust` if its ingot ever becomes reachable). If the sweep leaves nothing workable,
+the next family is a standing gap re-checked at the pin: the **comparator modes**
+(`blocked(no-addon-mode-control)`), the **hunter-mode cycle** (`blocked(no-hunter-mode-cycle)`)
+or the **age-less crop query** (`blocked(no-bonemeal-validity-query)`). The in-game assertion
+that would prove a comparator-mode slice: a machine with a Control Unit Addon in its slot and
+a redstone block beside it reads `redstone disabled` from `ctl info`, and after
+`/oritech` sets a mode the same readout names it while the gate still holds - and the
+`SELFTEST` inversion fails EXIT:1 naming the observed FE.
+
+## Slice 52 - the Control Unit Addon's comparator modes (0.2.60, 2026-12-20)
+
+**Why this family**, from this file's standing gaps: *"the Control Unit Addon's four comparator
+modes as blocked because the pin has no addon-mode control"*. Slice 6 shipped the input gate
+(`INPUT_CONTROL`) and recorded the other four modes `blocked(no-addon-mode-control)`; the gap was
+re-checked at pin `7ec3f5b`.
+
+**Class + tier** unchanged: class `content`, tier `deep` (`ports/ledger.csv`), delivered in the
+machines shape (block parts, saved ints, one comparator mirror). No renderer, no dimension, no
+energy network; the addon's screen stays unported (deviation 1).
+
+### The pin's surface (gate evidence, `7ec3f5b`)
+
+- `surface.json`: `part:block` carries `hook:has_analog_output`, `hook:analog_output`,
+  `hook:block_signal` and `hook:is_signal_source`; `part:block_entity` carries `hook:screen`,
+  `hook:screen_draw`, `hook:screen_click` and `hook:menu_button`; `part:menu` carries
+  `hook:menu_screen` and `hook:menu_slot_rules`, and the `menus` host area has `open_menu`
+  (a native chest-like menu whose clicks come back through `menu_clicked`). Both halves are
+  expressible at this pin.
+- `horizon-world/src/level/redstone.rs:432-446` reads a mod block through
+  `adjust_has_analog_output`/`adjust_analog_output`; the `face` a hook sees is the comparator's
+  side (`diode_input_signal` passes `facing.opposite()`).
+- The one pin limit that shapes the port: a `BlockPart` gets a `&dyn LevelHost`, which can read a
+  `BlockEntityRef` but cannot resolve one from a position (only a `Host` can, through
+  `block_entity(level, pos)`). The machine's tick therefore mirrors the strength into a cache the
+  Part reads, the shape actuallyadditions uses at this pin too.
+- Verdict: `blocked(no-addon-mode-control)` is retired as a pin gap. What remained is the port's
+  no-GUI (the selector is the addon's screen upstream) and the machine-side values; both are
+  recorded below.
+
+### The jar's numbers (upstream `Rearth/Oritech` v1.2.13)
+
+| Value | Upstream | This port |
+|---|---|---|
+| the modes | `RedstoneAddonBlockEntity.RedstoneMode`: `OUTPUT_POWER`, `OUTPUT_SLOT`, `OUTPUT_PROGRESS`, `OUTPUT_ACTIVE`, `INPUT_CONTROL` (ordinal order) | `RedstoneMode`, the same order, `InputControl` the default |
+| the saved mode | `nbt.putInt("mode", activeMode.ordinal())` on the addon block entity | `oritech.redstone_mode` on the controller machine (this addon has no block entity) |
+| the monitored slot | `nbt.putInt("slot", monitoredSlot)` | `oritech.redstone_slot` |
+| power | `(int)((energy / (float) capacity) * 15)` | `comparator_energy` |
+| slot | `(int)((stack.getCount() / (float) maxStackSize) * 15)`, 0 for an empty or absent slot | `comparator_slot` |
+| progress | `(int)((progress / (float) recipe.getTime() * speedMultiplier) * 15)` | `comparator_progress` |
+| active | `isActivelyWorking() ? 15 : 0`, `isActivelyWorking = level.getGameTime() - lastWorkedAt < 15` | `comparator_active(progress > 0)` |
+| the gate | `setRedstonePowered` returns early unless `INPUT_CONTROL` | only `input` gates |
+| the source | `hasAnalogOutputSignal` true, `getAnalogOutputSignal` = `currentOutput`, `isSignalSource` true | the `has_analog_output` / `analog_output` / `is_signal_source` BlockParts on the addon |
+
+### What was added
+
+- **`src/runtime.rs`**: `RedstoneMode` (`from_ordinal`, `ordinal`, `name`, `parse`),
+  `ComparatorValues`, `comparator_energy`, `comparator_slot`, `comparator_progress`,
+  `comparator_active` and `comparator_value`. Three tests pin the ordinals and the default, the
+  four ratios with exact values (6 at 10,000/25,000; 7 at 32/64; 3 at 50/100 with speed 0.5) and
+  the mode dispatch.
+- **`src/support.rs`**: `KEY_REDSTONE_MODE`/`KEY_REDSTONE_SLOT`, `redstone_mode`,
+  `store_redstone_mode`, `redstone_monitored_slot`; the gate functions read the mode and gate
+  only in `input` mode; the analog mirror (`ANALOG`, `analog_at`, `publish_analog`,
+  `publish_comparator`, `comparator_values`) with the `OutputSignal` neighbour wake and a
+  world-lifecycle clear; `publish_comparator` at the nine `addon_tick` machines, the lava
+  generator and the laser arm; `set_addon_mode` for the command. Two tests (the saved round
+  trip and an unpublished addon reading 0).
+- **`src/lib.rs`**: `oritech mode <pos:block_pos> <mode:word> [slot:integer]` (op) and the
+  `RedstoneAddonPart` BlockPart on `oritech:machine_redstone_addon`.
+- **`tools/e2e.sh`**: `dust_power`/`expect_power`, phases MX1/MX2, `SELFTEST=comparator` (the
+  comparator-modes screenshot in the same default leg).
+- `horizon-mod.toml` **0.2.60** and its description; `README.md`; `RECEIPT.md`; `PLAN-slice52.md`.
+
+### Deviations (slice 52)
+
+1. **The mode is selected by the op command, not the addon's screen.** Upstream cycles it in
+   `RedstoneAddonScreen`; this port has no GUI, so `/oritech mode` is the control, the same
+   harness stand-in `/oritech slot` and `/oritech energy` already are (lib.rs's own note).
+2. **One mode per machine.** Upstream saves mode and monitored slot on each addon block entity;
+   here the controller machine saves one pair, because the addon has no block entity.
+3. **The mirror is one tick old.** The values come from the state the tick loaded, before it
+   advances; upstream's addon block entity also ticks in an arbitrary order against its machine.
+4. **`active` is progress remains.** Upstream's `isActivelyWorking` is a 15-tick window since the
+   last work tick, so a starved machine reads 15 here and drops to 0 upstream after 15 ticks.
+5. **The progress target is re-derived from the loaded input** (a generator reads its remaining
+   burn over `max_burn`); a machine whose input no longer matches reads 0, as an empty
+   `currentRecipe` does upstream.
+6. **The mirror follows the fitted addon slots, not the extended scan.** An addon offered
+   through an extender gates (slice 28+) but does not mirror.
+7. **The flag is re-derived every tick** (slice 6 deviation 2 stands): upstream can hold a stale
+   `disabledViaRedstone` across a mode change until the next neighbour change; this port
+   releases or gates at once.
+8. **The Splicer's addon slot has no redstone gate at all** (pre-existing; not this family).
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| red (hosted, run 50622557335, head `bbf39fc`) | 311 passed, **4 failed** - exactly the four new tests, each at `todo!()`; e2e skipped by the `needs: ladder` gate | `run-50622557335/unit.log` |
+| green (hosted, run 50652594312, `selftest_name=comparator`) | ladder success; fmt EXIT:0, clippy EXIT:0 (**0 warnings**), **315 passed**; default e2e **PASS + EXIT:0**; inverted `SELFTEST=comparator` **FAIL + EXIT:1** (`POWER is '6', expected '7'`) | `run-50652594312/` |
+| package x2 (0.2.60) | hosted, byte-identical **655,382 B**, sha256 `3a50c141…17df97`, `BUILD_CMP=identical`, SDK_PIN `7ec3f5b`; deployed by the mirror | `package-manifest.txt`, `package-deployed.txt` |
+| check + fits | EXIT:0 x2, `7ec3f5b  made for` | `package-check.log`, `package-fits.log` |
+| shot gate | `SHOT_GATE=PASS run=50652594312 frames=4` | `shot-gate.txt` |
+
+Earlier reds that are not TDD reds: 50620351116 and 50626539126 failed `fmt` (line wrapping
+fixed by hand - rustfmt is not run on this host); 50621466573 failed to compile (one missed
+`laser_arm_disabled` caller in `fire_lasers`, fixed); 50627612588 passed the ladder and the
+default e2e and deployed these package bytes, but its inverted leg was rejected because the
+harness printed `(this must fail)` where the workflow greps `(selftest: must fail)` - the
+marker was corrected.
+A first green, run 50640903897, built the same source except the embedded README's test
+count (310, stale after this slice's five new tests) and deployed package sha256
+`3a50c141…17df97`; `verify-sdk-package.py` then reported `README.md differs`, so the
+corrected README was pushed and the pipeline re-ran as 50652594312 (the README is
+packed in the .hmod).
+
+### In-game verdicts (0.2.60 code, hosted run 50652594312)
+
+```
+  power mode: 10,000/25,000 FE reads 6, a full buffer 15
+  slot mode: 64 bone reads 15, 32 reads 7, an empty slot 0
+  info(24,100,0): Pulverizer at [24, 100, 0]: 0/25000 FE, progress 21 recipe oritech:pulverizer/bone, input minecraft:bone x1, out0 empty, out1 empty, addons redstone redstone enabled, t=9577
+  progress mode: progress 21 of 100 ticks reads 3
+  active mode: 15 while the bone crafts, 0 when it is done
+  info(24,100,0): Pulverizer at [24, 100, 0]: 3464/25000 FE, progress 49 recipe oritech:pulverizer/bone, input minecraft:bone x1, out0 minecraft:bone_meal x6, out1 empty, addons redstone redstone disabled, t=10635
+  a powered addon gates only in input mode: 53 progress and 3336 FE held for 40 ticks after the switch
+PASS: ... and the Control Unit Addon's comparator modes read on a comparator beside it: power 6 at 10,000/25,000 FE and 15 full, slot 15/7/0 for 64/32/0 items, the frozen progress ratio and active 15 mid-craft then 0, and a powered addon gates only in input mode
+```
+```
+  SELFTEST_COMPARATOR: expecting one more than the buffer's ratio (selftest: must fail)
+FAIL: POWER is '6', expected '7'
+EXIT:1
+```
+
+The claims are fail-capable three ways: the comparator is a real vanilla comparator reading the addon's `analog_output` Part into redstone dust whose `power` state is read back (a wrong formula, a wrong source or a missing neighbour wake changes it); the `SELFTEST=comparator` inversion expects 7 where the buffer ratio is 6 and exits 1; and the mode split is a differential - the same powered addon lets the machine run in `power` mode (progress 42 -> 49 with the block present) and holds it in `input` mode (49 and 3,464 FE for 40 ticks).
+
+Upstream-defect check: the stale `disabledViaRedstone` flag after a mode change is arguably a defect; this port's live re-derivation already avoids it (deviation 7), so no upstream report is warranted for a behaviour the port does not reproduce.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| the four comparator modes (`OUTPUT_POWER`/`SLOT`/`PROGRESS`/`ACTIVE`) | tested | MX1/MX2: a comparator beside the addon reads power 6/15, slot 15/7/0, the frozen progress ratio and active 15/0 |
+| `has_analog_output` / `analog_output` / `is_signal_source` on the addon | tested | the dust's `power` state in MX1/MX2 is the comparator's read of the Part |
+| the mode selector (the addon's screen) | not ported | deviation 1: the op command is the control |
+| the other machines' comparator hosting | tested by one | the same `publish_comparator`/Part code path; MX proves the pulverizer |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 4 frame(s), sha256 e7159029b92df7dff91bb2c10fdeba57b30716ffc0fed06d7caf687fab1e78a3 9e74f34358d80db54e318bb07a3954c24ea02f06cf72d9039ba2e695380d4892 7bda7d4e5f6c53a052f65638a86a21781b742873eb1cff68f1f57e378bb42a76 ad080ceb990fc755ee3040299e6a35a807c347857048bc8a09754d6923c50cde, verdict recorded, PNGs deleted
+
+CI: backend=github (every run on test/github-actions-oritech went straight to GitHub Actions: the push-triggered red/ladder runs and the manual template dispatch `gh workflow run test-pipeline.yml -f selftest_name=comparator -f runner_label=ubuntu-24.04` for run 50652594312; no gh-slice route decision was recorded because no backend routing was asked for); single backend: no other backend tried
+
+## Changelog (0.2.60)
+
+> The Control Unit Addon's four comparator modes: a comparator beside the
+> addon reads the machine's buffer ratio (`power`), a monitored slot's
+> fullness (`slot`), the recipe progress (`progress`) or the active state
+> (`active`), selected with the op `/oritech mode` command (the addon's
+> screen upstream; this port has no GUI); only `input` gates its machine.
+> Covered by three runtime tests and two glue tests, proven in game with a
+> real comparator and dust, and inverted with `SELFTEST=comparator`
+> (`POWER is '6', expected '7'`). Package 655,382 B, sha256
+> `9a10faa454d0724b9cc9545d354f719a466494f3c9ecadc186dea225aea0e195`.
+
+## Next slice
+
+**The hunter-mode cycle (`blocked(no-hunter-mode-cycle)`).** Gap line: slice 20
+deviation 3 - only `HOSTILE_ONLY` is ported; upstream's `HOSTILE_NEUTRAL` and `ALL`
+(`LaserArmBlockEntity` `:1014-1020`) and the designator click that cycles them
+(`LaserTargetDesignator.java:46-49`) are not. This slice proved the same family's
+control pattern (a mode saved by the machine or the arm, a real in-game
+observation), and the designator click is a real player control, not a GUI one.
+The in-game assertion that would prove it: with a hostile and a neutral mob
+summoned in range of an assembled hunter arm, a designator click on the arm
+cycles `HOSTILE_ONLY -> HOSTILE_NEUTRAL` (the neutral mob's health falls only
+then), a second click `-> ALL`, and `SELFTEST_HUNTERMODE=1` inverts the neutral
+mob's expected health so the leg fails EXIT:1 naming the observed value.
+
+## Slice 53 - the hunter-mode cycle (0.2.61, 2026-12-21)
+
+**The family:** slice 20's coverage row `hunter modes HOSTILE_NEUTRAL/ALL, designator
+cycle | blocked(no-hunter-mode-cycle) | deviation 3` and the slice-52 report's
+`## Next slice`, taken as written. Pin `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` +
+mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, class `content`, tier `deep`,
+delivered in the **machines** shape on the existing arm rig (the assembled arm, its
+saved mode, the designator click). Version 0.2.60 -> **0.2.61**. No new content file:
+the whole family is behaviour (`tools/carry_content.py --check` -> 804 files, 0 differ).
+
+### Upstream hunter-mode semantics (re-derived from tree v1.2.13 `4069b6d` + jar)
+
+| Fact | Upstream file | This port |
+|---|---|---|
+| the mode is a saved field, default `HOSTILE_ONLY` | `LaserArmBlockEntity.java:135` | `HunterMode`, default `HostileOnly` |
+| saved as its ordinal 1..3 under `hunterTargetMode`; `fromValue` defaults to hostile | `:572`, `:604`, `:1031-1032` | `KEY_HUNTER_MODE`, `HunterMode::from_value` |
+| `next()` is `(ordinal + 1) % 3` | `:1034-1035` | `HunterMode::next` |
+| a designator click on a hunter-fitted arm cycles the mode **first** and returns SUCCESS | `LaserTargetDesignator.java:46-49` | `DesignatorAction::CycleHunter`, before the stored-position branches |
+| `HOSTILE_ONLY` = `Enemy` | `:353-354` | `HunterClass::Monster` |
+| `HOSTILE_NEUTRAL` = `Animal` without a love cause, `WaterAnimal`, `Enemy` | `:355-358` | Monster + Animal + WaterAnimal classes |
+| `ALL` = every living entity | `:359` | every class |
+| players are always targetable (chestplate charging) | `:350` | not ported (slice 20 deviation 3 stands) |
+
+### What was added
+
+- `src/runtime.rs`: `HunterMode` (`value`/`from_value`/`next`/`name`/`message`),
+  `HunterClass` and `hunter_accepts` (`huntedTarget`), `DesignatorAction::CycleHunter`,
+  and `designator_click`'s new `arm_hunter_mode` parameter (the branch order).
+- `src/support.rs`: `KEY_HUNTER_MODE` (upstream's own key), `LaserArmSaved.hunter_mode`
+  read/written through `laser_arm_state`/`store_laser_arm`, `hunter_takes` (the pin's
+  `MobCategory` -> `HunterClass`), `fire_hunter`'s mode filter, the `hunter <mode>` field
+  in the arm's readout, and `designator_use_on`'s cycle (the extended-scan hunter count,
+  the mode write through `merge_data` and the jar's message).
+- `tools/parse_info.py` learned the `HUNTER` field; `tools/e2e.sh` gained phase **LL2**
+  and `SELFTEST=huntermode` (`SELFTEST_HUNTERMODE=1`), plus one screenshot in the same
+  default leg. LL2 is one function, `hunter_mode_phase`, called at its spot in the main
+  flow and - for the selftest only - early after the arena: the full scenario passes the
+  hosted template's 2400 s per-attempt cap long before phase LL (measured three capped
+  attempts in run 50675166515), so the inversion would never be reached there.
+
+### Deviations (slice 53)
+
+1. **The filter is the pin's `MobCategory`, not upstream's `Animal`/`WaterAnimal`/`Enemy`
+   interfaces.** The pin reports a spawning category, so `HOSTILE_NEUTRAL` takes
+   `Creature`/`Axolotls` (animals) and `WaterCreature`/`UndergroundWaterCreature`/
+   `WaterAmbient` (water animals) beside `Monster`. A tame pet is a `Creature` and is
+   taken (upstream's message says pets excluded, its code only excludes animals with a
+   love cause, which the pin cannot read); villagers, allays and golems are `Misc` and
+   only `ALL` takes them, as upstream.
+2. **Players are never hunted** - slice 20 deviation 3 stands (no chestplate-charging
+   branch in this port).
+3. **The used-core click redirect is not modelled** - slice 2 deviation 4: the core is a
+   plain block here, so the designator clicks the controller directly.
+4. **The confirmation text is the jar's English, not a translatable component** - the
+   port's `say` strings are plain text (`Position stored` already was).
+5. **The selftest leg runs LL2 on a fresh rig, not after phase LL.** Same function and
+   assertion, only the phases before it are skipped, because of the hosted cap above.
+
+`## Upstream defects fixed` (0.2.61): none in the mod.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| hosted red (run 50670190267, head `a48be06`) | **315 passed; 4 failed** - exactly `the_hunter_modes_keep_the_jars_ordinals_and_cycle_in_order`, `each_hunter_mode_accepts_its_own_classes`, `a_hunter_fitted_arm_cycles_its_mode_before_storing_or_aiming` (each `todo!()`) and `the_hunter_mode_saves_its_ordinal_and_defaults_to_hostile_only` (left `None`, right `Some(Int(3))`); fmt `EXIT:0`; e2e skipped by `needs: ladder`; `EXIT:101` | `run-50670190267/` |
+| hosted green (run 50716960991, head `58e31f9`) | fmt `EXIT:0`; unit **319 passed** `EXIT:0`; clippy `EXIT:0` (0 warnings); package x2 `BUILD_CMP=identical`; check `EXIT:0`; fits `EXIT:0` (`7ec3f5b  made for`); default e2e **PASS + `EXIT:0`**; inverted `SELFTEST=huntermode` **FAIL + `EXIT:1`** | `run-50716960991/` |
+
+Intermediate reds, not TDD reds: 50667315588 and 50672224914 (`fmt`, hand-fixed
+wrapping); 50674467754 (`clippy`: one `let...else` rewritten as `?`); 50673020571
+(cancelled after the LL2 step order was found wrong before it started); 50709785466
+(the default leg died at LA: `designator_give: command not found` - the moved helpers
+had landed inside `wait_stance`'s body, where its early `return 0` skipped their
+definition; moved out to top level). Run 50675166515 is the first full green default
+leg: ladder success, e2e job failure only because all three inverted attempts hit the
+template's 2400 s cap before LL - the cap finding above.
+
+### Package (0.2.61)
+
+Hosted x2, byte-identical: **658,664 B**, sha256
+`8e91d3dc09bfc7d410c72e9df5de8eb72ca5fea4dc1b9cfc929dafd820c51953`, `BUILD_CMP=identical`,
+SDK_PIN `7ec3f5b46c2cd06bff377e8080bffef3e7edff19`; `cargo horizon-mod check` `EXIT:0` and
+`fits --build 7ec3f5b` `EXIT:0`; deployed by `gh-slice.sh mirror` (`PACKAGE_DEPLOYED`),
+`verify-sdk-package.py oritech` 1/1.
+
+### In-game verdicts (hosted run 50716960991, default leg)
+
+```
+== LL2: the designator cycles the hunter mode; the neutral mob falls only after the first click ==
+  three mobs in range (villager nearest, then cow, then ravager): villager 20.0, cow 10.0, ravager 100.0 health
+  HOSTILE_ONLY: ravager 100.0 -> 98.0 (fall 2); cow and villager untouched
+  HOSTILE_NEUTRAL: cow 10.0 -> 8.0 (fall 2); ravager untouched at 98.0
+  ALL: villager 20.0 -> 18.0 (fall 2); cow untouched at 8.0
+  the third click wrapped the cycle back to hostile
+```
+```
+  SELFTEST_HUNTERMODE: expecting a 4-point fall on the neutral cow where one damage tick gives 2 (selftest: must fail)
+FAIL: the neutral cow took 2 health in HOSTILE_NEUTRAL (observed 2), expected exactly 4 (one damage tick at 2.0)
+EXIT:1
+```
+The leg is fail-capable four ways: the hostile step leaves the cow and villager untouched; the
+neutral step leaves the ravager at its already-damaged 98 and hits only the nearer cow; the all
+step hits only the nearer villager; and `SELFTEST=huntermode` inverts the neutral expectation and
+exits 1 naming the observed value. The cow reads 10.0 at the summon because an earlier phase in the
+same run already hurt one - the assertions are relative falls, so that start value does not matter.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| laser hunter modes (`HOSTILE_ONLY`, `HOSTILE_NEUTRAL`, `ALL`) + designator cycle | tested (was `blocked(no-hunter-mode-cycle)`) | LL2: the designator click cycles `hostile -> neutral -> all -> hostile` on the arm (the aim unchanged), the ravager falls only in hostile, the cow only in neutral, the villager only in all, each for exactly 1280 FE |
+| `oritech:target_designator` item | tested (unchanged) | LA0/LG: the arm click in hunter mode cycles instead of aiming; the stone click still stores |
+| player chestplate charging, creeper charging, hunter looting | not ported | slice 20 deviation 4 |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Changelog (0.2.61)
+
+> The hunter mode cycles. A designator click on a hunter-fitted Enderic Laser arm
+> steps its saved filter `hostile-only -> hostile-and-neutral -> all living
+> targets` (and back) instead of storing or applying an aim, and the arm hunts the
+> nearest target each mode accepts: a ravager, a cow and a villager beside one
+> assembled arm are taken in that order as the mode widens, each for exactly
+> 1,280 FE (ten firings, one 2.0 damage tick). The mode is upstream's
+> `hunterTargetMode`, saved on the arm. Package 658,664 B, sha256
+> `8e91d3dc09bfc7d410c72e9df5de8eb72ca5fea4dc1b9cfc929dafd820c51953`.
+
+## Next slice
+
+**Hunter looting: the Yield Addon's looting sword on the hunted mob's drops (`blocked(no-hunter-looting)`).**
+Gap line: slice 20 deviation 4 - "carries no yield addon for the looting branch to read. A hunted
+mob's drops therefore have no killer". Upstream gives its fake laser player a looting sword at the
+yield level (`LaserArmBlockEntity.java:282-288`), so a killed mob's loot rolls with looting; this
+port hurts with no causing entity and no weapon. Surfaces to gate first: `EntityRef::hurt` takes no
+weapon in this port's call, and the pin's loot_roll/living_death helpers decide whether a killer
+weapon can be supplied at all - the same gate shape as slice 21's `destroy_block` tool. In-game
+assertion that would prove it: a hunter-fitted arm with one Yield Addon kills a herd of cows for the
+same 1280-FE window as LL2 and the leather total in the slots exceeds the unfitted arm's exact
+count for the identical kills, with `SELFTEST_HUNTERLOOT=1` inverting the looting expectation so the
+leg fails `EXIT:1` naming both totals. If `hurt` has no weapon surface at this pin, record
+`blocked(<symbol>)` with the grep evidence instead.
+
+## Slice 54 - the Yield Addon's looting on the hunter arm's kills (0.2.62, 2026-12-21)
+
+**The family:** slice 53's `## Next slice`, and the standing coverage row
+`player chestplate charging, creeper charging, hunter looting | not ported | slice 20
+deviation 4`. Upstream gives its fake laser player a netherite sword enchanted
+`min(yieldAddons, 3)` looting while a hunter and a yield addon are fitted
+(`LaserArmBlockEntity.java:282-287`), so a hunted mob's death loot rolls with looting.
+Pin `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`,
+class `content`, tier `deep`, delivered in the **machines** shape on the existing arm rig
+(the assembled arm, its extended addon scan, its saved state). Version 0.2.61 -> **0.2.62**.
+No new content file (`tools/carry_content.py --check` unchanged).
+
+### The surface (gate evidence, `7ec3f5b`)
+
+- `EntityRef::hurt(host, damage_type, amount, direct: Option<EntityRef>,
+  causing: Option<EntityRef>)` (`sdk/7ec3f5b/api-source/.../mod_api_generated_host.rs:1300`)
+  takes **no weapon**. The death loot's weapon is `Attack::weapon_of(direct)`
+  (`pins/horizon-7ec3f5b/crates/horizon-client/src/health/attack.rs:13-24`): the direct
+  living entity's main hand or a projectile's saved weapon - this port has no fake player,
+  so no weapon can be supplied.
+- The death is processed at the next creature pass, not inside the hurt
+  (`game/mobs/creatures/mod.rs:1354-1365` "LivingEntity.die runs when the killing blow
+  lands: mobs killed since the last tick ... die first"), so a value set around `hurt`
+  is already gone when the table rolls.
+- `enchanted_entity_loot` (`hooks/enchanted_entity_loot.rs`) is asked in the middle of an
+  entity's loot roll each time `enchanted_count_increase` or
+  `random_chance_with_enchanted_bonus` reads a level, and "a level raised from 0 counts
+  even with no attacker". `ports/artifacts` raises looting through the same hook for its
+  Superstitious Hat.
+- Verdict: no weapon surface, but the looting level is expressible. The event names no
+  victim, only the blow's `HurtSource`, so the arm is named by its own blow shape (its
+  lightning damage type with no causing or direct entity) and the level is left pending
+  for exactly one death pass.
+
+### The jar's numbers (upstream `Rearth/Oritech` v1.2.13, `4069b6d`)
+
+| Value | Upstream | This port |
+|---|---|---|
+| the sword | netherite, unbreakable, looting `Math.min(yieldAddons, 3)` (`:283-286`) | no weapon; `laser_hunter_looting` is the same cap |
+| when | `hunterAddons > 0 && yieldAddons > 0` (`:282`) | a hunter kill whose gathered yield count is above 0 |
+| what changes | the death loot's looting level, read by `enchanted_count_increase` | `enchanted_entity_loot`'s `level` for `minecraft:looting` |
+
+### What was added
+
+- `src/runtime.rs`: `laser_hunter_looting` (the yield count through
+  `laser_yield_level`), `LOOTING_ENCHANTMENT` and `hunter_loot_level` (only looting is
+  raised, to `max(level, pending)`, never lowered). Two tests: the cap table
+  (0/1/3/9/-2), and the hook's dispatch (raised from 0, untouched above, never lowered,
+  other enchantments untouched).
+- `src/support.rs`: `HUNTER_LOOT` (`AtomicU32`), `hunter_loot_pending`/`set_hunter_loot`,
+  `hunter_loot` (the event listener: the arm's blow shape only, then the level), the
+  pending level set in `fire_hunter` at the damage tick, cleared at the top of
+  `on_level_tick_post` (one death pass) and in `reset_world_state`; the yield counters
+  are now gathered before the hunter branch in `fire_lasers` and passed to
+  `fire_hunter`. One glue test (the pending round trip).
+- `src/lib.rs`: the `enchanted_entity_loot` hook.
+- `tools/e2e.sh`: phase **LL3** (`hunter_loot_phase`) and `SELFTEST=hunterloot`
+  (`SELFTEST_HUNTERLOOT=1`), the early selftest run, one screenshot in the same
+  default leg.
+- `horizon-mod.toml` **0.2.62** and its description; `README.md`; `RECEIPT.md`;
+  `PLAN-slice54.md`.
+
+### Deviations (slice 54)
+
+1. **No weapon and no attacker entity: the level is lent at the loot-read hook.**
+   Upstream's fake player carries the looting sword; this port has no entity to carry
+   one, so `enchanted_entity_loot` supplies the level the table reads. The observable
+   drops are the same function's output.
+2. **Attribution is the blow's shape plus a one-death-pass window.** The event names no
+   victim, only the `HurtSource`, so the level applies to a no-attacker lightning death
+   in the pass after the arm's hurt. A natural lightning death in the same pass could
+   read it first, and two arms with different yield counts killing in one pass share the
+   last level set. Neither is reachable in the proof; both are the cost of the missing
+   victim identity.
+
+`## Upstream defects fixed` (0.2.62): none in the mod.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| hosted red (run 50736560708, head `7a2c71e`) | **319 passed; 3 failed** - exactly the three new tests, each at `todo!()` (`runtime.rs:3996`, `:4007`, `support.rs:4987`); fmt `EXIT:0`; e2e skipped by `needs: ladder`; `EXIT:101` | `run-50736560708/unit.log` |
+| hosted green (run 50797191091, `selftest_name=hunterloot`) | fmt `EXIT:0`; unit **322 passed** `EXIT:0`; clippy `EXIT:0` (0 warnings); package x2 `BUILD_CMP=identical`; check `EXIT:0`; fits `EXIT:0` (`7ec3f5b made for`); default e2e **PASS + `EXIT:0`**; inverted `SELFTEST=hunterloot` **FAIL + `EXIT:1`** | `run-50797191091/` |
+
+Intermediate reds, not TDD reds: 50740853832 (`fmt`, the import list reflowed by
+hand); 50742650531 and 50762134378 (ladder green, the new LL3 harness itself:
+first a captured `ctl wait` reply in the leather arithmetic, then the unpaid-firing
+tail of the 12,800-FE window); **50781401422** is the measured in-game red of the
+behaviour: the first attribution cleared the level when the hurt returned, and the
+deferred death roll read 0 (yield 57 vs unfitted 55 leather, the base 0..2 mean with no
+looting). The fix leaves the level pending for the death pass, which the green run
+proves.
+
+### Package (0.2.62)
+
+Hosted x2, byte-identical: **661,209 B**, sha256
+`49cefab2f0008a22a39b1ea4619bb849515704acda00cf3843dd0b82d86a715b`, `BUILD_CMP=identical`,
+SDK_PIN `7ec3f5b46c2cd06bff377e8080bffef3e7edff19`; `cargo horizon-mod check` `EXIT:0` and
+`fits --build 7ec3f5b` `EXIT:0`; deployed by `gh-slice.sh mirror` (`PACKAGE_DEPLOYED`),
+`verify-sdk-package.py oritech` 1/1. Shot gate `SHOT_GATE=PASS run=50797191091 frames=6`.
+
+### In-game verdicts (hosted run 50797191091)
+
+Default leg:
+
+```
+  yield 1: fifty cows in five 12,800-FE windows -> leather 77
+  unfitted: fifty cows in five 12,800-FE windows -> leather 42
+  leather dropped: yield arm 77 vs unfitted arm 42 (fifty one-health cows each)
+PASS: ... and the Control Unit Addon's comparator modes read on a comparator beside it: ...
+```
+
+Per-batch leather, yield arm 17/13/19/12/16, unfitted arm 7/9/9/8/9. Each batch is ten
+one-health cows killed by the arm inside one 12,800-FE window (100 firings at 128 FE,
+one 2.0 damage tick every tenth), the same window as LL2; the buffer's last 0..1152 FE
+is the unpaid gap to the next hit tick after the herd dies.
+
+Inverted leg:
+
+```
+  SELFTEST_HUNTERLOOT: expecting the yield arm NOT to pass the unfitted arm's leather (selftest: must fail)
+FAIL: SELFTEST_HUNTERLOOT: the yield arm's leather (83) exceeds the unfitted arm's (44) (selftest: must fail)
+EXIT:1
+```
+
+The leg is fail-capable three ways: the yield arm is the same herd and window as the
+unfilled arm with only the Yield Addon block removed (the differential), the per-batch
+counts are dropped items read from the world, and `SELFTEST=hunterloot` inverts the
+comparison and exits 1 naming both totals. The frames were read-open against the parsed
+assertions (the arm in `hunter neutral`, `addons hunter+extender` in the unfitted run,
+cows summoned, the primed 12,800 FE readout).
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| hunter looting (the Yield Addon's looting on hunted drops) | tested (was `not ported`, slice 20 deviation 4) | LL3: 77 leather with the yield addon vs 42 without over fifty one-health cows each, in the same 12,800-FE windows; `SELFTEST=hunterloot` inverts it and exits 1 |
+| `enchanted_entity_loot` level supply | tested | the same LL3 differential; `ports/artifacts` uses the hook for its hat |
+| player chestplate charging, creeper charging | not ported | slice 20 deviation 4 stands |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 6 frame(s), sha256 05d6508768789bed32faa5496dad6a5815280af7972d99cddf33dfddbf11245a 5bc3a545f94899d326baff9cd89f736fab041f479ab88a6a82a391b6cff038c3 488b6ffa9a17587daccb35a3d5b493bddf631aff430752f233b0b57fa00e415b 3b1ec50cb093b96e71593741bcdce3b4b2b2eb5169e1288da0b062b491e14966 d6e58541377e6e9a6eaf170acfb4c3531b41f7519b9f67fdf1fab91f8b5aa2f1 23951608815d98afe2750857e2e3245744682a1dd33fc58155e645fc68e1ff08, verdict recorded, PNGs deleted
+
+CI: backend=github (the red 50736560708 was the push-triggered test-pipeline and the green 50797191091 a `gh workflow run test-pipeline.yml -f selftest_name=hunterloot` on test/github-actions-oritech; no gh-slice route decision was recorded because no backend routing was asked for); single backend: no other backend tried
+
+## Changelog (0.2.62)
+
+> The hunter's kills loot. A Yield Addon beside a hunter arm's Hunter Addon
+> makes the hunted mobs' death drops roll with looting `min(yield, 3)`, as
+> upstream's fake laser player carries an enchanted sword: the pin has no weapon
+> parameter on a hurt, so the level is lent to the loot table through
+> `enchanted_entity_loot` for the arm's own blow. Proven in game with fifty
+> one-health cows per arm in LL2's exact 12,800-FE windows: 77 leather with the
+> addon against 42 without, and inverted with `SELFTEST=hunterloot`
+> (`... leather (83) exceeds ... (44) (selftest: must fail)`). Package 661,209 B,
+> sha256 `49cefab2f0008a22a39b1ea4619bb849515704acda00cf3843dd0b82d86a715b`.
+
+## Next slice
+
+**The hunter arm's creeper charging (`blocked(no-creeper-charging)`).** Gap line: slice 20
+deviation 4 - "sets no creeper's charged flag (`LaserArmEntityBehavior.java:53-63`)". Upstream
+charges a creeper the laser hits so its explosion drops the head; the pin has
+`entity` reads and `mob_*` helpers, so gate first whether a creeper's `charged` flag is writable
+at all (a `merge_data`-style write or a mob helper). In-game assertion: a hunter arm in
+HOSTILE_ONLY kills a summoned creeper, and the charged flag read back from `ctl entities` is
+true, with `SELFTEST_HUNTERCHARGE=1` inverting the read so the leg fails `EXIT:1`; if no write
+surface exists, record `blocked(<symbol>)` with the grep evidence instead.
+
+## Slice 55 - the hunter arm charges the creeper it fires at (0.2.63, 2026-12-22)
+
+**The family:** slice 54's `## Next slice`, and the standing coverage row
+`player chestplate charging, creeper charging | not ported | slice 20 deviation 4`.
+Upstream registers a creeper entity behaviour on the laser arm that sets
+`Creeper.DATA_IS_POWERED` on every firing at a creeper, before the damage rule
+(`LaserArmEntityBehavior.java:53-63`), so the charged blast drops its victims' heads.
+Pin `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, class `content`, tier `deep`, delivered in the
+**deep** shape on the existing arm rig (the assembled arm, its addon scan, its saved state).
+Version 0.2.62 -> **0.2.63**. No new content file (`tools/carry_content.py --check`:
+804 files, 0 differ).
+
+### The surface (gate evidence, `7ec3f5b`)
+
+- `EntityRef::merge_nbt(host, nbt) -> bool` (API 386,
+  `sdk/7ec3f5b/api-source/.../mod_api_generated_host.rs:1177`): "Merges `nbt` into the
+  entity's data and loads the entity from it, as `/data merge entity` does" - false for a
+  player or a kind it cannot reload, and it reloads **mobs**
+  (`pins/horizon-7ec3f5b/crates/horizon-client/src/game/modding/native_entity_data.rs:38-54`).
+  A creeper is a mob.
+- `EntityRef::kind(host) -> Option<EntityTypeKey>` (`:605`) and
+  `EntityTypeKey::id(host) -> String` (`:1647`) name the target exactly.
+- `Creeper` reads the saved `powered` byte into `extra.charged`
+  (`crates/horizon-client/src/entity_nbt.rs:2244`) and saves it back (`:1097`); a charged
+  explosion doubles its radius (`mobs/hostile.rs:386`) and its victims drop heads
+  (`mobs/drops.rs:540-553`).
+- Verdict: the write surface exists - not blocked.
+
+### The jar's numbers (upstream `Rearth/Oritech` v1.2.13)
+
+| Value | Upstream | This port |
+|---|---|---|
+| what | `entity.getEntityData().set(Creeper.DATA_IS_POWERED, true)` (`chargeEntityBehavior`, `:53-63`) | `merge_nbt` of `{powered:1b}` |
+| when | every firing at a creeper, before the `% 10` damage gate | every paid firing at a creeper, before the damage tick |
+| which kind | `LaserArmBlock.registerEntityBehavior(EntityType.CREEPER, ...)` | `hunter_charge(kind)`, exact id `minecraft:creeper` |
+
+### What was added
+
+- `src/runtime.rs`: `CREEPER_POWERED_NBT` (the `powered` byte, 1) and `hunter_charge`
+  (a creeper's id -> that patch, any other kind -> none). One test: the exact patch for
+  `minecraft:creeper`, none for a zombie, a cow, `minecraft:creeper_ignited`, a bare
+  `creeper` and the empty id.
+- `src/support.rs`: `hunter_charge` in the import list; in `fire_hunter`, after the target
+  is chosen and before the damage gate, the target's type id through the rule, and the
+  patch merged into it (`EntityRef::merge_nbt`; a refused write leaves the firing).
+- `tools/e2e.sh`: phase **LL4** (`hunter_charge_phase`) and `SELFTEST=huntercharge`
+  (`SELFTEST_HUNTERCHARGE=1`), the early selftest run, the header line, one screenshot in
+  the same default leg.
+- `horizon-mod.toml` **0.2.63** and its description; `README.md`; `RECEIPT.md`;
+  `PLAN-slice55.md`.
+
+### Deviations (slice 55)
+
+1. **The saved NBT merge, not the synched data set.** Upstream sets the synched
+   `DATA_IS_POWERED` flag; the pin exposes no per-entity synched-data write, but
+   `merge_nbt` reloads the mob from its compound, which sets the same `extra.charged` and
+   saves it. The observable (the doubled blast and the head drops) is the same.
+2. **The read-back is `/data get entity ... powered`, not `ctl entities`.** The ctl
+   entities reply carries an id, kind, health, baby flag, hurt time and position only
+   (`game/runtime/agent/mod.rs` `entities_value`), no creeper flag; the data command
+   reads the same saved byte the merge writes.
+
+`## Upstream defects fixed` (0.2.63): none in the mod.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| hosted red (run 50940486706, head `54016a0`) | **322 passed; 1 failed** - exactly `a_hunter_firing_charges_only_a_creeper` at `todo!()` (`runtime.rs:4026`); fmt `EXIT:0`; e2e skipped by `needs: ladder`; `EXIT:101` | `run-50940486706/unit.log` |
+| hosted green (run 50976105942, `selftest_name=huntercharge`) | fmt `EXIT:0`; unit **323 passed** `EXIT:0`; clippy `EXIT:0` (0 warnings); package x2 `BUILD_CMP=identical`; check `EXIT:0`; fits `EXIT:0`; default e2e **PASS + `EXIT:0`**; inverted `SELFTEST=huntercharge` **FAIL + `EXIT:1`** | `run-50976105942/` |
+
+Intermediate reds, not TDD reds: 50943218555 (ladder green; LL4 failed in game with
+`the summoned creeper already reads powered=1` - the arm kept 256 FE from LL3 and fired
+at the probe before the base read; the phase drains before the summon); 50956273522
+(ladder and the whole default e2e leg green, but the generic `SELFTEST=1` inverted leg
+exits 1 without the template's `(selftest, must fail)` marker - a pre-existing
+harness/template mismatch, superseded by the family dispatch).
+
+### Package (0.2.63)
+
+Hosted x2, byte-identical: **662,199 B**, sha256
+`73665248904cd02be0d1f31a8811c7ab50feeded53149be6ece727afad4c41b0`, `BUILD_CMP=identical`,
+SDK_PIN `7ec3f5b46c2cd06bff377e8080bffef3e7edff19`; `cargo horizon-mod check` `EXIT:0` and
+`fits --build 7ec3f5b` `EXIT:0`; deployed by `gh-slice.sh mirror` (`PACKAGE_DEPLOYED`),
+`verify-sdk-package.py oritech` 1/1. Shot gate `SHOT_GATE=PASS run=50976105942 frames=7`.
+
+### In-game verdicts (hosted run 50976105942)
+
+Default leg:
+
+```
+  creeper before the firing: powered=0
+  creeper after the firing: powered=1
+```
+
+Inverted leg:
+
+```
+  SELFTEST_HUNTERCHARGE: expecting the creeper NOT to be charged where a hunter firing charges it (selftest: must fail)
+FAIL: SELFTEST_HUNTERCHARGE: the creeper's powered flag is 1, expected 0 (selftest: must fail)
+EXIT:1
+```
+
+The leg is fail-capable three ways: the base read is 0 on the same creeper before the
+firing (the differential), the value is the server's own `/data get` reply parsed out of
+the chat, and `SELFTEST=huntercharge` inverts the expected byte and exits 1 naming the
+observed one. The seven frames were read-open against the parsed assertions
+(`hunter-charge.png` shows the creeper with the charged energy swirl and the
+`Creeper has the following entity data: 1b` line); verdict and sha256 hashes recorded in
+`ports/_shared/evidence/oritech/shots-50976105942/visual-verdict.txt`, PNGs deleted.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| hunter creeper charging (the arm's `chargeEntityBehavior`) | tested (was `not ported`, slice 20 deviation 4) | LL4: a summoned creeper reads `powered=0` before the hunter firing and `powered=1` after it; `SELFTEST=huntercharge` inverts the read and exits 1 |
+| player chestplate charging | not ported | slice 20 deviation 4 stands for the player branch |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 7 frame(s), sha256 b3678a200d678fe1398e72baf1d8ed4200e63795a485d7423f2492198bf511f7 16a04598f30a878be3922c389bbc3baa8b34b95dd86a3e5aeb31ded7507b3060 e7b1166ea76293da707a24b341a43460af1c4d22186186a47a41750313c8aca2 b0ae93aba2dbe6a4f959f09d75757943742e86aa1e0462eb842cf2e3cd4aeef9 581aa3254499feb50628d099d0018213a5129c0c093e69365bd0a35df4a5308b 42670ff1f89fad5a048a028e1519aa6a858733f477db7a58552539757e9f7c63 4b29a4abf0bfcdf6c6f5fd39a660efc3b631526cc0d5c213361664d3d5ce7d2a, verdict recorded, PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04; admission allowed=yes reason=github-ok (running 14/20 queued 17/20)); single backend: no other backend tried
+
+## Changelog (0.2.63)
+
+> The hunter's creeper is charged. A hunter-fitted Enderic Laser arm that fires
+> at a creeper merges upstream's `powered` byte into it on every firing (the
+> pin's `merge_nbt`, `/data merge entity` semantics), as upstream's creeper
+> entity behaviour sets `DATA_IS_POWERED`, so the charged blast drops its
+> victims' heads. Proven in game: a summoned probe read `powered=0` before the
+> firing and `powered=1` after it, and inverted with `SELFTEST=huntercharge`
+> (`the creeper's powered flag is 1, expected 0 (selftest: must fail)`).
+> Package 662,199 B, sha256
+> `73665248904cd02be0d1f31a8811c7ab50feeded53149be6ece727afad4c41b0`.
+
+## Next slice
+
+**Player chestplate charging (`transferPowerBehavior`).** Gap line: slice 20
+deviation 4 and the coverage row's remaining half - "player chestplate charging |
+not ported". Upstream registers a player entity behaviour that inserts the arm's
+firing cost into the worn chestplate's energy buffer
+(`LaserArmEntityBehavior.transferPowerBehavior`, `:68-82`) and the arm targets
+players to charge them (`huntedTarget:350`), which this port does not hunt yet. The
+pin has the item energy capability (`item_energy_buffer`, `Capabilities.Energy.ITEM`),
+so gate first which carried chestplate is a real energy item here. In-game assertion:
+a player wearing that chestplate in the arm's aim, one firing window primed, and the
+chestplate's stored FE read from `ctl inventory` (its energy component) before and
+after; `SELFTEST_CHESTPLATE=1` inverts the read so the leg fails `EXIT:1` naming the
+observed FE.
+
+## Slice 56 - player chestplate charging (0.2.64, 2026-12-22)
+
+**The family:** slice 55's notes tail `## Next slice`, and the standing coverage
+row `player chestplate charging | not ported | slice 20 deviation 4`. Upstream
+registers a player entity behaviour that inserts the arm's firing cost into the
+worn chestplate's item energy buffer (`LaserArmEntityBehavior.transferPowerBehavior`,
+`:43-59`), and `huntedTarget` (`LaserArmBlockEntity.java:350`) always targets
+players so that behaviour can run. Pin `7ec3f5b46c2cd06bff377e8080bffef3e7edff19`
++ mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, class `content`, tier `deep`,
+delivered in the **machines** shape on the existing arm rig (the assembled arm,
+its hunter scan, its saved buffer). Version 0.2.63 -> **0.2.64**.
+
+### The surface (gate evidence, `7ec3f5b`)
+
+- `ITEM_ENERGY` (`horizon:item_energy`, `ItemCapabilityKey<dyn EnergyHandler>`):
+  "Energy held by an item, as NeoForge 26.3's `Capabilities.Energy.ITEM` ... Vanilla
+  has no energy items, so only mods answer it"
+  (`sdk/7ec3f5b/api-source/crates/horizon-mod-vocab/src/item/energy_capability.rs:37-43`).
+  A mod registers a provider with `Registrar::item_capability`
+  (`horizon-mod-vocab/src/parts/items.rs:112`) and a component with
+  `Hooks::component_types`.
+- `ItemPlace::PlayerSlot { player, slot }` reads a player's own inventory:
+  "0..36 ..., the armour 100..=103 (feet to head), the off hand -106"
+  (`block/item_place.rs:23-31`); the pin's `native_carried_slot` maps
+  `100..=103` to `armor.get_mut(103 - slot)`, so the chest is **102**
+  (`game/native_hooks/shared.rs:3009-3016`).
+- `ItemPlace::Equipment` resolves a **mob's or an armor stand's** equipment only
+  (`native_item_places.rs:436-445`): a player's chest is not an `Equipment`
+  place, which the first in-game attempt measured.
+- `ctl inventory` prints each armour stack's `components` as SNBT
+  (`agent/mod.rs:844-860`), so the stored FE is readable in game.
+- The jar's chest-slot energy item is the exo chestplate
+  (`ToolsContent.EXO_CHESTPLATE` = `BackstorageExoArmorItem` with
+  `OritechStartupConfig.exoChestplate`: 5,000,000 FE capacity, 10,000 charge
+  speed, 10,000 usage); the port carried none of the exo suit, so this slice
+  carries the chestplate.
+
+### The jar's numbers (upstream `Rearth/Oritech` v1.2.13)
+
+| Value | Upstream | This port |
+|---|---|---|
+| what | `EnergyApi.ITEM.find(stackRef)`, then `candidate.insert(energyRequiredToFire(), false)` and `candidate.update()` (`:49-54`) | `ITEM_ENERGY` at `PlayerSlot 102`, then insert the firing |
+| who | `huntedTarget` returns true for `Player` before the mode switch (`:350`) | `HunterClass::Player`, accepted by every mode |
+| when | every firing at a player, before any damage | every firing at a player |
+| the arm pays | `energyStorage.amount -= energyRequiredToFire()` when the behaviour returns true | the same firing pay after a successful charge |
+| the item | any chest item with an item energy handler | the carried exo chestplate: 5,000,000 FE, 10,000 in/out |
+
+### What was added
+
+- `src/runtime.rs`: `HunterClass::Player`; `hunter_accepts` accepts it in every
+  mode; `EXO_CHESTPLATE_CAPACITY/MAX_INSERT/MAX_EXTRACT`; `chestplate_charge` and
+  `chestplate_discharge`. Two tests: the player is accepted by every mode, and
+  the chestplate clamps to room and both limits.
+- `src/support.rs`: `EXO_CHESTPLATE`, `EXO_CHESTPLATE_ENERGY`, `PLAYER_KIND`,
+  `CHEST_ARMOR_SLOT` (102); `ExoChestplateEnergy` (`EnergyHandler` over the pin's
+  `ItemComponentHandler`), `exo_chestplate_energy` (the provider), and
+  `charge_chestplate` (the transaction over the chest slot). `fire_hunter` adds
+  `level.online_players` to its candidates (the local player body is not in the
+  entity lists `entities_in` walks) and walks the sorted candidates, charging a
+  player and skipping one whose charge moved nothing; the creeper charge and the
+  damage path are unchanged for every other target.
+- `src/lib.rs`: the `ITEM_ENERGY` provider for the chestplate in `register`, and
+  the `oritech:energy` component in `component_types`.
+- `tools/carry_content.py`: the exo chestplate item - the jar's item model and
+  texture, the 26.3 item definition, the `horizon/item` declaration (iron
+  chestplate template), the `equipment` creative tab and its lang name; 809
+  files, 0 differ.
+- `tools/e2e.sh`: phase **LL5** (`hunter_chest_phase`) and `SELFTEST=chestplate`
+  (`SELFTEST_CHESTPLATE=1`), the early selftest run, the header line, one
+  screenshot in the same default leg.
+- `horizon-mod.toml` **0.2.64** and its description; `README.md`; `RECEIPT.md`;
+  `CONTENT.md`; `PLAN-slice56.md`.
+
+### Deviations (slice 56)
+
+1. **The exo chestplate's look and durability are the template's.** It is declared
+   from `minecraft:iron_chestplate`, so it wears as iron armour and keeps a
+   durability; the jar's exo renderer and its unbreakable flag are not ported. Its
+   FE buffer and limits are the jar's config defaults.
+2. **The chestplate's own inventory-tick power distribution is not ported**
+   (`BackstorageExoArmorItem.inventoryTick` hands its FE to other carried energy
+   items); only the buffer the arm charges exists.
+3. **A player without a chargeable chestplate is skipped in the same scan.**
+   Upstream drops it as a target for one tick and retries; the observable hunt
+   outcome is the same, one tick earlier.
+4. **The charge is written through `PlayerSlot 102`**, not a fake player's
+   `StackContext`; the observable (the worn chestplate's FE rises by the firing)
+   is the same.
+
+`## Upstream defects fixed` (0.2.64): none in the mod.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| hosted red (run 50994573429, head d5e2cc0) | **323 passed; 2 failed** - exactly `a_player_is_hunted_in_every_mode_to_charge_its_chestplate` and `a_chestplate_takes_a_firing_up_to_its_room_and_limits`, each at `todo!()` (`runtime.rs:3945`, `:4055`); fmt `EXIT:0`; e2e skipped by `needs: ladder`; `EXIT:101` | `run-50994573429/unit.log` |
+| hosted green (run 51019614519, `selftest_name=chestplate`) | fmt `EXIT:0`; unit **325 passed** `EXIT:0`; clippy `EXIT:0` (0 warnings); package x2 `BUILD_CMP=identical`; check `EXIT:0`; fits `EXIT:0`; default e2e **PASS + `EXIT:0`**; inverted `SELFTEST=chestplate` **FAIL + `EXIT:1`** | `run-51019614519/` |
+| hosted final (run 51040441231, head 774b1db, after the README update) | the same ladder green (325 passed, fmt/clippy `EXIT:0`, package x2 `BUILD_CMP=identical`, check/fits `EXIT:0`); default e2e **PASS + `EXIT:0`**; inverted `SELFTEST=chestplate` **FAIL + `EXIT:1`**; the delivered package 667,263 B | `run-51040441231/` |
+
+Intermediate reds, not TDD reds: 50993315080 (`fmt`: one `assert_eq!` line);
+50996542785 (ladder green; LL5 failed - the arm never spent its window);
+51007459261 (ladder green; LL5 still failed). The two in-game attempts measured
+the two missing facts: `entities_in` does not list the local player body, and
+`ItemPlace::Equipment` refuses a player's chest. The fix adds
+`online_players` and reads `PlayerSlot 102`.
+
+### Package (0.2.64)
+
+Hosted x2, byte-identical: **667,263 B**, sha256
+`2473e3e4aec4d311a441df845794c4a08f603f00afcc70702a43c3603491103f`, `BUILD_CMP=identical`,
+SDK_PIN `7ec3f5b46c2cd06bff377e8080bffef3e7edff19`; `cargo horizon-mod check` `EXIT:0` and
+`fits --build 7ec3f5b` `EXIT:0`; deployed by `gh-slice.sh mirror` (`PACKAGE_DEPLOYED`),
+shot gate `SHOT_GATE=PASS run=51040441231 frames=8`. The earlier green run 51019614519 built
+the same sources before the README's 0.2.64 section was added (667,079 B, sha256
+`8e3c7207…`); the final run 51040441231 carries the final README and is the delivered package.
+
+### In-game verdicts (hosted run 51040441231)
+
+Default leg:
+
+```
+  chest slot: {"item":"oritech:exo_chestplate","components":null}
+  chestplate before the firing window: 0 FE
+  chestplate after the firing window: 1280 FE
+```
+
+Inverted leg:
+
+```
+  SELFTEST_CHESTPLATE: expecting the chestplate NOT to be charged where a hunter firing charges it (selftest: must fail)
+FAIL: SELFTEST_CHESTPLATE: the chestplate holds 1280 FE, expected 0 (selftest: must fail)
+EXIT:1
+```
+
+The leg is fail-capable three ways: the same worn stack reads 0 before the
+window and 1280 after it (the differential), the value is the chest armour
+slot's own component SNBT rather than a lookalike item, and
+`SELFTEST=chestplate` inverts the expected FE and exits 1 naming the observed
+one. The eight frames were read-open against the parsed assertions
+(`hunter-chestplate.png` shows the Exo Chestplate equipped on Player36898 and
+the arm at 1280/20000 FE); verdict and sha256 hashes are in
+`ports/_shared/evidence/oritech/shots-51040441231/visual-verdict.txt`, PNGs
+deleted.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| player chestplate charging (the arm's `transferPowerBehavior`) | tested (was `not ported`, slice 20 deviation 4) | LL5: the worn chestplate's `oritech:energy` component is 0 before the 1280-FE window and exactly 1280 after; `SELFTEST=chestplate` inverts it and exits 1 |
+| exo chestplate item energy buffer (`ITEM_ENERGY`) | tested | the same LL5 through `PlayerSlot 102` |
+| exo chestplate worn renderer / inventory-tick redistribution | not ported | the iron template's look; no distribution (deviation 1-2) |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 8 frame(s), sha256 6bb6d06093fc9a1fab13cf7918ecf170bad4bc48abaab3b926aa272c1f4db939 2f1ac5dbd7b2fa8b743b2a9aa2611706a6156cd93daf0e9eebfdb7b8c3b10947 04020be5216d0516ce8df5448e82bfb4c43c1104540cfdb408a681d9874e04b6 3944a4843db936814b2c0f73a9a85a78c1ffb23fb56a6299e3eb8cb627852b14 379ebbbaeb38a600be25036629109548273231d6f057287dd8ee07d1d07b0ac8 14f776b97869200162f06652d1c91e31eb9d47c31966a8abbed3c7a951f971ec 0be7f03f0b5ac24aa8024e8a3924ecc6d781b2221d6dc888c03c933894645bc9 5963fd30f69338b4de2e972624aca5f194295e65396963f4b38a314df8b1cdfb, verdict recorded, PNGs deleted
+
+CI: backend=github (manual workflow_dispatch of test-pipeline.yml on test/github-actions-oritech, final run 51040441231, GitHub-hosted ubuntu-24.04; no gh-slice route decision was recorded for the manual dispatch); single backend: no other backend tried
+
+## Changelog (0.2.64)
+
+> The hunter charges what you wear. A player is always a hunter target, and a
+> hunter-fitted Enderic Laser arm that fires at one inserts the 128 FE firing
+> into the exo chestplate they wear instead of hurting them, as upstream's
+> `transferPowerBehavior` does - the arm pays the firing only when the
+> chestplate took energy. The exo chestplate is carried with the jar's
+> 5,000,000 FE buffer (10,000 in and out). Proven in game: the worn chestplate's
+> stored FE read 0 before a 1,280-FE window and exactly 1,280 after it, and
+> inverted with `SELFTEST=chestplate` (`the chestplate holds 1280 FE, expected 0
+> (selftest: must fail)`). Package 667,263 B, sha256
+> `2473e3e4aec4d311a441df845794c4a08f603f00afcc70702a43c3603491103f`.
+
+## Next slice
+
+**The exo chestplate's inventory-tick power distribution (`not-ported`, slice 56
+deviation 2).** Gap line: `BackstorageExoArmorItem.inventoryTick` - a worn
+chestplate holding at least 10 FE hands energy to the other `ITEM_ENERGY` items
+in the player's inventory every tenth tick, up to each one's capacity. The
+surfaces now exist in this port (the `ITEM_ENERGY` provider and the
+`PlayerSlot`/inventory places), so the family is one glue tick plus one rule.
+In-game assertion that would prove it: a worn exo chestplate primed with 1,280
+FE and a second exo chestplate in the hotbar - after ten ticks the worn one's
+`oritech:energy` component falls by the moved amount and the hotbar one rises by
+exactly it (both read from `ctl inventory`), while the same pair unworn moves
+nothing; `SELFTEST_EXODIST=1` inverts the expected hotbar FE so the leg fails
+`EXIT:1` naming the observed value.
+
+## Slice 57 - the crop filter's bonemealable validity query (0.2.65, c666da0)
+
+**The family:** the standing coverage row `crop filter, age-less bonemealables and
+modded crops | blocked(no-bonemeal-validity-query)` (slice 21 deviation 6), named
+clear by the c666da0 re-pin: the pin adds `BlockStates::is_bonemealable`
+(`block/block_states.rs:534`, `instanceof BonemealableBlock`). Pin
+`c666da0ce8ba97d5542e9d321d40f9df10455e29` + mixins
+`4b21053b491513f3991272cca1898e39889de06c`, launcher 0.2.114, class `content`,
+tier `deep`, delivered in the **machines** shape on the existing laser arm rig.
+Version 0.2.64 -> **0.2.65**.
+
+### The surface (gate evidence, `c666da0`)
+
+- `BlockStates::is_bonemealable(state) -> Option<bool>`
+  (`horizon-mod-vocab/src/block/block_states.rs:534-536`): "`instanceof
+  BonemealableBlock`: whether `state`'s block implements vanilla's
+  `BonemealableBlock` interface (wheat, oak saplings and grass blocks yes, stone
+  no)".
+- Its host answers from the block tables
+  (`horizon-client/src/game/modding/native_block_state_reads.rs:70-71`); the
+  pin's own test reads wheat/oak sapling/grass block/rooted dirt true,
+  stone/oak planks false.
+- Upstream `DestroyerBlockEntity.isImmatureCrop` (`:163-168`, split tag
+  `v1.2.13` / `4069b6d`) is `(block instanceof BonemealableBlock &&
+  isValidBonemealTarget(reader, pos, state)) || (nether wart age < max) ||
+  (torchflower age < max)`. The pin exposes the `instanceof` half, **not** the
+  position-aware validity.
+
+### The jar's numbers (upstream `Rearth/Oritech` v1.2.13 `4069b6d`)
+
+| Fact | Upstream | This port |
+|---|---|---|
+| age-bearing vanilla crops | `isValidBonemealTarget` (age < max) | the existing nine-crop age table, unchanged |
+| nether wart, torchflower | explicit age branches | the same table |
+| age-less bonemealables (sapling, grass block, sugar cane, kelp, mushrooms) | `isValidBonemealTarget` at the position | held whenever `is_bonemealable` is true (no position query) |
+| modded crops | their own `isValidBonemealTarget` | held whenever `is_bonemealable` is true |
+
+### What was added
+
+- `src/runtime.rs`: `laser_immature_crop` and `laser_crop_skips` take the
+  `bonemealable` fact; outside the age table the rule is `bonemealable` (hold),
+  inside it the exact age rule. One new test
+  (`the_crop_filter_holds_bonemealable_blocks_outside_the_age_table`) and the
+  existing crop test moved to the new signature.
+- `src/support.rs`: `block_age` became `crop_reads`, returning the `age` and
+  `BlockStates::is_bonemealable(state)` together; both call sites (the aimed
+  centre in `fire_lasers` and the quarry queue's `laser_cell_ok`) pass it.
+- `src/support.rs` re-cut: `ModContainer` and `ModEnergyBuffer` gained a
+  `facing` field at c666da0; both declarations pass `facing: None` (no
+  direction-valued block-state property, faces world-fixed).
+- `tools/carry_content.py`: the Combi Addon's model samples the jar's animated
+  `fluid_strange_pale_2` texture (16x480, 30 frames, frametime 1); the c666da0
+  package validator checks every model texture reference, so the texture and
+  its `.png.mcmeta` travel too. 811 files, 0 differ.
+- `tools/e2e.sh`: phase **LQ2** (`crop_bonemeal_phase`) and `SELFTEST=bonemeal`
+  (`SELFTEST_BONEMEAL=1`), the early selftest run, the header line and one
+  screenshot in the same default leg.
+- `horizon-mod.toml` **0.2.65** and its description; `Cargo.toml`; `README.md`;
+  `RECEIPT.md`; `CONTENT.md`; `PLAN-slice57.md`.
+
+### Deviations (slice 57)
+
+1. **A bonemealable block outside the age table is held at every age, even
+   when mature** (a fully grown stem or modded crop): the pin answers
+   `instanceof`, not `isValidBonemealTarget` at the position, so maturity is
+   unknowable. The nine-crop table keeps the exact rule for the vanilla crops
+   this port tests; not destroying an unknown block is the safe side.
+2. When the query is unavailable (`None`) the block is not held, the old
+   behaviour.
+
+`## Upstream defects fixed` (0.2.65): none in the mod.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| re-cut compile red (run 51345774499) | `E0063`: `ModContainer` / `ModEnergyBuffer` missing `facing` at `support.rs:541`, `:590`, `EXIT:101` | `run-51345774499/unit.log` |
+| hosted red (run 51346702836, head 63ed695) | **325 passed; 1 failed** - exactly `the_crop_filter_holds_bonemealable_blocks_outside_the_age_table` at `todo!("the is_bonemealable crop rule")` (`runtime.rs:4122`); fmt `EXIT:0`; e2e skipped by `needs: ladder`; `EXIT:101` | `run-51346702836/unit.log` |
+| hosted green (run 51351354765, `selftest_name=bonemeal`, package 0.2.65) | fmt `EXIT:0`; unit **326 passed** `EXIT:0`; clippy `EXIT:0` (0 warnings); package x2 `BUILD_CMP=identical`; check `EXIT:0`; fits `EXIT:0`; default e2e **PASS + `EXIT:0`**; inverted `SELFTEST=bonemeal` **FAIL + `EXIT:1`** | `run-51351354765/` |
+
+Intermediate reds, not TDD reds: 51344296868 (fmt, the wrapped crop asserts);
+51345774499 (the re-cut's `facing` compile error); 51347998080 (ladder green at
+326 tests, package build refused the Combi model's missing texture);
+51350784355 (the push-triggered twin, cancelled in favour of the manual
+`workflow_dispatch` with `selftest_name=bonemeal`).
+
+### Package (0.2.65)
+
+Hosted x2, byte-identical: **674,343 B**, sha256
+`7ac9ef50a2f4b5bc8f672355c266a89150125ec495759aa3acf1f468e98900eb`, `BUILD_CMP=identical`,
+SDK_PIN `c666da0ce8ba97d5542e9d321d40f9df10455e29`; `cargo horizon-mod check` `EXIT:0`
+and `fits --build c666da0` `EXIT:0`; deployed by `gh-slice.sh mirror`
+(`PACKAGE_DEPLOYED`), shot gate `SHOT_GATE=PASS run=51351354765 frames=9`.
+
+### In-game verdicts (hosted run 51351354765)
+
+Default leg:
+
+```
+  bonemealable age-less: buffer and progress held exact for 60 ticks, grass block standing, slot0 empty
+  stone control: the arm fired at stone (0 FE left of 1280), so a non-bonemealable is not held
+```
+
+Inverted leg:
+
+```
+  SELFTEST_BONEMEAL: expecting the bonemealable grass block NOT to stand where the crop filter holds it (selftest: must fail)
+FAIL: SELFTEST_BONEMEAL: the grass block still stands at (46,100,17) with the arm holding 1280 FE (selftest: must fail)
+EXIT:1
+```
+
+The leg is fail-capable three ways: the arm holds exactly 1280 FE and progress 0
+against the same grass block that the stone control is mined through, the hold is
+the arm's own parsed `/oritech info` line (not a lookalike), and
+`SELFTEST=bonemeal` inverts the hold read and exits 1 naming the observed FE.
+The nine frames were read-open against the parsed assertions
+(`crop-bonemeal.png` shows the arm at 1280/20000 with `addons crop`, target
+`[46,100,17]`, progress 0, slot0 empty, then 0/20000 with slot0
+`minecraft:cobblestone x1` after the stone control); verdict and sha256 hashes
+are in `ports/_shared/evidence/oritech/shots-51351354765/visual-verdict.txt`,
+PNGs deleted.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| crop filter, age-less bonemealables and modded crops | tested (was `blocked(no-bonemeal-validity-query)`, slice 21 deviation 6) | LQ2: a grass block (`is_bonemealable` true, no age) held with 1280 FE and progress 0 for 60 ticks; stone control mined; `SELFTEST=bonemeal` inverts it and exits 1 |
+| `BlockStates::is_bonemealable` read | tested | the same LQ2 through `crop_reads` |
+| hunter modes `HOSTILE_NEUTRAL`/`ALL` | tested since 0.2.61 | LL2 (cycle) |
+| player chestplate charging, creeper charging, hunter looting | tested since 0.2.62-0.2.64 | LL3-LL5 |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 9 frame(s), sha256 7640696ebb21918c9bb449ad50fb8d256d81b8cb629d562dd6a6ef2f0237298b 2026a65e51aff6ad33e4630b40c4abbed0da7118d61e6135eae704a8440c1291 b4d578ebb5c696ac0ae1954fb3a61a9b9c49e3404be53d05b1102aa788d7dd7e 407722344a5639cc61f6221ca71e53e97867951b7f1ad39e70c2469144c73280 9284cb7ad74370fc92800f976af37fa8a82b9090b961b61df180eed02aaf8815 f3924b1cf4a4fb126a2dff2de5f90378df4e2e21122862ca8e58c12cc0505a5c 59b5057200337451315e144b7459a3e54390d29923332f4744b2a3d3b33f18a6 2821811b226ba1b2aad13c43fc820cb18ce2d189b047735f4dc4c9bd9f4876d6 19d97006f7eabf2139e2117965a5dbb81d5b02daad01dc35f70d177a0638c2f2, verdict recorded, PNGs deleted
+
+CI: backend=github (manual workflow_dispatch of test-pipeline.yml on test/github-actions-oritech with selftest_name=bonemeal, final run 51351354765, GitHub-hosted ubuntu-24.04; the push-triggered twin was cancelled and no gh-slice route decision was recorded for the manual dispatch); single backend: no other backend tried
+
+## Changelog (0.2.65)
+
+> The crop filter knows what can still grow. It now holds any bonemealable
+> block the age table does not cover - a grass block, a sapling, sugar cane,
+> a modded crop - through the pin's `BlockStates::is_bonemealable`, upstream's
+> `isValidBonemealTarget` stand-in, while the nine age-bearing vanilla crops
+> keep their exact age rule and non-bonemealable blocks are still mined.
+> Proven in game: a grass block stood for 60 ticks with the arm's 1,280 FE and
+> progress untouched, the stone control was mined, and `SELFTEST=bonemeal`
+> inverted the hold (`the grass block still stands ... (selftest: must fail)`).
+> Package 674,343 B, sha256
+> `7ac9ef50a2f4b5bc8f672355c266a89150125ec495759aa3acf1f468e98900eb`.
+
+## Next slice
+
+**The exo chestplate's inventory-tick power distribution (`not-ported`, slice 56
+deviation 2).** Gap line: `BackstorageExoArmorItem.inventoryTick` - a worn
+chestplate holding at least 10 FE hands energy to the other `ITEM_ENERGY` items
+in the player's inventory every tenth tick, up to each one's capacity. The
+surfaces now exist in this port (the `ITEM_ENERGY` provider and the
+`PlayerSlot`/inventory places), so the family is one glue tick plus one rule.
+In-game assertion that would prove it: a worn exo chestplate primed with 1,280
+FE and a second exo chestplate in the hotbar - after ten ticks the worn one's
+`oritech:energy` component falls by the moved amount and the hotbar one rises by
+exactly it (both read from `ctl inventory`), while the same pair unworn moves
+nothing; `SELFTEST_EXODIST=1` inverts the expected hotbar FE so the leg fails
+`EXIT:1` naming the observed value.
+
+## Slice 58 - the exo chestplate's inventory-tick power distribution (0.2.66, c666da0)
+
+**The family:** slice 56's deviation 2 and the standing coverage row
+`exo chestplate worn renderer / inventory-tick redistribution | not ported`. Upstream
+`BackstorageExoArmorItem.inventoryTick` runs `distributePower` on the worn chest slot every
+tenth game tick: a pack holding at least 10 FE hands energy to every other inventory stack
+answering `ITEM_ENERGY` that is not full, up to its capacity. Pin
+`c666da0ce8ba97d5542e9d321d40f9df10455e29` + mixins
+`4b21053b491513f3991272cca1898e39889de06c`, launcher 0.2.114, class `content`, tier `deep`,
+delivered in the **machines** shape on the existing chestplate item. Version 0.2.65 ->
+**0.2.66**.
+
+### The surface (gate evidence, c666da0)
+
+- `ItemPart::inventory_tick` (`hooks/inventory_tick.rs:8-22`): "A server tick of `stack`, the
+  stack a player carries in `slot`: where `Inventory.tick` calls `Item.inventoryTick`, for
+  every stack, each tick ... `slot` is as `Inventory` saves it (0 to 35; the armour 100 feet
+  to 103 head; -106 the off hand) ... `ItemPlace::PlayerSlot { player, slot }` reads and
+  changes the stack ... Only the `ItemPart`s attached to `stack`'s item hear it."
+- `ITEM_ENERGY` (`item/energy_capability.rs:42-43`, `horizon:item_energy`), `EnergyHandler`
+  (`amount`/`capacity`/`insert`/`extract`, all writes in a transaction) and the pin's own
+  `move_energy` (`:129`).
+- `ItemPlace::PlayerSlot` numbering (`block/item_place.rs:22-31`); the pin's
+  `native_carried_slot` maps `100..=103` to `armor.get_mut(103 - slot)` and the inventory loop
+  is `0..inventory.len()` (36), so the walk covers 41 carried slots
+  (`game/native_hooks/shared.rs:3571-3604`).
+- `host.players().acting_player()` names the ticking player (`host/players.rs:26`), and
+  `LevelRef::game_time` gives the level clock the `% 10` beat reads.
+
+### The jar's numbers (upstream `Rearth/Oritech` v1.2.13 `4069b6d`)
+
+| Fact | Upstream | This port |
+|---|---|---|
+| period | `tickPeriod = 10`, `world.getGameTime() % tickPeriod != 0` returns | `EXO_DISTRIBUTE_PERIOD`, `exo_distribute_due` |
+| floor | `packStorage.getAmount() < 10` returns | `EXO_DISTRIBUTE_MINIMUM`, the same guard |
+| worn only | `entity instanceof Player && getItemBySlot(CHEST).equals(stack)` | `event.slot == 102` (the pin's chest slot) |
+| slots | `player.getInventory().getContainerSize()` (41), skipping empty, the pack and its slot | `exo_distribute_slots`: 0..36, 100..=103, -106, the pack's 102 skipped |
+| per target | `EnergyApi.transfer(packStorage, stackStorage, Long.MAX_VALUE, false)`; the pack's max output is `energyUsage` (10,000) | `exo_distribute`: the pack's FE, up to `EXO_CHESTPLATE_MAX_EXTRACT` and the target's room; `move_energy` makes the move |
+| target | any `EnergyApi.ITEM.find` handler with `amount < capacity` | any stack whose `ItemPlace` answers `ITEM_ENERGY` with room |
+
+### What was added
+
+- `src/runtime.rs`: `EXO_DISTRIBUTE_PERIOD`, `EXO_DISTRIBUTE_MINIMUM`, `exo_distribute_due`
+  and `exo_distribute`. Two tests: the tenth-tick beat, and the hand-out clamps (the 10 FE
+  floor, the pack's output limit, the target's room, a full target).
+- `src/support.rs`: `exo_distribute_slots` (41 carried slots, the pack's skipped),
+  `exo_distribute_tick` (the worn-slot check, the acting player, the level clock, then one
+  `move_energy` transaction per target, handles re-read inside it) and one test pinning the
+  slot walk.
+- `src/lib.rs`: `ExoChestplatePart`, its `ItemPart::inventory_tick`, and the `item_part`
+  registration for `oritech:exo_chestplate` in `register`.
+- `tools/e2e.sh`: phase **EX1** (`exo_distribute_phase`) and `SELFTEST=exodist`
+  (`SELFTEST_EXODIST=1`), the early selftest block, the header line and one screenshot in the
+  same default leg.
+- `horizon-mod.toml` **0.2.66** and its description; `Cargo.toml`; `README.md`;
+  `RECEIPT.md`; `PLAN-slice58.md`.
+
+### Deviations (slice 58)
+
+1. **The transfer is `move_energy` per target in one transaction**, where upstream calls
+   `EnergyApi.transfer` per stack. Both read the pack live between targets, so the observable
+   (targets fill in slot order until the pack is under 10 FE) is the same.
+2. **The worn check is the slot number**, not an identity comparison of the stack: in the
+   pin a stack lives in exactly one slot, so `event.slot == 102` is upstream's `isEquipped`.
+3. The pack's own 10,000 output limit is the exo chestplate's `energyUsage` constant the item
+   handler already enforces; a foreign `ITEM_ENERGY` item would answer its own limits.
+
+`## Upstream defects fixed` (0.2.66): none in the mod.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| hosted red (run 51385004937, head 65ee9d9) | **326 passed; 2 failed** - exactly `the_chestplate_distributes_every_tenth_tick` and `a_chestplate_hands_out_its_charge_up_to_its_limits_and_the_targets_room`, each at `todo!()` (`runtime.rs:4081`, `:4090`); fmt `EXIT:0`; e2e skipped by `needs: ladder`; `EXIT:101` | `run-51385004937/unit.log` |
+| hosted green (run 51424858225, `selftest_name=exodist`, package 0.2.66) | fmt `EXIT:0`; unit **329 passed** `EXIT:0`; clippy `EXIT:0` (0 warnings); package x2 `BUILD_CMP=identical`; check `EXIT:0`; fits `EXIT:0`; default e2e **PASS + `EXIT:0`**; inverted `SELFTEST=exodist` **FAIL + `EXIT:1`** | `run-51424858225/` |
+
+Intermediate reds, not TDD reds: **51383946226** (fmt, two wrapped `assert_eq!` lines);
+**51388668118** (ladder green; the default e2e failed in EX1 because the phase primed the worn
+pack and the hotbar target together, so the first ten-tick beat emptied the worn one into the
+hotbar one before the "before" read - measured worn 0 / hotbar 1280; the phase now primes the
+pack alone and reads it before introducing a target, and the unworn control is read the same
+way); **51404222729** (ladder green, default e2e PASS, but the inverted leg ran the
+push-triggered twin's generic `SELFTEST=1` and failed an unrelated pulverizer FE assertion;
+`gh-slice.sh dispatch` prefers an existing push-triggered twin for the head, so the final leg
+was a fresh `gh workflow run ... -f selftest_name=exodist`).
+
+### Package (0.2.66)
+
+Hosted x2, byte-identical: **676,752 B**, sha256
+`f0f5b3e152b68c712399b7ceb63dcc70506cb266a78a334855d814fc5fb6239e`, `BUILD_CMP=identical`,
+SDK_PIN `c666da0ce8ba97d5542e9d321d40f9df10455e29`; `cargo horizon-mod check` `EXIT:0` and
+`fits --build c666da0` `EXIT:0`; deployed by `gh-slice.sh mirror` (`PACKAGE_DEPLOYED`), shot
+gate `SHOT_GATE=PASS run=51424858225 frames=10`.
+
+### In-game verdicts (hosted run 51424858225)
+
+Default leg:
+
+```
+  worn chestplate primed: 1280 FE (no other energy item carried yet)
+  after a ten-tick window: worn 0 FE, hotbar 1280 FE (the worn one gave up 1280)
+  the same pair unworn over a ten-tick window: 1280/0 -> 1280/0 FE
+```
+
+Inverted leg:
+
+```
+  SELFTEST_EXODIST: expecting the hotbar chestplate NOT to take the worn one's charge (selftest: must fail)
+FAIL: SELFTEST_EXODIST: the hotbar chestplate holds 1280 FE, expected 0 (selftest: must fail)
+EXIT:1
+```
+
+The leg is fail-capable three ways: the worn stack's component falls by exactly what the
+hotbar stack's rises (conservation, not "some FE appeared"), the same primed pair with no
+chest worn moves nothing (the differential), and `SELFTEST=exodist` inverts the hotbar read
+and exits 1 naming the observed value. The ten frames were read-open against the parsed
+assertions (the new `exo-distribute.png` shows the two Exo Chestplate stacks in the hotbar
+after the unworn control); verdict and sha256 hashes are in
+`ports/_shared/evidence/oritech/shots-51424858225/visual-verdict.txt`, PNGs deleted.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| exo chestplate inventory-tick redistribution (`BackstorageExoArmorItem.inventoryTick`) | tested (was `not ported`, slice 56 deviation 2) | EX1: worn 1280 -> 0 while the hotbar stack 0 -> 1280 in one ten-tick window; unworn pair 1280/0 -> 1280/0; `SELFTEST=exodist` inverts it and exits 1 |
+| exo chestplate worn renderer | not ported | the iron template's look (slice 56 deviation 1) |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 10 frame(s), sha256 c5896b50d1a8d9f728e84b0783ab77eb1c4115cc7217d38c1671c5b132deabca 7a780262337ee5d71de9ca8f5d0770a692f44dedc7c898ea974725b07d8b41da 7a918f182849e883a59c680e86a4aa2da386fd00a7d9035ec249fcd177d8fdb0 3d00ec602d9d872bce77f6e4e76b27621892114c6439baf895ec32b1af7f0f49 2a16e0bfd82e521e76c29c1d040b839c9a6a40c29a550dbaf26c33c98f2a0b48 03569db5019ae8100616ce1a55ba045707a2d6731b5aa6ac7a1ec4bac5df6701 c0cee6f1f02014f31ce0a01723d8d72e075cad4ef6b88c2f9340c699dd8b2524 9bc6ad0752bbfae93ed08c7c9fb0059c617ceb8ba4e8c20301cdda6f3416c1aa 8bba20e5b5ebab51d634fbe9893e4774eb2a9b81207d3fec9929572c274b14d0 4e204e31b912a104d38bd49295839d98c20e2c0ee9077f00aaf50cdc90e05dde, verdict recorded, PNGs deleted
+
+CI: backend=github (manual workflow_dispatch of test-pipeline.yml on test/github-actions-oritech with selftest_name=exodist, final run 51424858225, GitHub-hosted ubuntu-24.04; no gh-slice route decision was recorded for the manual dispatch); single backend: no other backend tried
+
+## Changelog (0.2.66)
+
+> The exo chestplate shares its charge. Every tenth tick a worn chestplate
+> holding at least 10 FE hands energy to the other energy items in the
+> player's inventory, up to each one's capacity - upstream's
+> `BackstorageExoArmorItem.inventoryTick` and `distributePower`. Proven in
+> game: a worn chestplate primed with 1,280 FE read 0 after one ten-tick
+> window while a second chestplate in the hotbar read exactly 1,280, the same
+> pair with no chest worn stayed 1,280/0, and `SELFTEST=exodist` inverted the
+> hotbar read (`the hotbar chestplate holds 1280 FE, expected 0 (selftest:
+> must fail)`). Package 676,752 B, sha256
+> `f0f5b3e152b68c712399b7ceb63dcc70506cb266a78a334855d814fc5fb6239e`.
+
+## Next slice
+
+**The exo chestplate's worn renderer and its unbreakable flag (`not-ported`, slice 56
+deviation 1).** Gap line: the exo chestplate is declared from `minecraft:iron_chestplate`,
+so it wears as iron armour and draws the iron look; the jar's exo renderer (a GeckoLib
+armor model) and its unbreakable flag are not ported. That is a client-render family, so
+the honest next in-game assertion is on the server-visible half: an exo chestplate that
+takes damage reads its durability unchanged after a hit where the iron template's would
+fall (the `unbreakable` component), asserted from `ctl inventory`'s `durability_left`
+before and after. The renderer itself needs a read-open frame against the iron look, which
+this pin's armour render path may not express.
+
+## Slice 59 - the exo chestplate's unbreakable flag (0.2.67, ee172b7)
+
+**The family:** slice 56's deviation 1 and the standing coverage row
+`exo chestplate worn renderer | not ported` (the server-visible half). Upstream
+`ToolsContent.UNBREAKING_SETTINGS` gives the exo items
+`stacksTo(1).durability(0).component(DataComponents.UNBREAKABLE, new Unbreakable(true))`
+(`:34-35`) and `EXO_CHESTPLATE` is built with `ELECTRIC_SETTINGS`, the same
+properties (`:48`). The port re-cuts the port to the campaign pin
+`ee172b7b26ebc080a62d0914363e5e3c4de68c84` + mixins
+`4b21053b491513f3991272cca1898e39889de06c` (game 26.4.1, launcher 0.2.123,
+class `content`, tier `deep`, machines shape on the carried chestplate item)
+and marks the chestplate unbreakable in its carried declaration. Version
+0.2.66 -> **0.2.67** (product change, after re-checking main and open MRs:
+`main` head 0.2.66 ours, open MRs !1937/!1806 are the older 0.2.16).
+
+### The surface (gate evidence, ee172b7)
+
+- A content item declaration takes a `components` patch
+  (`horizon-mod-package/src/content.rs` `ItemFile.components`, `:1153-1163`),
+  validated by `check_components` (`:2513-2536`).
+- `unbreakable` is a unit component: "requires an object, ignores its fields
+  and normalizes to `{}`; scalars and lists are rejected. Matching requires
+  effective presence, including item defaults, while an explicit removal
+  suppresses that default"
+  (`docs/modding/src/how-to/native-mods/062-builtin-item-ingredients.md:169`).
+- The armour wear path projects it from the item's **default** components:
+  `damage_stack_worn` (`horizon-client/src/game/items/durability.rs:96-140`)
+  sets `unbreakable` from the stack patch or `item.components`, and
+  `hurt_equipment` (`item_durability.rs:181-215`) skips any piece whose
+  `unbreakable` is present before Unbreaking or hooks.
+- `ctl inventory` prints `max_damage`/`durability_left` only when
+  `stations::is_damageable` (`stations.rs:236-241`) says so; an unbreakable
+  stack carries no `durability_left` and shows no durability bar.
+
+### The jar's numbers (upstream `Rearth/Oritech` v1.2.13 `4069b6d`)
+
+| Fact | Upstream | This port |
+|---|---|---|
+| unbreakable | `DataComponents.UNBREAKABLE` `Unbreakable(true)` on the exo items | `"components": {"minecraft:unbreakable": {}}` in `data/oritech/horizon/item/exo_chestplate.json` |
+| durability | `durability(0)` | inherited from the iron template's `max_damage` 240, but never worn (unbreakable) |
+| bar | `ExoArmorItem.isBarVisible` false | no `durability_left` in `ctl inventory` and no bar drawn |
+| control | iron chestplate takes the hit | the same `damage @s 4 minecraft:mob_attack` wears it `0 -> 1` (`240 -> 239`) |
+
+### What was added
+
+- `tools/carry_content.py`: the exo chestplate's `horizon/item` declaration now
+  carries the `components` patch `{"minecraft:unbreakable": {}}` (same style as
+  `target_designator`); `data/oritech/horizon/item/exo_chestplate.json`
+  regenerated (`carry_content.py --check`: 811 files, 0 differ).
+- `src/support.rs`: re-cut to ee172b7 drops the c666da0-only `facing` fields
+  from `ModContainer`/`ModEnergyBuffer` (`E0560` at the first red run); the
+  slice-59 declaration test `the_exo_chestplate_declaration_carries_upstreams_unbreakable_flag`
+  was written first (red against the template-only declaration).
+- `tools/e2e.sh`: phase **EX2** (`exo_unbreakable_phase`) and its early
+  `SELFTEST=unbreakable` (`SELFTEST_EXOFLAG=1`) block. The hit is
+  `damage @s 4 minecraft:mob_attack`: `minecraft:generic` is in
+  `#minecraft:bypasses_armor` (`DamageKind::Generic` answers true in the pin's
+  `mobs.rs:1017`), so it never wears armour and made the iron control read
+  `0 -> 0` (run 51613689268). One screenshot in the same default leg.
+- `horizon-mod.toml` **0.2.67** (description, game 26.4.1, horizon ee172b7),
+  `Cargo.toml`; `README.md`; `RECEIPT.md`; `CONTENT.md`; `PLAN-slice59.md`.
+
+### Deviations (slice 59)
+
+1. **The exo chestplate's worn renderer is still the iron template's look.**
+   Upstream's GeckoLib armour model is a client-render family the pin's armour
+   render path has no surface for; only the server-visible unbreakable flag is
+   ported and proved.
+2. **`durability(0)` is not patched onto `max_damage`.** The iron template's
+   `max_damage` 240 stays; the `unbreakable` component makes the stack
+   non-damageable (`is_damageable` returns false, `ctl inventory` prints no
+   `durability_left`), which is the observable upstream declares.
+3. **The re-cut removed the c666da0 `facing` fields** from
+   `ModContainer`/`ModEnergyBuffer`: the ee172b7 `ModContainer` and
+   `ModEnergyBuffer` have no `facing` field (`horizon-mod-vocab/src/item/containers.rs:215-221,276-286`).
+   The machines declare no direction-valued property, so nothing is lost.
+
+`## Upstream defects fixed` (0.2.67): none in the mod.
+
+### TDD
+
+| Step | Result | Log |
+|---|---|---|
+| hosted red (run 51611385147, head bbcee6e, after the re-cut's `facing` fix) | **329 passed; 1 failed** - exactly `the_exo_chestplate_declaration_carries_upstreams_unbreakable_flag` at `the exo chestplate declaration carries a component patch` (`support.rs:11450`); fmt `EXIT:0`; e2e skipped by `needs: ladder`; `EXIT:101` | `run-51611385147/unit.log` |
+| hosted green (run 51624787671, head 54b6741, `selftest_name=unbreakable`, package 0.2.67) | fmt `EXIT:0`; unit **330 passed** `EXIT:0`; clippy `EXIT:0` (0 warnings); package x2 `BUILD_CMP=identical`; check `EXIT:0`; fits `EXIT:0`; default e2e **PASS + `EXIT:0`**; inverted `SELFTEST=unbreakable` **FAIL + `EXIT:1`**; `SHOT_GATE=PASS frames=11` | `run-51624787671/` |
+
+Intermediate reds, not TDD reds: **51610073623** (re-cut compile red: `E0560`
+`ModContainer`/`ModEnergyBuffer` have no field `facing` at `support.rs:549`,
+`:600`; `EXIT:101`); **51613689268** (ladder green, default e2e failed in EX2:
+the iron chestplate control read `damage 0 -> 0, durability_left 240 -> 240`
+because `minecraft:generic` bypasses armour; the phase now hits with
+`minecraft:mob_attack`). The earlier pre-re-cut reds at c666da0 (51451909242
+fmt, 51454039905 unit) were on the old pin and are superseded.
+
+### Package (0.2.67)
+
+Hosted x2, byte-identical: **677,974 B**, sha256
+`aab1d3f190096842e54fe97934632a4673c7139bae73127d3a8ac8d9a081ba06`, `BUILD_CMP=identical`,
+SDK_PIN `ee172b7b26ebc080a62d0914363e5e3c4de68c84`; `cargo horizon-mod check` `EXIT:0`
+(`oritech 0.2.67 (native-mod, format native-1/ee172b7b26ebc080a62d0914363e5e3c4de68c84/4b21053b491513f3991272cca1898e39889de06c, for 26.4.1)`)
+and `fits --build ee172b7` `EXIT:0`; deployed by `gh-slice.sh mirror`
+(`PACKAGE_DEPLOYED`), shot gate `SHOT_GATE=PASS run=51624787671 frames=11`.
+
+### In-game verdicts (hosted run 51624787671)
+
+Default leg:
+
+```
+  exo chestplate worn: {"item":"oritech:exo_chestplate","damage":0,"durability_left":"none"}
+  after a 4-damage hit: {"item":"oritech:exo_chestplate","damage":0,"durability_left":"none"}
+  iron chestplate under the same hit: damage 0 -> 1, durability_left 240 -> 239
+```
+
+Inverted leg:
+
+```
+  SELFTEST_EXOFLAG: expecting the exo chestplate to lose durability where the pin refuses it (selftest: must fail)
+FAIL: SELFTEST_EXOFLAG: the exo chestplate kept its damage at 0 after the hit, expected a fall (selftest: must fail)
+EXIT:1
+```
+
+The leg is fail-capable three ways: the exo chestplate reads `damage 0` and no
+`durability_left` before and after the same `mob_attack` hit that wears the
+iron chestplate control `0 -> 1` (`durability_left 240 -> 239`), the value is
+the chest armour slot's own JSON from `ctl inventory`, and
+`SELFTEST=unbreakable` inverts the exo read and exits 1 naming the observed
+damage. The eleven frames were read-open against the parsed assertions
+(`exo-unbreakable.png` shows the survival inventory with the Exo Chestplate on
+the chest slot and no durability bar, chat `Applied 4.0 damage to Pl...`);
+verdict and sha256 hashes are in
+`ports/_shared/evidence/oritech/shots-51624787671/visual-verdict.txt`, PNGs
+deleted.
+
+### Coverage moved
+
+| Family | Status | Evidence |
+|---|---|---|
+| exo chestplate unbreakable flag (`DataComponents.UNBREAKABLE`) | tested (was `not ported`, slice 56 deviation 1 server half) | EX2: worn exo chestplate `damage 0`, no `durability_left` after `damage @s 4 minecraft:mob_attack`; iron control `0 -> 1`; `SELFTEST=unbreakable` inverts it and exits 1 |
+| exo chestplate worn renderer | not ported | the iron template's look (deviation 1) |
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+Visual: screenshots read-open 11 frame(s), sha256 f55d8d8b5785733286fa231cbbc11d2350fe4c3be2cf6e4a16814b35b28a5b18 c3e2399b56b5a32e58aee1ac1534fe068a03a7259991c8d29627fbb832564be8 ac62cbe8ebdb9cbe5582521a4006bf766c2581dc650377be24521069ef7a122c de30712303f784479e8f13eccbad726ef469e47d886e5d5da87c8bb42beb6e92 40120ad82af77b626e0ba357ed21ab54cff00e1211fa66e1b725bc870ef00d3b ff10db32d1dd85020faa406c7db382d90abf68a7b1c57930a1297c8e19f30a9f 9a0e0ef3f296c4d986c4c745b214bcfa0f45b5924d2fd5fd090c61168fab759f f6955c4797b940d124d72ad0c8fe8fc10800daf42fe335396bba93cfa6562101 802e1001fe5fc78ddd24d759b8a88278f252a8cb0dc115d050bd29dcfb4e0361 9ebe6900a5bbc6d4a336ef7481d7190afe48ab23c50a7829ccf19556f3ba7b7b c6252c23c13a2ff95efea1aae1def61d1a857e2929061ea490318d0a3f1ec828, verdict recorded, PNGs deleted
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full runner_label=ubuntu-24.04; hosted run 51624787671 on test/github-actions-oritech, selftest_name=unbreakable, GitHub-hosted ubuntu-24.04); single backend: no other backend tried
+
+## Changelog (0.2.67)
+
+> The exo chestplate is unbreakable. Its carried declaration patches
+> `minecraft:unbreakable` over the iron template, upstream's
+> `DataComponents.UNBREAKABLE` (`ToolsContent.UNBREAKING_SETTINGS` /
+> `ELECTRIC_SETTINGS`), so a hit leaves its damage unchanged and it shows no
+> durability bar while the plain iron chestplate loses one point under the
+> same hit. Proven in game: the worn Exo Chestplate read `damage 0` and no
+> `durability_left` after a 4-damage `mob_attack` hit where the iron control
+> read `damage 0 -> 1` (`durability_left 240 -> 239`), and
+> `SELFTEST=unbreakable` inverted the read (`the exo chestplate kept its
+> damage at 0 after the hit, expected a fall (selftest: must fail)`). Re-cut
+> to the campaign pin ee172b7 (game 26.4.1, launcher 0.2.123). Package
+> 677,974 B, sha256
+> `aab1d3f190096842e54fe97934632a4673c7139bae73127d3a8ac8d9a081ba06`.
+
+## Next slice
+
+**The exo chestplate's worn renderer (`not-ported`, slice 56 deviation 1).**
+Gap line: the exo chestplate is declared from `minecraft:iron_chestplate`, so
+it draws the iron template's look; upstream's GeckoLib exo armour model is not
+ported. The pin's armour render path exposes no GeckoLib model surface; the
+honest next step is a surface check of the ee172b7 client render hooks
+(`player_model`/armour layer hooks in `docs/modding` and `sdk/ee172b7`) to
+decide whether a worn exo texture or model can be attached, recording
+`blocked(no-armor-model-render-surface)` with grep cites if not. If a surface
+exists, the in-game assertion is a read-open `--offscreen` frame of a player
+wearing `oritech:exo_chestplate` (`ctl screenshot`, after `item replace entity
+@s armor.chest with oritech:exo_chestplate 1`) showing the exo texture on the
+chest where the iron-template control frame shows the iron look, plus
+`SELFTEST=exorender` inverting a parsed pixel/component read.
